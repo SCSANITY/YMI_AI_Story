@@ -11,7 +11,7 @@ import { CheckoutContactSection } from './CheckoutContactSection';
 import { CheckoutItemsSection } from './CheckoutItemsSection';
 import { CheckoutSummaryPanel } from './CheckoutSummaryPanel';
 import { CurrencyPicker } from './CurrencyPicker';
-import { DiscountSection } from './DiscountSection';
+import { DiscountSection, type RewardVoucher } from './DiscountSection';
 import { MobilePaymentBar, PaymentActions } from './PaymentActions';
 import { useI18n } from '@/lib/useI18n';
 import {
@@ -61,16 +61,6 @@ const CheckoutPolicyModal = dynamic(
 );
 
 type CheckoutPolicyModal = 'shipping' | 'refund' | 'safety' | 'impact' | null;
-type RewardVoucher = {
-  instrumentId: string;
-  name: string;
-  label: string;
-  effectType: 'free_shipping' | 'fixed_amount' | 'percentage';
-  stackingGroup: 'product_discount' | 'shipping_discount';
-  expiresAt?: string | null;
-  minimumOrderAmountUsd?: number | null;
-};
-
 const EMAIL_FORMAT_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function rememberDiscountCode(code: string | null) {
@@ -222,7 +212,8 @@ function CheckoutPageContent() {
     useState<PublishedLegalContentSnapshot | null>(null);
   const [policyContentError, setPolicyContentError] = useState<string | null>(null);
   const [isApplyingDiscount, setIsApplyingDiscount] = useState(false);
-  const [rewardVouchers, setRewardVouchers] = useState<RewardVoucher[]>([]);
+  const [voucherInventory, setVoucherInventory] = useState<{ customerId: string; vouchers: RewardVoucher[] } | null>(null);
+  const rewardVouchers = voucherInventory && voucherInventory.customerId === sessionUser?.customerId ? voucherInventory.vouchers : [];
   const [isRewardVouchersLoading, setIsRewardVouchersLoading] = useState(false);
   const [formError, setFormError] = useState('');
   const [checkoutStarted, setCheckoutStarted] = useState(false);
@@ -752,8 +743,9 @@ function CheckoutPageContent() {
   }, []);
 
   useEffect(() => {
-    if (!sessionUser?.customerId) {
-      setRewardVouchers([]);
+    const customerId = sessionUser?.customerId;
+    if (!customerId) {
+      setVoucherInventory(null);
       setSelectedRewardVoucherId(null);
       return;
     }
@@ -768,11 +760,11 @@ function CheckoutPageContent() {
       .then((res) => (res.ok ? res.json() : { active: [] }))
       .then((data) => {
         if (cancelled) return;
-        setRewardVouchers(Array.isArray(data?.active) ? data.active : []);
+        setVoucherInventory({ customerId, vouchers: Array.isArray(data?.active) ? data.active : [] });
       })
       .catch(() => {
         if (cancelled) return;
-        setRewardVouchers([]);
+        setVoucherInventory(null);
       })
       .finally(() => {
         if (cancelled) return;
@@ -1471,12 +1463,15 @@ function CheckoutPageContent() {
 
         <section id="checkout-order-summary" tabIndex={-1}
           className="min-w-0 scroll-mt-24 space-y-3 rounded-2xl border border-amber-100 bg-white/90 p-3 sm:p-4 min-[800px]:col-start-2 min-[800px]:row-start-2">
-          <CurrencyPicker
-            selectedCurrency={selectedCurrency}
-            selectedLabel={t('checkout.currencyLabel')}
-            t={t}
-            onChange={handleCurrencyChange}
-          />
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+            <h2 className="font-title text-2xl font-bold text-slate-900">{t('checkout.summaryTitle')}</h2>
+            <CurrencyPicker
+              selectedCurrency={selectedCurrency}
+              selectedLabel={t('checkout.currencyLabel')}
+              t={t}
+              onChange={handleCurrencyChange}
+            />
+          </div>
           <DiscountSection
             isOpen={isPaymentOffersOpen}
             onToggleOpen={() => setIsPaymentOffersOpen((prev) => !prev)}
@@ -1500,6 +1495,10 @@ function CheckoutPageContent() {
             formattedDiscount={formattedDiscount}
             formattedShippingDiscount={formattedShippingDiscount}
             discountSummaryLabel={discountSummaryLabel}
+            currency={selectedCurrency}
+            quotedSubtotalUsd={paymentQuote?.subtotalUsd}
+            hasPhysicalBooks={!digitalOnly}
+            appliedSavingsUsd={paymentQuote ? paymentQuote.productDiscountUsd + paymentQuote.shippingDiscountUsd : undefined}
             isApplyingDiscount={isApplyingDiscount}
             discountError={discountError}
             setDiscountError={setDiscountError}

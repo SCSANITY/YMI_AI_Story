@@ -1,14 +1,14 @@
 'use client';
 
 import { memo, useEffect, useRef, useState } from 'react';
-import { CheckCircle2, ChevronDown, X } from 'lucide-react';
+import { CheckCircle2, ChevronDown, Ticket, X } from 'lucide-react';
+import { formatCurrencyAmount, type CheckoutCurrency } from '@/lib/locale-pricing';
+import type { CheckoutVoucher } from '@/lib/discounts';
 import { Button } from '@/components/Button';
 
-type RewardVoucher = {
-  instrumentId: string;
-  name: string;
-  label: string;
-};
+export type RewardVoucher = Pick<CheckoutVoucher,
+  'instrumentId' | 'name' | 'effectType' | 'effectConfig' | 'expiresAt' | 'minimumOrderAmountUsd'
+> & { label: string };
 
 type DiscountSectionProps = {
   isOpen: boolean;
@@ -32,6 +32,10 @@ type DiscountSectionProps = {
   formattedDiscount: string;
   formattedShippingDiscount: string;
   discountSummaryLabel: string;
+  currency: CheckoutCurrency;
+  quotedSubtotalUsd?: number;
+  hasPhysicalBooks: boolean;
+  appliedSavingsUsd?: number;
   isApplyingDiscount: boolean;
   discountError: string;
   setDiscountError: (message: string) => void;
@@ -91,6 +95,10 @@ function DiscountSectionComponent({
   formattedDiscount,
   formattedShippingDiscount,
   discountSummaryLabel,
+  currency,
+  quotedSubtotalUsd,
+  hasPhysicalBooks,
+  appliedSavingsUsd,
   isApplyingDiscount,
   discountError,
   setDiscountError,
@@ -165,40 +173,59 @@ function DiscountSectionComponent({
     if (cleared) setDiscountCodeInput('');
   };
 
+  const hasApplied = Boolean(appliedProductDiscountInstrumentId || appliedShippingDiscountInstrumentId || appliedDiscountCode || selectedRewardVoucherId);
+  const candidates = isSignedIn && !isRewardVouchersLoading ? rewardVouchers.filter(voucher =>
+    (!voucher.expiresAt || Date.parse(voucher.expiresAt) > Date.now()) &&
+    (voucher.effectType !== 'free_shipping' || hasPhysicalBooks) &&
+    (!voucher.minimumOrderAmountUsd || quotedSubtotalUsd === undefined || quotedSubtotalUsd >= voucher.minimumOrderAmountUsd)
+  ) : [];
+  // Advertise only a face-value ceiling. Actual savings always come from the order quote.
+  const fixedCeiling = candidates.reduce((highest, voucher) => {
+    if (voucher.effectType !== 'fixed_amount' || quotedSubtotalUsd === undefined) return highest;
+    const faceValue = Number(voucher.effectConfig?.amount_usd);
+    return Number.isFinite(faceValue) ? Math.max(highest, Math.min(faceValue, quotedSubtotalUsd)) : highest;
+  }, 0);
+  let badge: string | null = null;
+  if (hasApplied && appliedSavingsUsd && appliedSavingsUsd > 0) {
+    badge = t('checkout.voucherSaved', { amount: formatCurrencyAmount(appliedSavingsUsd, currency) });
+  } else if (!hasApplied && candidates.length > 0) {
+    badge = fixedCeiling > 0
+      ? t('checkout.voucherValueHint', { amount: formatCurrencyAmount(fixedCeiling, currency) })
+      : t('checkout.voucherAvailable');
+  }
+
   return (
-    <div className="relative z-10 rounded-[24px] border border-white/80 bg-white/72 shadow-[0_10px_24px_rgba(148,93,34,0.06)] backdrop-blur-xl">
+    <div className="rounded-2xl border border-amber-200 bg-amber-50/60">
       <button
         type="button"
         onClick={onToggleOpen}
         aria-expanded={isOpen}
-        className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-white/35"
+        aria-controls={isOpen ? 'checkout-discount-options' : undefined}
+        className="flex w-full items-start gap-2 rounded-2xl px-3 py-3 text-left transition hover:bg-amber-100/40 focus-visible:outline-2 focus-visible:outline-amber-600 sm:gap-3 sm:px-4"
       >
-        <div className="min-w-0">
-          <div className="text-sm font-semibold text-gray-900">{t('checkout.discountSectionTitle')}</div>
-          <div className="mt-1 text-xs text-gray-500">
-            {appliedProductDiscountInstrumentId || appliedShippingDiscountInstrumentId || appliedDiscountCode
-              ? discountSummaryLabel || t('checkout.appliedDiscountSummary', {
-                  code: appliedDiscountCode || selectedRewardVoucherName || 'YMI',
-                  amount: formattedDiscount,
-                })
-              : isSignedIn
-              ? t('checkout.rewardVouchersTitle')
-              : t('checkout.discountCodePlaceholder')}
-          </div>
-        </div>
-        <ChevronDown
-          className={`h-4 w-4 shrink-0 text-gray-400 transition-transform ${isOpen ? 'rotate-180' : 'rotate-0'}`}
+        <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-amber-100 text-amber-700 sm:size-9">
+          <Ticket aria-hidden="true" className="size-5" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold text-slate-900">{t('checkout.discountSectionTitle')}</span>
+          <span className="mt-0.5 block break-words text-xs leading-snug text-slate-600">
+            {hasApplied && discountSummaryLabel ? discountSummaryLabel :
+              isSignedIn && rewardVouchers.length ? t('checkout.discountWithVouchers') : t('checkout.discountCodePlaceholder')}
+          </span>
+        </span>
+        {badge && <span className={`max-w-[38%] rounded-full border px-2 py-0.5 text-center text-xs font-semibold tabular-nums ${hasApplied
+          ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-amber-200 bg-amber-100/60 text-amber-800'}`}>{badge}</span>}
+        <ChevronDown aria-hidden="true"
+          className={`mt-1 h-4 w-4 shrink-0 text-slate-500 transition-transform motion-reduce:transition-none ${isOpen ? 'rotate-180' : ''}`}
         />
       </button>
       {isOpen ? (
-        <div className="space-y-3 border-t border-white/70 px-4 pb-3 pt-2.5">
+        <div id="checkout-discount-options" className="space-y-2 px-3 pb-3 sm:px-4">
           <div>
-            <div className="mb-2 text-xs font-bold uppercase tracking-wider text-gray-500">
-              {t('checkout.discountCode')}
-            </div>
             <div className="flex gap-2">
               <input
                 type="text"
+                aria-label={t('checkout.discountCode')}
                 value={discountCodeInput}
                 onChange={(event) => {
                   autoDiscountAttemptedRef.current = true;
@@ -238,9 +265,6 @@ function DiscountSectionComponent({
 
           {isSignedIn ? (
             <div>
-              <div className="mb-2 text-xs font-bold uppercase tracking-wider text-gray-500">
-                {t('checkout.rewardVouchersTitle')}
-              </div>
               {isRewardVouchersLoading ? (
                 <div className="text-xs text-gray-400">{t('common.loading')}</div>
               ) : rewardVouchers.length > 0 ? (
@@ -248,6 +272,7 @@ function DiscountSectionComponent({
                   <div className="flex gap-2">
                     <div className="relative min-w-0 flex-1">
                       <select
+                        aria-label={t('checkout.rewardVouchersTitle')}
                         value={selectedRewardVoucherId ?? ''}
                         disabled={!canApply || isApplyingDiscount || !orderId}
                         onChange={(event) => void handleVoucherChange(event.target.value)}

@@ -469,6 +469,25 @@ test('a shipping voucher beside a product code uses its own amount in the vouche
   assert.equal(text.match(/-\$5.00/g)?.length, 1); h.runtime.unmount()
 })
 
+test('collapsed voucher hint follows the cart and currency without applying a discount', async () => {
+  const voucher = { instrumentId: 'gift', name: 'Gift', effectType: 'fixed_amount', effectConfig: { amount_usd: 8 }, minimumOrderAmountUsd: 2 }
+  const h = discountFixture({ isOpen: false, isSignedIn: true, currency: 'USD', quotedSubtotalUsd: 5,
+    hasPhysicalBooks: false, rewardVouchers: [voucher], t: (key, vars) => [key, vars?.amount].filter(Boolean).join(' ') })
+  const read = async changes => {
+    h.runtime.update({ ...h.props, ...changes })
+    await h.runtime.flush()
+    return uiText(h.runtime.tree)
+  }
+  assert.match(await read({}), /checkout.voucherValueHint \$5.00/)
+  assert.match(await read({ currency: 'HKD' }), /checkout.voucherValueHint .*39.00/)
+  assert.doesNotMatch(await read({ quotedSubtotalUsd: 1 }), /checkout.voucherValueHint|checkout.voucherAvailable/)
+  assert.doesNotMatch(await read({ isSignedIn: false }), /checkout.voucherValueHint|checkout.voucherAvailable/)
+  assert.doesNotMatch(await read({ rewardVouchers: [{ ...voucher, effectType: 'free_shipping' }] }), /checkout.voucherAvailable/)
+  assert.match(await read({ appliedProductDiscountInstrumentId: 'gift', appliedSavingsUsd: 4 }), /checkout.voucherSaved \$4.00/)
+  assert.deepEqual(h.calls, [])
+  h.runtime.unmount()
+})
+
 test('successful manual promo save stays successful when optional browser caching is blocked', async () => {
   const h = checkoutFixture(); await h.runtime.flush()
   h.runtime.localStorage.setItem = () => { throw Error('Storage blocked') }

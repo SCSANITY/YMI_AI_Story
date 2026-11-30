@@ -58,7 +58,6 @@ export function CheckoutSummaryPanel({
 
   return (
     <div>
-      <h2 className="mb-3 font-title text-2xl font-bold text-slate-900">{t('checkout.summaryTitle')}</h2>
       <div className="space-y-2 text-sm text-gray-600">
         <div className="flex items-center justify-between">
           <span>{t('checkout.subtotal')}</span>

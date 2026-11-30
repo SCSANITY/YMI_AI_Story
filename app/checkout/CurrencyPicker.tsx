@@ -25,19 +25,19 @@ const CHECKOUT_CURRENCY_OPTIONS: { code: CheckoutCurrency; label: string }[] = [
 ];
 
 const CHECKOUT_CURRENCY_DISPLAY_META: Record<CheckoutCurrency, { flagUrl: string; region: string; currency: string }> = {
-  USD: { flagUrl: 'https://flagcdn.com/w40/us.png', region: 'US', currency: 'USD' },
-  EUR: { flagUrl: 'https://flagcdn.com/w40/eu.png', region: 'EU', currency: 'EUR' },
-  GBP: { flagUrl: 'https://flagcdn.com/w40/gb.png', region: 'UK', currency: 'GBP' },
-  JPY: { flagUrl: 'https://flagcdn.com/w40/jp.png', region: 'JP', currency: 'JPY' },
-  AUD: { flagUrl: 'https://flagcdn.com/w40/au.png', region: 'AU', currency: 'AUD' },
-  CAD: { flagUrl: 'https://flagcdn.com/w40/ca.png', region: 'CA', currency: 'CAD' },
-  SGD: { flagUrl: 'https://flagcdn.com/w40/sg.png', region: 'SG', currency: 'SGD' },
-  HKD: { flagUrl: 'https://flagcdn.com/w40/hk.png', region: 'HK', currency: 'HKD' },
-  KRW: { flagUrl: 'https://flagcdn.com/w40/kr.png', region: 'KR', currency: 'KRW' },
-  CNY: { flagUrl: 'https://flagcdn.com/w40/cn.png', region: 'CN', currency: 'CNY' },
+  USD: { flagUrl: '/flags/us.svg', region: 'US', currency: 'USD' },
+  EUR: { flagUrl: '/flags/eu.svg', region: 'EU', currency: 'EUR' },
+  GBP: { flagUrl: '/flags/gb.svg', region: 'UK', currency: 'GBP' },
+  JPY: { flagUrl: '/flags/jp.svg', region: 'JP', currency: 'JPY' },
+  AUD: { flagUrl: '/flags/au.svg', region: 'AU', currency: 'AUD' },
+  CAD: { flagUrl: '/flags/ca.svg', region: 'CA', currency: 'CAD' },
+  SGD: { flagUrl: '/flags/sg.svg', region: 'SG', currency: 'SGD' },
+  HKD: { flagUrl: '/flags/hk.svg', region: 'HK', currency: 'HKD' },
+  KRW: { flagUrl: '/flags/kr.svg', region: 'KR', currency: 'KRW' },
+  CNY: { flagUrl: '/flags/cn.svg', region: 'CN', currency: 'CNY' },
 };
 
-function CurrencyOptionLabel({ currency }: { currency: CheckoutCurrency }) {
+function CurrencyOptionLabel({ currency, compact = false }: { currency: CheckoutCurrency; compact?: boolean }) {
   const meta = CHECKOUT_CURRENCY_DISPLAY_META[currency] ?? CHECKOUT_CURRENCY_DISPLAY_META.USD;
   return (
     <span className="flex min-w-0 items-center gap-2">
@@ -46,8 +46,7 @@ function CurrencyOptionLabel({ currency }: { currency: CheckoutCurrency }) {
         style={{ backgroundImage: `url(${meta.flagUrl})` }}
         aria-hidden="true"
       />
-      <span className="truncate">{meta.region}</span>
-      <span className="shrink-0 text-gray-400">·</span>
+      {!compact && <span className="truncate text-gray-500">{meta.region} &middot;</span>}
       <span className="shrink-0">{meta.currency}</span>
     </span>
   );
@@ -56,6 +55,7 @@ function CurrencyOptionLabel({ currency }: { currency: CheckoutCurrency }) {
 function CurrencyPickerComponent({ selectedCurrency, selectedLabel, t, onChange }: CurrencyPickerProps) {
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -71,55 +71,63 @@ function CurrencyPickerComponent({ selectedCurrency, selectedLabel, t, onChange 
 
   const handleSelect = (currency: CheckoutCurrency) => {
     onChange(currency);
+    triggerRef.current?.focus();
     setIsOpen(false);
   };
 
   return (
-    <div className="w-full md:max-w-[240px]">
-      <div className="mb-2 text-xs font-semibold uppercase tracking-[0.1em] text-gray-500">
-        {selectedLabel}
-      </div>
-      <div className="relative" ref={dropdownRef}>
-        <button
-          type="button"
-          onClick={() => setIsOpen((prev) => !prev)}
-          className="flex h-12 w-full items-center justify-between rounded-2xl border border-white/85 bg-white/90 px-4 text-left text-sm font-semibold text-gray-800 outline-none transition hover:border-amber-200 focus:border-amber-300 focus:ring-2 focus:ring-amber-100"
-          aria-haspopup="listbox"
-          aria-expanded={isOpen}
+    <div className="relative ml-auto shrink-0" ref={dropdownRef}
+      onKeyDown={event => {
+        if (event.key === 'Escape' && isOpen) {
+          setIsOpen(false);
+          triggerRef.current?.focus();
+        }
+      }}
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setIsOpen(false);
+      }}>
+      <button
+        type="button"
+        ref={triggerRef}
+        aria-label={`${selectedLabel}: ${selectedCurrency}`}
+        onClick={() => setIsOpen((prev) => !prev)}
+        className="flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-2.5 sm:px-3 text-left text-sm font-semibold text-gray-800 outline-none transition hover:border-amber-200 focus:border-amber-300 focus:ring-2 focus:ring-amber-100"
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
+      >
+        <CurrencyOptionLabel currency={selectedCurrency} compact />
+        <ChevronDown
+          className={`h-4 w-4 text-gray-400 transition-transform ${isOpen ? 'rotate-180' : 'rotate-0'}`}
+        />
+      </button>
+      {isOpen ? (
+        <div
+          role="listbox"
+          aria-label={selectedLabel}
+          className="absolute right-0 z-[300] mt-2 w-52 max-h-[min(24rem,60dvh)] overflow-y-auto rounded-2xl border border-white/85 bg-white/98 p-1.5 shadow-[0_22px_54px_rgba(148,93,34,0.22)] backdrop-blur-xl"
         >
-          <CurrencyOptionLabel currency={selectedCurrency} />
-          <ChevronDown
-            className={`h-4 w-4 text-gray-400 transition-transform ${isOpen ? 'rotate-180' : 'rotate-0'}`}
-          />
-        </button>
-        {isOpen ? (
-          <div
-            role="listbox"
-            className="absolute right-0 z-[300] mt-2 w-full min-w-[220px] overflow-hidden rounded-2xl border border-white/85 bg-white/98 p-1.5 shadow-[0_22px_54px_rgba(148,93,34,0.22)] backdrop-blur-xl"
-          >
-            {CHECKOUT_CURRENCY_OPTIONS.map((option) => {
-              const isSelected = option.code === selectedCurrency;
-              return (
-                <button
-                  key={option.code}
-                  type="button"
-                  role="option"
-                  aria-selected={isSelected}
-                  onClick={() => handleSelect(option.code)}
-                  className={`flex h-10 w-full items-center justify-between rounded-xl px-3 text-left text-sm font-semibold transition ${
-                    isSelected
-                      ? 'bg-amber-100 text-amber-800'
-                      : 'text-gray-700 hover:bg-amber-50 hover:text-amber-700'
-                  }`}
-                >
-                  <CurrencyOptionLabel currency={option.code} />
-                  {isSelected ? <span className="text-xs text-amber-600">{t('checkout.rewardVoucherSelected')}</span> : null}
-                </button>
-              );
-            })}
-          </div>
-        ) : null}
-      </div>
+          {CHECKOUT_CURRENCY_OPTIONS.map((option) => {
+            const isSelected = option.code === selectedCurrency;
+            return (
+              <button
+                key={option.code}
+                type="button"
+                role="option"
+                aria-selected={isSelected}
+                onClick={() => handleSelect(option.code)}
+                className={`flex h-10 w-full items-center justify-between rounded-xl px-3 text-left text-sm font-semibold transition ${
+                  isSelected
+                    ? 'bg-amber-100 text-amber-800'
+                    : 'text-gray-700 hover:bg-amber-50 hover:text-amber-700'
+                }`}
+              >
+                <CurrencyOptionLabel currency={option.code} />
+                {isSelected ? <span className="text-xs text-amber-600">{t('checkout.rewardVoucherSelected')}</span> : null}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
     </div>
   );
 }
