@@ -117,6 +117,7 @@ export const translations = {
   "Please use up to 150 words.": ["請將創作素材控制在 150 詞以內。", "请将创作素材控制在 150 词以内。"],
   "Deliver their gift": ["禮物送到哪裡？", "礼物送到哪里？"],
   "Delivery email": ["收件電郵", "接收作品的邮箱"],
+  "Checking out as a guest? Sign in with this email later to view your order.": ["如以訪客身分結帳，日後可用這個電郵地址登入查看訂單。", "如果以访客身份结账，之后可以用这个邮箱登录查看订单。"],
   "Softcover delivery": ["平裝書寄送資料", "平装书寄送资料"],
   "Recipient": ["收件人", "收件人"],
   "Street & house number": ["街道及門牌號碼", "街道及门牌号码"],

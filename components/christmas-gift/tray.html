@@ -27,8 +27,9 @@
 <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a></section>
 <section class="block"><h2>What would make them smile?</h2><p class="note">Your song will be sung in English.</p><fieldset class="styles"><legend>Song style</legend><label><input type="radio" name="styleChoice" required value="Gentle lullaby"><span>Gentle lullaby</span></label><label><input type="radio" name="styleChoice" required value="Festive pop"><span>Festive pop</span></label><label><input type="radio" name="styleChoice" required value="Acoustic folk"><span>Acoustic folk</span></label><label><input type="radio" name="styleChoice" required value="Holiday R&amp;B"><span>Holiday R&amp;B</span></label><label><input type="radio" name="styleChoice" required value="Lo-fi Hip Hop"><span>Lo-fi Hip Hop</span></label></fieldset><label>Ideas for their song<textarea rows="3" id="ideas" placeholder="Maybe she calls her rabbit Captain, loves cinnamon toast and always saves a cookie for Santa."></textarea></label><output id="count">0 / 150 words</output></section>
 </div>
-<section id="giftCheckout" class="block" hidden><h2>Contact details</h2><label>Delivery email<input id="email" type="email" required autocomplete="email"></label>
+<section id="giftCheckout" class="block" hidden><h2>Contact details</h2><label>Delivery email<input id="email" type="email" required autocomplete="email" aria-describedby="deliveryNote guestEmailHint"></label>
 <p class="delivery-note" id="deliveryNote"></p>
+<p class="delivery-note" id="guestEmailHint">Checking out as a guest? Sign in with this email later to view your order.</p>
 </section>
 <div class="step-actions"><button type="submit" id="continueGift" class="primary" hidden>Continue to shipping</button></div>
 </div>
