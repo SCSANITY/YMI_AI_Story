@@ -199,8 +199,8 @@ function refreshQuote() {
       const result = await response.json();
       if (controller.signal.aborted) return;
       if (response.ok) giftQuote = result;
-      else quoteMessage = result.error === 'dealer_send_rate_pending'
-        ? 'A Dealer Send shipping price is not yet available.' : 'Could not load the price.';
+      else quoteMessage = result.error === 'unavailable_destination'
+        ? 'Delivery is unavailable for this destination.' : 'Could not load the price.';
     } catch {
       if (controller.signal.aborted) return;
       quoteMessage = 'Could not load the price.';
@@ -245,10 +245,12 @@ function updateTotals() {
   const unit = prices[selected.value];
   const subtotal = unit * quantity;
   const digital = selected.value === 'PDF';
+  const method = giftQuote?.methods?.find(item => item.code === form.elements.shippingService.value);
   byId('subtotal').textContent = quantity > 1 ? displayAmount(unit) + ' × ' + quantity + ' = ' + displayAmount(subtotal) : displayAmount(subtotal);
   byId('shipPrice').textContent = digital ? translate('Digital delivery')
+    : method ? displayAmount(method.shippingDueNow)
     : giftQuote?.shippingMode === 'collect' ? translate('Pay the carrier on delivery') : pending;
-  const total = giftQuote?.total;
+  const total = method?.total ?? giftQuote?.total;
   byId('orderTotal').textContent = total == null ? pending : displayAmount(total);
 }
 const checkoutTools = document.querySelector('.checkout-tools');
@@ -284,7 +286,21 @@ function updateCheckout() {
     : country === 'HK' ? 'Pay shipping to the carrier on delivery.'
     : country ? 'Prepaid shipping with Dealer Send.' : 'Select a destination to see delivery terms.';
   byId('giftDeliveryTerms').textContent = translate(terms);
-  byId('selectedMethod').textContent = translate(terms);
+  const services = giftQuote?.methods ?? [];
+  const serviceCode = services.some(item => item.code === form.elements.shippingService.value)
+    ? form.elements.shippingService.value : giftQuote?.defaultMethod;
+  byId('prepaidMethods').hidden = !services.length;
+  for (const radio of form.querySelectorAll('[name="shippingService"]')) {
+    const option = services.find(item => item.code === radio.value);
+    radio.disabled = !option;
+    radio.parentElement.hidden = !option;
+    if (option) {
+      radio.checked = option.code === serviceCode;
+      radio.parentElement.querySelector('output').textContent = displayAmount(option.shippingDueNow);
+    }
+  }
+  byId('selectedMethod').textContent = serviceCode
+    ? translate(serviceCode === 'standard' ? 'Standard' : 'Speedy') + ' · Dealer Send' : translate(terms);
   byId('shippingStep').querySelector('[type="submit"]').disabled = Boolean(quoteKey && !giftQuote);
   const priceMessage = catalogFailed ? 'Could not load the price.'
     : quoteMessage || (quoteKey && !giftQuote ? 'Calculating…' : '');

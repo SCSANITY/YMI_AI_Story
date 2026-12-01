@@ -55,7 +55,11 @@
 
 <label class="remember"><input type="checkbox" id="remember"><span>Remember address in this tab</span></label>
 <fieldset class="delivery-options"><legend>Delivery</legend>
-<p class="note" id="giftDeliveryTerms" aria-live="polite"></p></fieldset>
+<p class="note" id="giftDeliveryTerms" aria-live="polite"></p>
+<div id="prepaidMethods" class="address-pair" hidden>
+<label hidden><input type="radio" name="shippingService" value="standard"><strong>Standard</strong><output></output></label>
+<label hidden><input type="radio" name="shippingService" value="speedy"><strong>Speedy</strong><output></output></label>
+</div></fieldset>
 </fieldset>
 
 <div id="shippingTools"><div class="checkout-tools"><label class="money">Currency<select id="currency" aria-label="Currency"><option>USD</option><option>HKD</option><option>EUR</option><option>GBP</option><option>JPY</option><option>AUD</option><option>CAD</option><option>SGD</option><option>KRW</option><option>CNY</option></select></label></div></div>

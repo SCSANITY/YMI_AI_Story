@@ -26,9 +26,32 @@ test('Hong Kong and mainland China collect freight on delivery at every quantity
   assert.deepEqual(h.stripeCalls, [])
 })
 
-test('overseas gift cannot fall back to a storefront rate or a client-supplied freight price', async () => {
+test('overseas prepaid uses enabled storefront tariffs before discounts, once per order', async () => {
   const h = shippingHarness({ percent: 60 })
-  for (const country of ['US', 'JP']) {
+  h.tables.shipping_zone_countries.push({ enabled: true, zone_code: 'JP1', country_code: 'JP', region_key: null, priority: 1 })
+  for (const [i, code] of ['standard', 'speedy'].entries()) {
+    h.tables.shipping_country_method_support.push({ enabled: true, country_code: 'JP', method_code: code })
+    h.tables.shipping_base_rates.push({ enabled: true, zone_code: 'JP1', method_code: code, weight_kg: 1, base_cost_hkd: 78 * (i + 1) })
+  }
+  const body = { ...input, currency: 'USD', destination: { country: 'JP', city: 'Tokyo', zip: '1000001' } }
+  const quote = await (await post(h, body)).json()
+  assert.equal(quote.shippingMode, 'prepaid')
+  assert.equal(quote.defaultMethod, 'standard')
+  assert.equal(quote.destinationCountry, 'JP')
+  assert.deepEqual(quote.methods, [
+    { code: 'standard', shippingDueNow: 1000, total: quote.subtotal + 1000 },
+    { code: 'speedy', shippingDueNow: 2000, total: quote.subtotal + 2000 },
+  ])
+  h.tables.shipping_country_method_support.find(row => row.country_code === 'JP' && row.method_code === 'standard').enabled = false
+  h.rules[1].handling_fee_hkd = 39
+  const revised = await (await post(h, { ...body, currency: 'HKD', quantity: 1 })).json()
+  assert.equal(revised.defaultMethod, 'speedy')
+  assert.deepEqual(revised.methods, [{ code: 'speedy', shippingDueNow: 19500, total: 39400 }])
+})
+
+test('missing overseas tariff or client-supplied freight cannot obtain a payable quote', async () => {
+  const h = shippingHarness({ percent: 60 })
+  for (const country of ['US', 'JP', 'MO', 'TW']) {
     const body = { ...input, destination: { ...input.destination, country } }
     assert.equal((await post(h, body)).status, 422)
     assert.equal((await post(h, { ...body, shippingDueNow: 0 })).status, 400)

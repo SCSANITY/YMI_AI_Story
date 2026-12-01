@@ -1,5 +1,6 @@
 import { CURRENCY_GROUP_ORDER } from '@/lib/currency-regions'
-import { GIFT_LANGUAGES, giftCatalogPrices } from '@/lib/christmas-gift-pricing'
+import { GIFT_LANGUAGES, giftAmountMinor, giftCatalogPrices } from '@/lib/christmas-gift-pricing'
+import { calculateShippingQuote } from '@/lib/shipping-quote-server'
 import { parseCartItemQuantity } from '@/lib/cart-quantity'
 
 function reply(body: unknown, status = 200) {
@@ -34,6 +35,21 @@ export async function POST(request: Request) {
     return reply({ ...line, shippingMode: 'collect', destinationCountry: dest.country,
       shippingDueNow: 0, total: subtotal })
   }
-  // A storefront rate or a guessed parcel weight cannot price a gift shipment.
-  return reply({ error: 'dealer_send_rate_pending' }, 422)
+  // These destinations have no agreed gift shipping mode yet.
+  if (dest.country === 'MO' || dest.country === 'TW') return reply({ error: 'unavailable_destination' }, 422)
+  try {
+    const { country, city, zip } = dest
+    const quote = await calculateShippingQuote({ country, city, zip })
+    const methods = quote.options.filter(option => ['standard','speedy'].includes(option.methodCode)).map(option => {
+      const fullRate = option.snapshot.originalCostHkd
+      if (typeof fullRate !== 'number' || !Number.isFinite(fullRate) || fullRate < 0) throw new Error('Invalid tariff')
+      const shippingDueNow = giftAmountMinor(fullRate, body.currency)
+      return { code: option.methodCode, shippingDueNow, total: subtotal + shippingDueNow }
+    })
+    if (!quote.available || !methods.length) return reply({ error: 'unavailable_destination' }, 422)
+    const defaultMethod = methods.find(method => method.code === quote.selectedMethod) ?? methods[0]
+    return reply({ ...line, shippingMode: 'prepaid', destinationCountry: country, methods, defaultMethod: defaultMethod.code })
+  } catch {
+    return reply({ error: 'quote_unavailable' }, 503)
+  }
 }
