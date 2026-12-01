@@ -301,10 +301,11 @@ function updateCheckout() {
   byId('currencyName').textContent = byId('currency').value;
   byId('currencyTrigger').disabled = !catalog || applyingCode;
   byId('giftCode').disabled = Boolean(activeCode) || applyingCode;
+  byId('removeGiftCode').disabled = applyingCode;
   byId('removeGiftCode').hidden = !byId('giftCode').value.trim();
   byId('applyGiftCode').hidden = Boolean(activeCode);
   byId('applyGiftCode').disabled = applyingCode || !byId('giftCode').value.trim();
-  byId('giftCodeStatus').textContent = translate(codeMessage);
+  byId('giftCodeStatus').textContent = translate(codeMessage || (byId('giftCode').value.trim() && byId('currency').value !== 'USD' ? 'A valid test code switches checkout to USD.' : ''));
 
   const deliveryNote = translate(physical
     ? 'We’ll email your PDF and song together. You’ll have 48 hours to request changes before printing.'

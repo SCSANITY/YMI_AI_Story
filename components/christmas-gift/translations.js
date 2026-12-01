@@ -1,5 +1,6 @@
 export const translations = {
   "Discount":["折扣","折扣"], "Apply":["套用","使用"], "Remove":["移除","移除"],
+  "A valid test code switches checkout to USD.":["有效的測試碼會以美元結帳。","有效的测试码会以美元结算。"],
   "No matching destinations.":["沒有相符的地區。","没有匹配的地区。"],
   "Discount code":["優惠碼","优惠码"],
   "Checking code…":["正在核對優惠碼…","正在核对优惠码…"],
