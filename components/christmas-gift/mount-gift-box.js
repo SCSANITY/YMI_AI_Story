@@ -171,7 +171,6 @@ function quoteInput() {
   const city = byId('city').value.trim(), zip = byId('postcode').value.trim();
   if (!country || !city || !zip) return null;
   input.destination = { country, city, zip };
-  if (country === 'CN') Object.assign(input.destination, { region: byId('region').value.trim(), addressLine1: byId('addr').value.trim() });
   return input;
 }
 function giftCountryCode() {
@@ -200,8 +199,8 @@ function refreshQuote() {
       const result = await response.json();
       if (controller.signal.aborted) return;
       if (response.ok) giftQuote = result;
-      else quoteMessage = result.error === 'unavailable_destination'
-        ? 'Delivery is unavailable for this destination.' : 'Could not load the price.';
+      else quoteMessage = result.error === 'dealer_send_rate_pending'
+        ? 'A Dealer Send shipping price is not yet available.' : 'Could not load the price.';
     } catch {
       if (controller.signal.aborted) return;
       quoteMessage = 'Could not load the price.';
@@ -246,11 +245,10 @@ function updateTotals() {
   const unit = prices[selected.value];
   const subtotal = unit * quantity;
   const digital = selected.value === 'PDF';
-  const method = giftQuote?.methods.find(item => item.code === form.elements.delivery.value.toLowerCase());
-  const fee = digital ? 0 : method?.shipping ?? null;
   byId('subtotal').textContent = quantity > 1 ? displayAmount(unit) + ' × ' + quantity + ' = ' + displayAmount(subtotal) : displayAmount(subtotal);
-  byId('shipPrice').textContent = digital ? translate('Digital delivery') : fee === null ? pending : displayAmount(fee);
-  const total = digital ? giftQuote?.total : method?.total;
+  byId('shipPrice').textContent = digital ? translate('Digital delivery')
+    : giftQuote?.shippingMode === 'collect' ? translate('Pay the carrier on delivery') : pending;
+  const total = giftQuote?.total;
   byId('orderTotal').textContent = total == null ? pending : displayAmount(total);
 }
 const checkoutTools = document.querySelector('.checkout-tools');
@@ -281,17 +279,15 @@ function updateCheckout() {
   byId('methodRow').hidden = !physical;
   refreshQuote();
   const prices = catalog?.prices[byId('currency').value];
-  for (const name of ['Standard','Speedy']) {
-    const method = giftQuote?.methods.find(item => item.code === name.toLowerCase());
-    const radio = form.querySelector('input[name="delivery"][value="'+name+'"]');
-    radio.disabled = physical && Boolean(giftQuote && !method);
-    byId('rate'+name).textContent = method ? displayAmount(method.shipping) : '';
-  }
-  if (physical && giftQuote && !giftQuote.methods.some(item => item.code === form.elements.delivery.value.toLowerCase())) {
-    form.querySelector('input[name="delivery"]:enabled').checked = true;
-  }
-  byId('selectedMethod').textContent = translate(form.elements.delivery.value);
-  const priceMessage = catalogFailed ? 'Could not load the price.' : quoteMessage;
+  const country = physical && giftCountryCode();
+  const terms = country === 'CN' ? 'Ships from Hong Kong. Pay shipping to the carrier on delivery.'
+    : country === 'HK' ? 'Pay shipping to the carrier on delivery.'
+    : country ? 'Prepaid shipping with Dealer Send.' : 'Select a destination to see delivery terms.';
+  byId('giftDeliveryTerms').textContent = translate(terms);
+  byId('selectedMethod').textContent = translate(terms);
+  byId('shippingStep').querySelector('[type="submit"]').disabled = Boolean(quoteKey && !giftQuote);
+  const priceMessage = catalogFailed ? 'Could not load the price.'
+    : quoteMessage || (quoteKey && !giftQuote ? 'Calculating…' : '');
   for (const status of document.querySelectorAll('[data-quote-status]')) status.textContent = translate(priceMessage);
   for (const retry of document.querySelectorAll('[data-retry-price]')) retry.hidden = priceMessage !== 'Could not load the price.';
   if (prices) {
@@ -464,6 +460,7 @@ form.onsubmit=e=>{e.preventDefault();if (!validateStep()) return;const edition=f
     showStep('shipping');
     return;
   }
+  if (edition === 'Softcover' && !giftQuote) return;
   const summary=byId('summary');summary.replaceChildren();
   for(const [label,value] of [['Edition',edition],['Book language',byId('bookLanguage').selectedOptions[0].textContent],['Child',byId('kid').value+' · '+byId('age').value],['Song language',translate('English')],['Song style',form.elements.styleChoice.value],['Song ideas',byId('ideas').value],['Email',byId('email').value],['Phone number',edition==='Softcover'?byId('phone').value.trim():''],['Shipping',edition==='Softcover'?['recipient','lastName','company','addr','unit','line3','city','region','postcode','country'].map(id=>byId(id).value.trim()).filter(Boolean).join(', '):'']]){
     if(!value)continue;const term=document.createElement('dt'),detail=document.createElement('dd');term.textContent=translate(label);detail.textContent=['Story','Edition','Song style'].includes(label)?translate(value):value;summary.append(term,detail)

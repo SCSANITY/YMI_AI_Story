@@ -9,20 +9,30 @@ function post(harness, body) {
   return route.POST(new Request('https://example.test/api/christmas-gift/quote', { method: 'POST', body: JSON.stringify(body) }))
 }
 
-test('gift and storefront read the same tariffs, only the storefront discounts shipping', async () => {
+test('Hong Kong and mainland China collect freight on delivery at every quantity', async () => {
   const h = shippingHarness({ percent: 60 })
-  h.tables.shipping_base_rates.forEach((rate, i) => { rate.base_cost_hkd = 30 * (i + 1) })
-  const quote = await (await post(h, input)).json()
-  assert.deepEqual(quote.methods, [{ code: 'standard', shipping: 3000, total: 62700 }, { code: 'speedy', shipping: 6000, total: 65700 }])
-  assert.equal((await h.quote()).options[0].snapshot.finalCostHkd, 12)
-  h.tables.shipping_base_rates[0].base_cost_hkd = 38
-  h.rules[0].handling_fee_hkd = 2
-  assert.equal((await (await post(h, input)).json()).methods[0].shipping, 4000)
-  h.tables.shipping_country_method_support.pop()
-  assert.equal((await (await post(h, input)).json()).methods.length, 1)
-  assert.equal((await post(h, { ...input, destination: { ...input.destination, country: 'JP' } })).status, 422)
+  for (const country of ['HK', 'CN']) {
+    for (const quantity of [1, 3, 99]) {
+      const response = await post(h, { ...input, quantity, destination: { ...input.destination, country } })
+      assert.equal(response.status, 200)
+      const quote = await response.json()
+      assert.equal(quote.shippingMode, 'collect')
+      assert.equal(quote.destinationCountry, country)
+      assert.equal(quote.shippingDueNow, 0)
+      assert.equal(quote.total, 19900 * quantity)
+    }
+  }
   assert.deepEqual(h.calls, [])
   assert.deepEqual(h.stripeCalls, [])
+})
+
+test('overseas gift cannot fall back to a storefront rate or a client-supplied freight price', async () => {
+  const h = shippingHarness({ percent: 60 })
+  for (const country of ['US', 'JP']) {
+    const body = { ...input, destination: { ...input.destination, country } }
+    assert.equal((await post(h, body)).status, 422)
+    assert.equal((await post(h, { ...body, shippingDueNow: 0 })).status, 400)
+  }
 })
 
 test('digital totals use rounded catalog units for both stories and all currencies, without shipping', async () => {
@@ -34,7 +44,7 @@ test('digital totals use rounded catalog units for both stories and all currenci
     assert.equal(quote.bookLanguage, 'en')
     assert.equal(quote.songLanguage, 'en')
     assert.equal(quote.total, 3 * prices.PDF)
-    assert.deepEqual(quote.methods, [])
+    assert.equal(quote.shippingMode, 'digital')
   }
 })
 

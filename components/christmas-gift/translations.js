@@ -1,4 +1,12 @@
 export const translations = {
+  "Pay the carrier on delivery": ["運費到付", "运费到付"],
+  "Pay shipping to the carrier on delivery.": ["運費到付，收件時向承運商支付。", "运费到付，收件时向承运商支付。"],
+  "Ships from Hong Kong. Pay shipping to the carrier on delivery.": ["香港寄出，運費到付。收件時向承運商支付運費。", "香港寄出，运费到付。收件时向承运商支付运费。"],
+  "Prepaid shipping with Dealer Send.": ["Dealer Send 配送，運費於結帳時支付。", "Dealer Send 配送，运费在结账时支付。"],
+  "A Dealer Send shipping price is not yet available.": ["暫未取得 Dealer Send 運費報價。", "暂未取得 Dealer Send 运费报价。"],
+  "Select a destination to see delivery terms.": ["請選擇目的地以查看配送方式。", "请选择目的地以查看配送方式。"],
+  "Calculating…": ["計算中…", "计算中…"],
+  "Total due now": ["本次應付", "本次应付"],
   "Song language": ["歌曲語言", "歌曲语言"],
   "Your song will be sung in English.": ["歌曲將以英語演唱。", "歌曲将以英语演唱。"],
   "Select a listed destination.": ["請選擇清單內的國家或地區。", "请选择列表中的国家或地区。"],
