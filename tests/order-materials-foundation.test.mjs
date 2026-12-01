@@ -88,6 +88,7 @@ test('real finalizeOrderPayment writes order before selected lines and repeats t
       if (name==='@/lib/supabaseAdmin') return {supabaseAdmin}
       if (name==='@/lib/locale-pricing') return {normalizeCheckoutCurrency:value=>value}
       if (name==='@/lib/order-status') return {normalizeOrderStatus:value=>value}
+      if (name==='@/lib/order-materials') return harness().load('src/lib/order-materials.ts')
       if (name.startsWith('@/lib/')) return {} // Unused postpayment work stays unreachable.
       throw new Error('Unexpected payment-writer dependency: '+name)
     },
