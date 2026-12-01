@@ -175,7 +175,7 @@ async function loadTeamOffer() {
     if (disposed) return;
     offerAvailable = result.available === true;
     updateCheckout();
-  } catch { offerRequested = false; }
+  } catch { /* Checkout remains available at list price. */ } finally { offerRequested = false; }
 }
 
 function quoteInput() {
@@ -221,7 +221,7 @@ function refreshQuote() {
       const result = await response.json();
       if (controller.signal.aborted) return;
       if (response.ok) giftQuote = result;
-      else if (result.error === 'voucher_unavailable') quoteMessage = 'This voucher is already in use or unavailable.';
+      else if (result.error === 'voucher_unavailable') quoteMessage = 'The admin test voucher is unavailable.';
       else quoteMessage = result.error === 'unavailable_destination'
         ? 'Delivery is unavailable for this destination.' : 'Could not load the price.';
     } catch {
@@ -588,7 +588,7 @@ byId('pay').onclick = async () => {
     const result = await response.json();
     if (disposed) return;
     if (result.error === 'voucher_unavailable') {
-      byId('paymentStatus').textContent = translate('This voucher is already in use or unavailable.');
+      byId('paymentStatus').textContent = translate('The admin test voucher is unavailable.');
       quoteKey = '';
       return;
     }

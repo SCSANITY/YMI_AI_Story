@@ -345,5 +345,7 @@ html:lang(zh) :is(#personal .note,#personal .remember,#resumeGift .review-body,#
 }
 @media (max-width:440px) {
   #resumeGift .actions { display:grid; }
+  #review .actions { display:grid; gap:8px; }
+  #review .actions button { min-height:44px; width:100%; }
   #order #personal .block { padding:12px; }
 }

@@ -1,7 +1,7 @@
 export const translations = {
-  "Use team voucher · Pay HK$5": ["使用團隊驗收券 · 實付 HK$5","使用团队验收券 · 实付 HK$5"],
-  "Team voucher": ["團隊驗收券","团队验收券"],
-  "This voucher is already in use or unavailable.": ["這張券已被訂單使用或暫不可用。","这张券已被订单使用或暂不可用。"],
+  "Use admin test voucher · Pay HK$5": ["使用管理員測試券 · 實付 HK$5","使用管理员测试券 · 实付 HK$5"],
+  "Admin test voucher": ["管理員測試券","管理员测试券"],
+  "The admin test voucher is unavailable.": ["管理員測試券暫不可用。","管理员测试券暂不可用。"],
   "Loading your gift order…": ["正在載入你的禮盒訂單…","正在载入你的礼盒订单…"],
   "This unpaid gift order could not be opened.": ["無法開啟這筆待付款的禮盒訂單。","无法打开这笔待付款的礼盒订单。"],
   "Back to gift box": ["返回禮盒","返回礼盒"],

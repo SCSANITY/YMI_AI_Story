@@ -2,13 +2,14 @@ import { DiscountManagementSection } from '@/components/admin/sections/DiscountM
 import { AdminPage, AdminPageHeader } from '@/components/admin/AdminUi'
 import { DiscountSectionTabs } from '@/components/admin/sections/discounts/DiscountSectionTabs'
 import { MultiBookOfferControl } from '@/components/admin/sections/discounts/MultiBookOfferControl'
+import { AdminTestVoucherControl } from '@/components/admin/sections/discounts/AdminTestVoucherControl'
 import { ShippingDiscountControl } from '@/components/admin/sections/discounts/ShippingDiscountControl'
 
 export default async function DiscountsPage({ searchParams }: {
   searchParams: Promise<{ view?: string | string[] }>
 }) {
   const { view } = await searchParams
-  const activeSection = view === 'shipping' ? 'shipping' : view === 'multi-book' ? 'multi-book' : 'instruments'
+  const activeSection = view === 'shipping' || view === 'multi-book' || view === 'test-voucher' ? view : 'instruments'
   return (
     <AdminPage className="space-y-5">
       <AdminPageHeader
@@ -21,7 +22,7 @@ export default async function DiscountsPage({ searchParams }: {
           ? <ShippingDiscountControl />
           : activeSection === 'multi-book'
             ? <MultiBookOfferControl />
-            : <DiscountManagementSection />}
+            : activeSection === 'test-voucher' ? <AdminTestVoucherControl /> : <DiscountManagementSection />}
       </div>
     </AdminPage>
   )

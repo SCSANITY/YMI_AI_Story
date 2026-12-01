@@ -12,7 +12,7 @@ export async function POST(request: Request) {
     const quote = await calculateGiftQuote(input)
     if (requested) {
       const { acceptanceOffer, acceptanceQuote } = await import('@/lib/gift-acceptance-voucher')
-      if (!await acceptanceOffer(request)) throw new GiftCheckoutError('voucher_unavailable', 409)
+      if (!await acceptanceOffer()) throw new GiftCheckoutError('voucher_unavailable', 409)
       return reply(acceptanceQuote(quote))
     }
     if (quote.shippingMode !== 'prepaid') return reply(quote)

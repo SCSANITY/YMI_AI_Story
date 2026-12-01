@@ -52,8 +52,7 @@ export async function POST(request: Request) {
     if (requested) delete selection.useAcceptanceVoucher
     const baseQuote = await calculateGiftQuote(selection)
     if (requested && owner.ownerType !== 'customer') return reply({ error: 'voucher_unavailable' }, 403)
-    // The RPC locks the authenticated customer's grant and checks its current order
-    // in the order transaction. A retry of that exact purchase can still resume.
+    // The RPC checks the current admin role and switch while creating the order.
     const q = selectedGiftQuote(requested
       ? (await import('@/lib/gift-acceptance-voucher')).acceptanceQuote(baseQuote) : baseQuote, b.method)
     if (q.total !== b.expectedTotalMinor) return reply({ error: 'quote_changed' }, 409)
