@@ -291,7 +291,7 @@ for (const edition of ['digital','softcover']) {
     assert.equal(html.includes('48 hours'),edition==='softcover')
     const preview=await renderEmailTemplatePreview('final-delivery', 'christmas-gift-'+edition)
     assert.ok(preview?.includes('href="#christmas-song"'))
-    assert.ok(preview.html.includes('href="#pdf"'))
+    assert.ok(preview?.includes('href="https://www.ymistory.com/api/orders/sample-order/download"'))
   })
 }
 
