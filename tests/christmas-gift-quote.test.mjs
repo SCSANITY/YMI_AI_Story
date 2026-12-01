@@ -4,6 +4,22 @@ import { shippingHarness } from './helpers/shipping-discount-harness.mjs'
 
 const input = { story: 'Christmasboy_story', edition: 'Softcover', quantity: 3, currency: 'HKD',
   destination: { country: 'HK', zip: '000000', city: 'Hong Kong' } }
+
+test('ordinary storefront checkout cannot reprice either gift format with storefront promotions', async () => {
+  for (const [product_type, package_type] of [['physical','softcover'], ['ebook','digital']]) {
+    const h = shippingHarness({ percent: 60, guest: true })
+    Object.assign(h.tables.cart_items[0], {
+      quantity: 2, product_type, package_type,
+      creations: { template_id: 'Christmasgirl_story', preview_job_id: null, customize_snapshot: { source: 'christmas-gift' } },
+    })
+    for (const action of [h.paymentQuote, h.checkout]) {
+      const response = await action('USD', 'standard')
+      assert.equal(response.status, 409)
+      assert.equal((await response.json()).code, 'edition_no_longer_available')
+    }
+    assert.deepEqual(h.stripeCalls, [])
+  }
+})
 function post(harness, body) {
   const route = harness.load('app/api/christmas-gift/quote/route.ts')
   return route.POST(new Request('https://example.test/api/christmas-gift/quote', { method: 'POST', body: JSON.stringify(body) }))
