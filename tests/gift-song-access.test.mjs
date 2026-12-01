@@ -51,7 +51,8 @@ test('order detail signs the current joint proof only for its purchased order li
   }
   const proof = { final_job_id: 'final', pdf_path: 'published.pdf', output_assets: { gift_song_path: path } }
   const db = database({
-    orders: [{ order_id: 'order', order_status: 'paid', checkout_currency: 'HKD', cart_items: [line] }],
+    orders: [{ order_id: 'order', order_status: 'paid', checkout_currency: 'HKD', cart_items: [line],
+      shipping_rate_snapshot:{bookLanguage:'en',songLanguage:'en',currency:'HKD',quantity:2,unit:19900,shippingDueNow:0,total:39800} }],
     final_proof_releases: [proof],
   })
   const requests = []
@@ -79,6 +80,10 @@ test('order detail signs the current joint proof only for its purchased order li
     (await server.loadCustomerOrders({ reference: { column: 'order_id', value: 'order' } })).orders[0]
       .items[0]
   assert.equal((await read()).final_song_url, 'signed/' + path)
+  const giftOrder = (await server.loadCustomerOrders({ reference: { column: 'order_id', value: 'order' } })).orders[0]
+  assert.equal(giftOrder.display_total,398)
+  assert.equal(giftOrder.items[0].display_unit_price,199)
+  assert.equal(server.toCustomerOrderSummary(giftOrder).gift_checkout,true)
   assert.equal(requests.find((q) => q.path === path).bucket, 'raw-private')
   proof.output_assets.gift_song_path = path.replace('books/final', 'books/another')
   assert.equal((await read()).final_song_url, null)

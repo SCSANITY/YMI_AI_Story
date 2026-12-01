@@ -124,7 +124,7 @@ export async function DELETE(
 
   const { data: order, error: orderError } = await supabaseAdmin
     .from('orders')
-    .select('order_id, display_id, order_status, payment_id, customer_id')
+    .select('order_id, display_id, order_status, payment_id, customer_id, checkout_session_id, book_song_purchases(order_id)')
     .eq(orderReference.column, orderReference.value)
     .maybeSingle()
 
@@ -132,7 +132,9 @@ export async function DELETE(
     return NextResponse.json({ error: 'Order not found' }, { status: 404 })
   }
 
-  if (order.order_status !== 'unpaid' || order.payment_id) {
+  const receipt = order.book_song_purchases
+  const isGift = Array.isArray(receipt) ? receipt.length === 1 : Boolean(receipt)
+  if ((order.order_status !== 'unpaid' && !(isGift && order.order_status === 'cancelled')) || order.payment_id) {
     return NextResponse.json({ error: 'Only unpaid orders can be deleted' }, { status: 409 })
   }
 
@@ -171,6 +173,24 @@ export async function DELETE(
 
   if (!isOwnedByCustomer && !isOwnedByAnon) {
     return NextResponse.json({ error: 'Order does not belong to the current session' }, { status: 403 })
+  }
+
+  if (isGift) {
+    const { giftTestCheckoutEnabled } = await import('@/lib/christmas-gift-sandbox')
+    if (!giftTestCheckoutEnabled()) return noStoreJson({ error: 'Gift checkout is unavailable.' }, { status: 409 })
+    if (request.headers.get('origin') !== new URL(request.url).origin)
+      return noStoreJson({ error: 'Invalid request origin.' }, { status: 403 })
+    if (order.order_status !== 'cancelled') {
+      const { cancelGiftTestOrder } = await import('@/lib/christmas-gift-session')
+      const { GiftCheckoutError } = await import('@/lib/christmas-gift-quote-server')
+      try {
+        await cancelGiftTestOrder(order.order_id, order.checkout_session_id)
+      } catch (error) {
+        return noStoreJson({ error: error instanceof GiftCheckoutError ? error.message : 'Unable to confirm cancellation. Please try again.' },
+          { status: error instanceof GiftCheckoutError ? error.status : 503 })
+      }
+    }
+    return noStoreJson({ orderStatus: 'cancelled' })
   }
 
   const cartItemIds = linkedItems.map((item) => item.cart_item_id)

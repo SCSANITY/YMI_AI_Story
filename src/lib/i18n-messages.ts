@@ -595,6 +595,8 @@ const en: MessageDictionary = {
   'orders.noCategoryOrders': 'No orders in this category yet.',
   'orders.continuePayment': 'Continue Payment',
   'orders.deletePending': 'Delete',
+  'orders.cancelGift': 'Cancel order',
+  'orders.cancelGiftConfirm': 'Cancel this gift order and close its payment link?',
   'orders.deletePendingConfirm': 'Delete this pending payment? Its items will return to your cart.',
   'orders.deletePendingFailed': 'Failed to delete pending payment.',
   'orders.oneMoreBook': 'and 1 more book',

@@ -41,6 +41,7 @@ function reader({fail=false, releases=[], orderStatus='paid', lineStatuses=['ord
  const signed=[]
  const api=load('src/lib/customer-orders-server.ts',{
   'server-only':{},'@/lib/supabaseAdmin':{supabaseAdmin},
+  '@/lib/christmas-gift-pricing':{readGiftOrderAmounts:()=>null},
   '@/lib/order-shipping-server':{readOrderShippingDetails:()=>{throw Error('Unexpected shipping read')}},
   '@/lib/storage-signing':{createSignedStorageUrlMap:async requests=>{
    signed.push(...requests)
@@ -227,7 +228,7 @@ test('fulfillment direct order join reaches line-scoped narration validation wit
 
 function pageHarness(responses) {
  let cursor=0,dirty=true,tree,user={customerId:'owner-a'}
- const slots=[],effects=[],calls=[]
+ const slots=[],effects=[],calls=[],navigations=[]
  const jsx=(type,props,key)=>({type,props,key})
  const react={
   useState(value){const i=cursor++;if(!slots[i])slots[i]={value};return[slots[i].value,next=>{slots[i].value=typeof next==='function'?next(slots[i].value):next;dirty=true}]},
@@ -236,7 +237,7 @@ function pageHarness(responses) {
  }
  const t=load('src/lib/i18n-messages.ts').getUiMessage
  const Page=load('app/orders/page.tsx',{
-  react,'react/jsx-runtime':{jsx,jsxs:jsx},'next/navigation':{useRouter:()=>({push:()=>{}})},
+  react,'react/jsx-runtime':{jsx,jsxs:jsx},'next/navigation':{useRouter:()=>({push:path=>navigations.push(path)})},
   'lucide-react':{LogIn:'login-icon',Package:'package-icon',UserPlus:'signup-icon'},
   '@/contexts/GlobalContext':{useGlobalContext:()=>({user,refreshCart:()=>{},isHydrated:true,isAuthResolved:true,checkoutEmail:'synthetic@example.test',openLoginModal:()=>{}})},
   '@/components/Button':{Button:'button'},'@/lib/useI18n':{useI18n:()=>({t})},
@@ -250,8 +251,18 @@ function pageHarness(responses) {
  function walk(node){if(!node||typeof node!=='object')return[];if(Array.isArray(node))return node.flatMap(walk);return[node,...walk(node.props?.children)]}
  const text=node=>node==null?'':Array.isArray(node)?node.map(text).join(''):typeof node==='object'?text(node.props?.children):String(node)
  render()
- return {calls,settle,text:()=>text(tree),nodes:()=>walk(tree),setUser(next){user=next;dirty=true},retry(){const b=walk(tree).find(n=>n.type==='button'&&text(n)==='Try again');assert.ok(b);b.props.onClick()}}
+ return {calls,settle,navigations,text:()=>text(tree),nodes:()=>walk(tree),setUser(next){user=next;dirty=true},retry(){const b=walk(tree).find(n=>n.type==='button'&&text(n)==='Try again');assert.ok(b);b.props.onClick()}}
 }
+
+test('continue payment returns unpaid gifts to their own frozen checkout',async()=>{
+ for(const [gift,path] of [[true,'/christmas-gift?resume='],[false,'/checkout?orderId=']]){
+  const order={order_id:'order-a',order_status:'unpaid',gift_checkout:gift}
+  const h=pageHarness([Response.json({orders:[order]})])
+  await h.settle()
+  h.nodes().find(n=>n.type==='orders-list').props.onContinuePayment(order)
+  assert.deepEqual(h.navigations,[path+'order-a'])
+ }
+})
 
 test('My Orders shows an error for HTTP,network and malformed responses,never false empty or automatic retry',async()=>{
  for(const response of [Response.json({error:'private backend detail'},{status:500}),new Error('network'),Response.json({})]){

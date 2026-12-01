@@ -4,6 +4,7 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { sendOrderConfirmationEmail } from '@/lib/email'
 import { mapBookTypeToDisplay } from '@/lib/bookType'
 import { hasBookMaterialFields } from '@/lib/order-materials'
+import { readGiftOrderAmounts } from '@/lib/christmas-gift-pricing'
 import { convertUsdToCurrency, normalizeCheckoutCurrency } from '@/lib/locale-pricing'
 import { normalizeOrderStatus, type OrderStatus } from '@/lib/order-status'
 import { shippingStreet } from '@/lib/shipping-address'
@@ -659,6 +660,9 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
 
   try {
     const cartItemById = new Map(purchasedItems.map((item) => [item.cart_item_id, item]))
+    const giftAmounts = purchasedItems.length === 1
+      ? readGiftOrderAmounts(shippingRateSnapshot, normalizedCurrency, Number(purchasedItems[0].quantity))
+      : null
     const emailItems =
       receiptItems.length > 0
         ? receiptItems.map((item) => ({
@@ -669,7 +673,7 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
               fallbackTitle: item.bookID,
             }),
             quantity: Number(item.quantity ?? 1),
-            unitPrice: convertUsdToCurrency(Number(item.priceAtPurchase ?? 0), normalizedCurrency),
+            unitPrice: giftAmounts?.unit ?? convertUsdToCurrency(Number(item.priceAtPurchase ?? 0), normalizedCurrency),
           }))
         : purchasedItems.map((item) => ({
             name: resolvePersonalizedBookTitle({
@@ -678,7 +682,7 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
               customizeSnapshot: item.creations?.customize_snapshot,
             }),
             quantity: Number(item.quantity ?? 1),
-            unitPrice: convertUsdToCurrency(Number(item.price_at_purchase ?? 0), normalizedCurrency),
+            unitPrice: giftAmounts?.unit ?? convertUsdToCurrency(Number(item.price_at_purchase ?? 0), normalizedCurrency),
           }))
 
     const cover = await loadOrderCover(orderId).catch(() => undefined)

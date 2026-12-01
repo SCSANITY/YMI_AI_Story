@@ -28,6 +28,7 @@ function makeHarness() {
   }
   const signing = []
   const mail = []
+  const confirmations = []
   const writes = []
   const failMail = new Set()
   const error = (message) => ({ data: null, error: { message } })
@@ -144,10 +145,10 @@ function makeHarness() {
       configUrl:'synthetic-config', finalPageIndices:pages.map(p=>p.page_index),
       finalOutputAssets:{schema_version:3,asset_layout:'single-page',pages},
     }) },
-    '@/lib/locale-pricing': { normalizeCheckoutCurrency: v => v, convertUsdToCurrency: v => v },
+    '@/lib/locale-pricing': { normalizeCheckoutCurrency: v => v, convertUsdToCurrency: v => v, fromMinorUnit: v => v / 100 },
     '@/lib/email': {
       FINAL_PDF_DELIVERY_LINK_TTL_SECONDS: 259200,
-      sendOrderConfirmationEmail: async () => {},
+      sendOrderConfirmationEmail: async params => { confirmations.push(params) },
       async sendOrderDeliveryEmail(params) {
         if (failMail.delete(params.finalJobId)) throw new Error('synthetic delivery failure')
         mail.push(params)
@@ -204,7 +205,7 @@ function makeHarness() {
       { json: async () => data }, { params: Promise.resolve({ finalJobId, pageIndex }) },
     )
   }
-  return { orderId, rows, objects, signing, mail, writes, failMail, addBook, route, load, supabaseAdmin }
+  return { orderId, rows, objects, signing, mail, confirmations, writes, failMail, addBook, route, load, supabaseAdmin }
 }
 
 async function makePng(background) {
@@ -506,11 +507,15 @@ test('Christmas gift payment replay creates one Final for any number of copies a
       } },
     })
     const fulfill = h.load('src/lib/orderFulfillment.ts').finalizeOrderPayment
+    const unit=format==='softcover'?19900:7500
     for (let attempt = 0; attempt < 2; attempt++) {
       const result = await fulfill({ orderId: h.orderId, customerId: 'customer', email: 'buyer@example.test',
-        provider: 'stripe', amount: quantity * 10 })
+        provider: 'stripe', amount: quantity * unit / 100, currency:'HKD',
+        shippingRateSnapshot:{bookLanguage:'en',songLanguage:'en',currency:'HKD',unit,quantity,shippingDueNow:0,total:unit*quantity} })
       assert.equal(result.hasBookMaterials, false)
       assert.equal(result.status, 'paid')
+      assert.equal(h.confirmations.at(-1).items[0].unitPrice,unit/100)
+      assert.equal(h.confirmations.at(-1).total,quantity*unit/100)
     }
     assert.equal(h.rows.final_jobs.length, 1)
     assert.equal(h.rows.final_jobs[0].pdf_only, format === 'digital')

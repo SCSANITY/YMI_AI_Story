@@ -19,8 +19,8 @@ type OrdersListProps = {
   pendingAction: PendingOrderAction
   t: (key: string, params?: Record<string, string | number | null | undefined>) => string
   onOpenOrder: (orderId: string) => void
-  onContinuePayment: (orderId: string) => void
-  onDeletePending: (orderId: string) => void
+  onContinuePayment: (order: OrderSummary) => void
+  onDeletePending: (order: OrderSummary) => void
 }
 
 type PendingOrderAction = {
@@ -121,7 +121,7 @@ export function OrdersList({
                       size="sm"
                       className="rounded-full"
                       disabled={hasPendingAction}
-                      onClick={() => onContinuePayment(order.order_id)}
+                      onClick={() => onContinuePayment(order)}
                     >
                       {activeAction === 'continue' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
                       {t('orders.continuePayment')}
@@ -131,10 +131,10 @@ export function OrdersList({
                       variant="outline"
                       className="rounded-full border-red-200 text-red-600 hover:border-red-300 hover:text-red-700"
                       disabled={hasPendingAction}
-                      onClick={() => onDeletePending(order.order_id)}
+                      onClick={() => onDeletePending(order)}
                     >
                       {activeAction === 'delete' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                      {t('orders.deletePending')}
+                      {t(order.gift_checkout ? 'orders.cancelGift' : 'orders.deletePending')}
                     </Button>
                   </>
                 )}

@@ -157,9 +157,9 @@ export default function OrdersPage() {
     openLoginModal(mode, checkoutEmail.trim() || undefined);
   };
 
-  const handleDeletePending = async (orderId: string) => {
+  const handleDeletePending = async ({order_id: orderId, gift_checkout: gift}: OrderSummary) => {
     if (pendingAction) return;
-    const confirmed = window.confirm(t('orders.deletePendingConfirm'));
+    const confirmed = window.confirm(t(gift ? 'orders.cancelGiftConfirm' : 'orders.deletePendingConfirm'));
     if (!confirmed) return;
 
     setPendingAction({ orderId, action: 'delete' });
@@ -174,8 +174,12 @@ export default function OrdersPage() {
         throw new Error(data?.error || t('orders.deletePendingFailed'));
       }
 
-      setOrders((prev) => prev.filter((order) => order.order_id !== orderId));
-      await refreshCart();
+      if (gift) {
+        setReloadAttempt((attempt) => attempt + 1);
+      } else {
+        setOrders((prev) => prev.filter((order) => order.order_id !== orderId));
+        await refreshCart();
+      }
     } catch (error) {
       console.error('Pending order delete failed:', error);
       window.alert(error instanceof Error ? error.message : t('orders.deletePendingFailed'));
@@ -190,10 +194,11 @@ export default function OrdersPage() {
     router.push(`/orders/${orderId}`);
   };
 
-  const handleContinuePayment = (orderId: string) => {
+  const handleContinuePayment = (order: OrderSummary) => {
     if (pendingAction) return;
-    setPendingAction({ orderId, action: 'continue' });
-    router.push(`/checkout?orderId=${encodeURIComponent(orderId)}`);
+    setPendingAction({ orderId: order.order_id, action: 'continue' });
+    const path = order.gift_checkout ? '/christmas-gift?resume=' : '/checkout?orderId=';
+    router.push(path + encodeURIComponent(order.order_id));
   };
 
   return (

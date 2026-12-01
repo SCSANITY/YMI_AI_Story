@@ -1,4 +1,5 @@
 import 'server-only'
+import { readGiftOrderAmounts } from '@/lib/christmas-gift-pricing'
 import { isGiftCreation, scopedSongPath } from '@/lib/gift-song'
 
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
@@ -241,7 +242,10 @@ export async function loadCustomerOrders(options: LoadCustomerOrdersOptions) {
     const payment = order.payment_id ? paymentMap.get(order.payment_id) ?? null : null
     const checkoutCurrency = getOrderCheckoutCurrency(order.checkout_currency)
     const displayCurrency = getOrderDisplayCurrency(order.checkout_currency, payment?.currency)
-    const displayTotal = getOrderDisplayTotal({
+    const giftAmounts = items.length === 1
+      ? readGiftOrderAmounts(order.shipping_rate_snapshot, displayCurrency, Number(items[0].quantity))
+      : null
+    const displayTotal = (!payment && giftAmounts) ? giftAmounts.total : getOrderDisplayTotal({
       baseUsdTotal,
       discountUsd: Number(order.discount_amount_usd ?? 0),
       shippingUsd: Number(order.shipping_amount_usd ?? 0),
@@ -269,7 +273,7 @@ export async function loadCustomerOrders(options: LoadCustomerOrdersOptions) {
         customizeSnapshot: creation?.customize_snapshot,
       })
       const quantity = Number(item.quantity ?? 1)
-      const displayUnitPrice = getDisplayUnitPrice(
+      const displayUnitPrice = giftAmounts?.unit ?? getDisplayUnitPrice(
         Number(item.price_at_purchase ?? 0),
         displayCurrency
       )
@@ -308,6 +312,7 @@ export async function loadCustomerOrders(options: LoadCustomerOrdersOptions) {
       })), order.book_progress) : null
     return {
       order_id: order.order_id,
+      gift_checkout: giftAmounts !== null,
       display_id: order.display_id ?? null,
       order_status: order.order_status,
       book_progress: order.book_progress,
@@ -367,6 +372,7 @@ type CustomerOrderReadModel = Awaited<
 export function toCustomerOrderSummary(order: CustomerOrderReadModel) {
   return {
     order_id: order.order_id,
+    gift_checkout: order.gift_checkout,
     display_id: order.display_id,
     order_status: order.order_status,
     book_progress: order.book_progress,

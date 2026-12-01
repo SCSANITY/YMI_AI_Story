@@ -25,6 +25,24 @@ function post(harness, body) {
   return route.POST(new Request('https://example.test/api/christmas-gift/quote', { method: 'POST', body: JSON.stringify(body) }))
 }
 
+test('paid and unpaid order displays use the same minor-unit gift amounts as Stripe', async () => {
+  const h = shippingHarness()
+  const { readGiftOrderAmounts } = h.load('src/lib/christmas-gift-pricing.ts')
+  const { calculateGiftQuote, selectedGiftQuote } = h.load('src/lib/christmas-gift-quote-server.ts')
+  for (const currency of ['HKD', 'JPY', 'USD']) {
+    for (const edition of ['PDF', 'Softcover']) {
+      const quote = selectedGiftQuote(await calculateGiftQuote({ ...input, currency, edition }), null)
+      const scale = currency === 'JPY' ? 1 : 100
+      const amounts = readGiftOrderAmounts(quote, currency, input.quantity)
+      assert.equal(amounts.unit, quote.unit / scale)
+      assert.equal(amounts.total, quote.total / scale)
+      if (currency === 'HKD') assert.equal(amounts.unit, edition === 'PDF' ? 75 : 199)
+      assert.equal(readGiftOrderAmounts(quote, currency, 1), null)
+    }
+  }
+  assert.equal(readGiftOrderAmounts({ originalCostHkd: 30 }, 'HKD', 1), null)
+})
+
 test('ordinary checkout environments leave the gift payment endpoint closed', async () => {
   const h = shippingHarness()
   const response = await h.load('app/api/christmas-gift/checkout/route.ts').POST(

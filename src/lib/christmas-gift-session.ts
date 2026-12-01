@@ -5,6 +5,38 @@ import { createOrderCheckoutFingerprint, requireMatchingCheckoutSession } from '
 import { GiftCheckoutError, type selectedGiftQuote } from '@/lib/christmas-gift-quote-server'
 
 type FrozenQuote = ReturnType<typeof selectedGiftQuote>
+
+export async function cancelGiftTestOrder(orderId: string, sessionId: string | null) {
+  if (sessionId) {
+    const sessions = getStripeServer().checkout.sessions
+    let session = await sessions.retrieve(sessionId)
+    if (session.livemode || session.client_reference_id !== orderId ||
+        session.metadata?.order_id !== orderId || session.metadata?.purchase_source !== 'christmas-gift') {
+      throw new GiftCheckoutError('Cannot confirm the payment session for this order.', 409)
+    }
+    if (session.status === 'open' && session.payment_status === 'unpaid') {
+      try {
+        session = await sessions.expire(sessionId)
+      } catch {
+        // A payment or another cancellation can win while Stripe processes this request.
+        session = await sessions.retrieve(sessionId)
+      }
+    }
+    if (session.status !== 'expired' || session.payment_status !== 'unpaid') {
+      throw new GiftCheckoutError('Payment is in progress or complete. Refresh your orders.', 409)
+    }
+  }
+  let update = supabaseAdmin.from('orders').update({ order_status: 'cancelled' })
+    .eq('order_id', orderId).eq('order_status', 'unpaid').is('payment_id', null)
+  update = sessionId ? update.eq('checkout_session_id', sessionId) : update.is('checkout_session_id', null)
+  const updated = await update.select('order_id').maybeSingle()
+  if (updated.error) throw new Error('Gift cancellation could not be confirmed')
+  if (updated.data) return
+  const latest = await supabaseAdmin.from('orders').select('order_status,payment_id').eq('order_id',orderId).single()
+  if (latest.error) throw new Error('Gift cancellation could not be confirmed')
+  if (latest.data?.order_status !== 'cancelled' || latest.data.payment_id)
+    throw new GiftCheckoutError('The order changed. Refresh your orders and try again.', 409)
+}
 export async function startGiftTestSession(orderId: string, guest: boolean, baseUrl: string) {
   const { data: order, error } = await supabaseAdmin
     .from('orders')
@@ -95,6 +127,8 @@ export async function startGiftTestSession(orderId: string, guest: boolean, base
       .eq('order_id', orderId)
       .single()
     if (check.error) throw new Error('Gift session lock could not be confirmed')
+    if (check.data?.order_status === 'cancelled' && check.data.checkout_session_id !== session.id)
+      await stripe.checkout.sessions.expire(session.id)
     if (check.data?.checkout_session_id !== session.id || check.data.order_status !== 'unpaid')
       throw new GiftCheckoutError('order_already_processed', 409)
   }
