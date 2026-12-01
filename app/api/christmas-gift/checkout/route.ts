@@ -1,5 +1,6 @@
 import { checkoutOwnerErrorResponse, resolveCheckoutOwner } from '@/lib/checkout-owner'
-import { calculateGiftQuote, GiftCheckoutError, selectedGiftQuote } from '@/lib/christmas-gift-quote-server'
+import { quoteGiftSelection } from '@/lib/gift-acceptance-voucher'
+import { GiftCheckoutError, selectedGiftQuote } from '@/lib/christmas-gift-quote-server'
 import { giftCheckoutMode } from '@/lib/christmas-gift-mode'
 import { startGiftSession } from '@/lib/christmas-gift-session'
 import { normalizeShippingAddress, recipientAddressIssue } from '@/lib/shipping-address'
@@ -16,48 +17,41 @@ export async function POST(request: Request) {
   if (request.headers.get('origin') !== origin) return reply({ error: 'invalid_origin' }, 403)
   try {
     const b = await request.json().catch(() => null)
-    if (
-      !b ||
-      !isUuid(b.attemptId) ||
-      !isUuid(b.faceAssetId) ||
-      b.consentVersion !== 'gift-photo-v1' ||
-      typeof b.child !== 'string' ||
-      !b.child.trim() ||
-      b.child.trim().length > 80 ||
-      !Number.isSafeInteger(b.age) ||
-      b.age < 0 ||
-      b.age > 2147483647 ||
-      !styles.has(b.songStyle) ||
-      typeof b.songIdeas !== 'string' ||
-      typeof b.email !== 'string' ||
-      b.email.length > 254 ||
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email.trim())
-    )
-      return reply({ error: 'invalid_gift_details' }, 400)
+    const invalid = (field: string) => {
+      console.info('gift_checkout_validation', {field})
+      return reply({error:'invalid_gift_details', field}, 400)
+    }
+    if (!b || !isUuid(b.attemptId)) return invalid('attempt')
+    if (!isUuid(b.faceAssetId)) return invalid('photo')
+    if (b.consentVersion !== 'gift-photo-v1') return invalid('consent')
+    if (typeof b.child !== 'string' || !b.child.trim() || b.child.trim().length > 80) return invalid('child')
+    if (!Number.isSafeInteger(b.age) || b.age < 0 || b.age > 2147483647) return invalid('age')
+    if (!styles.has(b.songStyle)) return invalid('songStyle')
+    if (typeof b.songIdeas !== 'string') return invalid('songIdeas')
+    if (typeof b.email !== 'string' || b.email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email.trim())) return invalid('email')
     const ideas = b.songIdeas.trim()
     const count = /\p{Script=Han}/u.test(ideas)
       ? Array.from(new Intl.Segmenter('zh-Hant', { granularity: 'word' }).segment(ideas)).filter(
           (x) => x.isWordLike,
         ).length
       : ideas.split(/\s+/).filter(Boolean).length
-    if (count > 150) return reply({ error: 'invalid_gift_details' }, 400)
+    if (count > 150) return invalid('songIdeas')
     const owner = await resolveCheckoutOwner(request, { allowAnon: true, createAnonIfMissing: false })
     if (!owner) return reply({ error: 'missing_owner' }, 401)
     const physical = b.selection?.edition === 'Softcover'
     const address = physical ? normalizeShippingAddress(b.address) : {}
-    if (physical && recipientAddressIssue(address)) return reply({ error: 'missing_address' }, 400)
+    const field = physical && recipientAddressIssue(address)
+    if (field) {
+      console.info('gift_checkout_validation', {field})
+      return reply({ error:'missing_address', field }, 400)
+    }
     const selection = { ...b.selection }
     if (physical) selection.destination = { country: address.country, city: address.city, zip: address.zip }
-    const requested = selection.useAcceptanceVoucher === true
-    if (requested) delete selection.useAcceptanceVoucher
-    const baseQuote = await calculateGiftQuote(selection)
-    if (requested && owner.ownerType !== 'customer') return reply({ error: 'voucher_unavailable' }, 403)
-    // The RPC checks the current admin role and switch while creating the order.
-    const q = selectedGiftQuote(requested
-      ? (await import('@/lib/gift-acceptance-voucher')).acceptanceQuote(baseQuote) : baseQuote, b.method)
+    const {quote, code} = await quoteGiftSelection(selection)
+    const q = selectedGiftQuote(quote, b.method)
     if (q.total !== b.expectedTotalMinor) return reply({ error: 'quote_changed' }, 409)
-    const { data: orderId, error } = await supabaseAdmin.rpc(requested ? 'submit_book_song_order' : 'start_book_song_order', {
-      ...(requested ? { p_use_voucher: true } : {}),
+    const { data: orderId, error } = await supabaseAdmin.rpc(code ? 'submit_book_song_order' : 'start_book_song_order', {
+      ...(code ? { p_use_voucher: true } : {}),
       p_attempt: b.attemptId,
       p_owner_type: owner.ownerType,
       p_owner: owner.ownerType === 'anon' ? owner.anonSessionId : owner.customerId,
@@ -72,7 +66,7 @@ export async function POST(request: Request) {
       p_ideas: ideas,
       p_email: b.email.trim().toLowerCase(),
       p_address: address,
-      p_quote: q,
+      p_quote: code ? {...q, _code:code} : q,
     })
     if (error) {
       if (error.code === 'PGR05') return reply({ error: 'voucher_unavailable' }, 409)

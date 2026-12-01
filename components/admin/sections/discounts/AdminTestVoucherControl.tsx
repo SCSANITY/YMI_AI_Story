@@ -37,8 +37,8 @@ export function AdminTestVoucherControl() {
   }
 
   return <AdminPanel className="p-5">
-    <h2 className="text-xl font-semibold">Christmas gift · PDF test voucher</h2>
-    <p className="mt-2 max-w-xl text-sm leading-6 text-[var(--admin-page-muted)]">Signed-in admins can pay HK$5 for one gift PDF per order. The voucher can be used again on a new order.</p>
+    <h2 className="text-xl font-semibold">Christmas gift · Test discount code</h2>
+    <p className="mt-2 max-w-xl text-sm leading-6 text-[var(--admin-page-muted)]">Anyone with the code can pay US$1 per gift order, including prepaid shipping. It works for both editions and can be reused while enabled.</p>
     <div className="mt-4 flex flex-wrap items-center gap-3">
       <span role="status">{enabled === null ? (error ? 'Status unavailable' : 'Loading…') : enabled ? 'Enabled' : 'Disabled'}</span>
       {enabled !== null && <AdminButton onClick={toggle} disabled={busy}>{busy ? 'Saving…' : enabled ? 'Disable voucher' : 'Enable voucher'}</AdminButton>}

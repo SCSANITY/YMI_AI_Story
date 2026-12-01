@@ -79,19 +79,22 @@ export async function startGiftSession(orderId: string, guest: boolean, baseUrl:
     if (session.status !== 'expired') throw new GiftCheckoutError('order_already_processed', 409)
   }
   const currency = q.currency.toLowerCase()
+  const discounted = 'voucher' in q && q.voucher === 'gift-order-usd-one'
+  if (discounted && (q.currency !== 'USD' || q.total !== 100)) throw new Error('Invalid gift discount snapshot')
+  const title = q.shippingMode === 'digital' ? 'Christmas PDF and song' : 'Christmas softcover book and song'
   const items: Stripe.Checkout.SessionCreateParams.LineItem[] = [
     {
-      quantity: q.quantity,
+      quantity: discounted ? 1 : q.quantity,
       price_data: {
         currency,
-        unit_amount: q.unit,
+        unit_amount: discounted ? q.total : q.unit,
         product_data: {
-          name: q.shippingMode === 'digital' ? 'Christmas PDF and song' : 'Christmas softcover book and song',
+          name: discounted ? title + ' × ' + q.quantity + ' (discount applied)' : title,
         },
       },
     },
   ]
-  if (q.shippingDueNow)
+  if (!discounted && q.shippingDueNow)
     items.push({
       quantity: 1,
       price_data: { currency, unit_amount: q.shippingDueNow, product_data: { name: 'Shipping' } },

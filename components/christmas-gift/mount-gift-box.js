@@ -1,4 +1,6 @@
 import { resolveCurrencyRegionOption } from '@/lib/currency-regions'
+import { bindFlagPicker } from './flag-picker'
+import { recipientAddressIssue } from '@/lib/shipping-address'
 import { translations } from './translations'
 import { MAX_CART_ITEM_QUANTITY } from '@/lib/cart-quantity'
 import { createPhotoPreparation } from '@/lib/photo-preparation/controller'
@@ -41,9 +43,11 @@ function initLanguages(){
    if(chosen)byId('title').textContent=translate(chosen);
    refreshFieldError();
    byId('langSwitch').value=language;
+   const selectedRegion = giftCountryCode();
    const regions = new Intl.DisplayNames([language], {type:'region'});
    for (const option of byId('countryOptions').options) {
      option.label = regions.of(option.dataset.region);
+     if (selectedRegion === option.dataset.region) byId('country').value = option.label;
    }
  }
  byId('langSwitch').onchange=event=>{
@@ -161,22 +165,19 @@ let quoteMessage = '';
 let catalogFailed = false;
 let startingPayment = false;
 let currentAttempt;
-let offerAvailable = false;
-let offerRequested = false;
-const voucherEligibleSelection = () => form.edition.value === 'PDF' && quantity === 1 && byId('currency').value === 'HKD';
-
-async function loadTeamOffer() {
-  if (offerRequested) return;
-  offerRequested = true;
-  try {
-    const response = await fetch('/api/christmas-gift/acceptance', { cache:'no-store' });
-    if (!response.ok) throw new Error('Offer lookup failed');
-    const result = await response.json();
-    if (disposed) return;
-    offerAvailable = result.available === true;
-    updateCheckout();
-  } catch { /* Checkout remains available at list price. */ } finally { offerRequested = false; }
-}
+let activeCode = '', codeMessage = '', applyingCode = false;
+const cleanupPickers = [
+  bindFlagPicker({root:byId('countryPicker'),trigger:byId('country'),arrow:byId('countryArrow'),list:byId('countryList'),
+    options:() => Array.from(byId('countryOptions').options,o => ({value:o.value,label:o.label,region:o.dataset.region})),
+    current:() => Array.from(byId('countryOptions').options).find(o => o.dataset.region === giftCountryCode())?.value,
+    choose:o => {byId('country').value=o.label;byId('country').dispatchEvent(new Event('change',{bubbles:true}));},
+    emptyText:() => translate('No matching destinations.')}),
+  bindFlagPicker({root:byId('currencyPicker'),trigger:byId('currencyTrigger'),list:byId('currencyList'),
+    options:() => Array.from(byId('currency').options,o => ({value:o.value,label:o.value,region:resolveCurrencyRegionOption(null,o.value).region})),
+    current:() => byId('currency').value,
+    choose:o => {byId('currency').value=o.value;byId('currency').dispatchEvent(new Event('change',{bubbles:true}));},
+    emptyText:() => ''})
+];
 
 function quoteInput() {
   if (!catalog || !chosen || !form.edition.value) return null;
@@ -184,10 +185,8 @@ function quoteInput() {
     story: document.querySelector('[data-book="' + chosen + '"]').dataset.story,
     edition: form.edition.value, quantity, currency: byId('currency').value,
   };
-  if (input.edition === 'PDF') {
-    if (offerAvailable && voucherEligibleSelection() && byId('useVoucher').checked) input.useAcceptanceVoucher = true;
-    return input;
-  }
+  if (activeCode) input.discountCode = activeCode;
+  if (input.edition === 'PDF') return input;
   if (form.dataset.step !== 'shipping') return null;
   const country = giftCountryCode();
   const city = byId('city').value.trim(), zip = byId('postcode').value.trim();
@@ -221,7 +220,7 @@ function refreshQuote() {
       const result = await response.json();
       if (controller.signal.aborted) return;
       if (response.ok) giftQuote = result;
-      else if (result.error === 'voucher_unavailable') quoteMessage = 'The admin test voucher is unavailable.';
+      else if (result.error === 'voucher_unavailable') quoteMessage = 'This code is invalid or disabled.';
       else quoteMessage = result.error === 'unavailable_destination'
         ? 'Delivery is unavailable for this destination.' : 'Could not load the price.';
     } catch {
@@ -292,15 +291,21 @@ function updateTotals() {
   byId('shipPrice').textContent = freight;
   const total = method?.total ?? giftQuote?.total;
   byId('voucherSaving').hidden = !giftQuote?.voucher;
-  if (giftQuote?.voucher) byId('voucherDiscount').textContent = '−' + displayAmount(giftQuote.listUnit - giftQuote.unit);
+  if (giftQuote?.voucher) byId('voucherDiscount').textContent = '−' + displayAmount(subtotal + (method?.shippingDueNow ?? 0) - total);
   byId('orderTotal').textContent = total == null ? pending : displayAmount(total);
 }
 const checkoutTools = document.querySelector('.checkout-tools');
 function updateCheckout() {
   const edition = form.edition.value;
   const physical = edition === 'Softcover';
-  byId('voucherOffer').hidden = !offerAvailable || !voucherEligibleSelection();
-  if (byId('voucherOffer').hidden) byId('useVoucher').checked = false;
+  byId('currencyName').textContent = byId('currency').value;
+  byId('currencyTrigger').disabled = !catalog || applyingCode;
+  byId('giftCode').disabled = Boolean(activeCode) || applyingCode;
+  byId('removeGiftCode').hidden = !byId('giftCode').value.trim();
+  byId('applyGiftCode').hidden = Boolean(activeCode);
+  byId('applyGiftCode').disabled = applyingCode || !byId('giftCode').value.trim();
+  byId('giftCodeStatus').textContent = translate(codeMessage);
+
   const deliveryNote = translate(physical
     ? 'We’ll email your PDF and song together. You’ll have 48 hours to request changes before printing.'
     : 'We’ll email your finished PDF and song together. This edition does not include a revision period.');
@@ -348,7 +353,7 @@ function updateCheckout() {
   byId('selectedMethod').textContent = serviceCode
     ? translate(serviceCode === 'standard' ? 'Standard' : 'Speedy') + ' · Dealer Send' : translate(terms);
   byId('shippingStep').querySelector('[type="submit"]').disabled = Boolean(quoteKey && !giftQuote);
-  byId('pay').disabled = !catalog?.checkoutEnabled || !giftQuote || startingPayment;
+  byId('pay').disabled = applyingCode || Boolean(byId('giftCode').value.trim() && !activeCode) || !catalog?.checkoutEnabled || !giftQuote || startingPayment;
   byId('closedCheckout').hidden = Boolean(catalog?.checkoutEnabled);
   const priceMessage = catalogFailed ? 'Could not load the price.'
     : quoteMessage || (quoteKey && !giftQuote ? 'Calculating…' : '');
@@ -380,7 +385,7 @@ function validationMessage(field) {
   if (field.id === 'ideas') return translate('Please use up to 150 words.');
   if (field.id === 'country' && validity.customError) return translate('Select a listed destination.');
   if (validity.badInput || validity.rangeUnderflow || validity.stepMismatch) return translate('Enter a whole number of 0 or more.');
-  if (validity.typeMismatch && field.type === 'email') return translate('Enter a valid email address.');
+  if ((validity.typeMismatch || validity.patternMismatch) && field.type === 'email') return translate('Enter a valid email address.');
   if (field.type === 'file') return translate(field.files.length ? photoMessage : 'Choose a photo of your child.');
   if (field.id === 'photoConsent') return translate('Confirm permission to use this photo.');
   if (field.name === 'styleChoice') return translate('Choose a song style.');
@@ -396,10 +401,22 @@ function clearFieldError() {
   fieldError.remove();
   errorField = null;
 }
+function readAddress() {
+  const v = id => byId(id).value.trim();
+  return {firstName:v('recipient'),lastName:v('lastName'),phone:v('phone'),country:giftCountryCode(),
+    addressLine1:v('addr'),addressLine2:v('unit'),addressLine3:v('line3'),city:v('city'),zip:v('postcode'),region:v('region'),
+    company:v('company'),recipientEmail:v('recipientEmail'),vatNumber:v('vat'),eoriNumber:v('eori'),iossNumber:v('ioss')};
+}
 function validateStep() {
   clearFieldError();
   const step = byId(form.dataset.step === 'shipping' ? 'shippingStep' : 'giftStep');
-  const field = [...step.querySelectorAll('input,select,textarea')].find(el => el.willValidate && !el.validity.valid);
+  let addressError;
+  const issue = step.id === 'shippingStep' && recipientAddressIssue(readAddress());
+  if (issue) {
+    const fields = {name:'lastName',firstName:'recipient',addressLine1:'addr',addressLine2:'unit',addressLine3:'line3',zip:'postcode',vatNumber:'vat',eoriNumber:'eori',iossNumber:'ioss'};
+    addressError = byId(fields[issue] || issue);
+  }
+  const field = [...step.querySelectorAll('input,select,textarea')].find(el => el.willValidate && !el.validity.valid) || addressError;
   if (!field) return true;
   const collapsed = field.closest('#customsExtra[hidden]');
   if (collapsed) document.querySelector('[aria-controls="customsExtra"]').click();
@@ -407,8 +424,8 @@ function validateStep() {
   field.setAttribute('aria-invalid','true');
   field.setAttribute('aria-describedby',[field.getAttribute('aria-describedby'),fieldError.id].filter(Boolean).join(' '));
   const anchor = field.type === 'radio' ? field.closest('fieldset') : field.closest('label');
-  anchor.after(fieldError);
-  fieldError.textContent = validationMessage(field);
+  (anchor || field.closest('.gift-picker') || field).after(fieldError);
+  fieldError.textContent = validationMessage(field) || translate(issue === 'name' ? 'Use up to 35 characters for the full name.' : issue === 'phone' ? 'Enter a valid phone number.' : 'Check this field.');
   field.focus();
   return false;
 }
@@ -421,6 +438,9 @@ form.addEventListener('input',refreshFieldError);
 form.addEventListener('change',refreshFieldError);
 form.addEventListener('change', updateCheckout);
 byId('currency').addEventListener('change', event => {
+  if (activeCode && event.target.value !== 'USD') {
+    activeCode = ''; byId('giftCode').value=''; codeMessage = 'Code removed after changing currency.';
+  }
   currencyTouched = true;
   try {
     localStorage.setItem('ymi_currency', event.target.value);
@@ -428,7 +448,29 @@ byId('currency').addEventListener('change', event => {
   } catch {}
   updateCheckout();
 });
-byId('useVoucher').addEventListener('change', updateCheckout);
+byId('giftCode').oninput = () => {codeMessage='';updateCheckout();};
+byId('giftCode').onkeydown = e => {if(e.key === 'Enter') {e.preventDefault();byId('applyGiftCode').click();}};
+byId('removeGiftCode').onclick = () => {
+  activeCode=''; codeMessage=''; byId('giftCode').value=''; updateCheckout();
+};
+byId('applyGiftCode').onclick = async () => {
+  const selection = quoteInput(), code = byId('giftCode').value.trim();
+  if (!selection || !code || applyingCode) return;
+  applyingCode = true; codeMessage='Checking code…'; updateCheckout();
+  try {
+    const r = await fetch('/api/christmas-gift/quote',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({...selection,currency:'USD',discountCode:code})});
+    const q = await r.json();
+    if(disposed) return;
+    if (!r.ok || q.voucher !== 'gift-order-usd-one') {
+      codeMessage = q.error === 'voucher_unavailable' ? 'This code is invalid or disabled.' : 'Could not load the price.';
+      return;
+    }
+    activeCode = code; currencyTouched = true; byId('currency').value = 'USD';
+    codeMessage = 'Applied. Your order will be charged in USD.';
+  } catch {codeMessage='Could not load the price.';}
+  finally {applyingCode=false;if(!disposed) updateCheckout();}
+};
 for (const id of ['country','city','postcode','region','addr']) byId(id).addEventListener('input', updateCheckout);
 for (const retry of document.querySelectorAll('[data-retry-price]')) retry.onclick = () => {
   if (catalogFailed) { requestCatalog(); return; }
@@ -546,7 +588,6 @@ form.onsubmit=e=>{e.preventDefault();if (!validateStep()) return;const edition=f
   byId('reviewTitle').textContent = translate(chosen);
   byId('reviewCover').src = byId('sample').src;
   byId('proofName').textContent=byId('kid').value;byId('reviewPhoto').src=photoURL;byId('review').showModal();
-  if (edition === 'PDF') void loadTeamOffer();
   updateCheckout();
   byId('review').querySelector('.review-body').scrollTop = 0;
 };
@@ -562,12 +603,7 @@ byId('pay').onclick = async () => {
   const method = giftQuote.shippingMode === 'prepaid' ? form.elements.shippingService.value : null;
   const expectedTotalMinor = method ? giftQuote.methods.find(option => option.code === method)?.total : giftQuote.total;
   const value = id => byId(id).value.trim();
-  const address = selection.edition === 'Softcover' ? {
-    firstName:value('recipient'), lastName:value('lastName'), phone:value('phone'), country:giftCountryCode(),
-    addressLine1:value('addr'), addressLine2:value('unit'), addressLine3:value('line3'), city:value('city'),
-    region:value('region'), zip:value('postcode'), company:value('company'), recipientEmail:value('recipientEmail'),
-    vatNumber:value('vat'), eoriNumber:value('eori'), iossNumber:value('ioss'),
-  } : {};
+  const address = selection.edition === 'Softcover' ? readAddress() : {};
   const details = { selection, method, expectedTotalMinor, address, child:value('kid'), age:Number(value('age')),
     songStyle:form.elements.styleChoice.value, songIdeas:value('ideas'), email:value('email'), consentVersion:'gift-photo-v1' };
   startingPayment = true;
@@ -588,13 +624,32 @@ byId('pay').onclick = async () => {
     const result = await response.json();
     if (disposed) return;
     if (result.error === 'voucher_unavailable') {
-      byId('paymentStatus').textContent = translate('The admin test voucher is unavailable.');
+      byId('paymentStatus').textContent = translate('This code is invalid or disabled.');
       quoteKey = '';
       return;
     }
     if (result.error === 'quote_changed') {
       quoteKey = '';
       byId('paymentStatus').textContent = translate('The price changed. Review your total and try again.');
+      return;
+    }
+    if (response.status === 400) {
+      const shipping = result.error === 'missing_address';
+      const ids = {name:'lastName',firstName:'recipient',addressLine1:'addr',addressLine2:'unit',addressLine3:'line3',zip:'postcode',child:'kid',songIdeas:'ideas',songStyle:'',consent:'photoConsent'};
+      const target = result.field === 'songStyle' ? form.querySelector('[name=styleChoice]') : byId(ids[result.field] ?? result.field);
+      if (target && form.contains(target)) {
+        review.close();showStep(shipping ? 'shipping' : 'gift');
+        const panel = target.closest('#customsExtra[hidden],#addressExtra[hidden]');
+        if (panel) form.querySelector('[aria-controls="'+panel.id+'"]').click();
+        errorField=target; target.setAttribute('aria-invalid','true');
+        (target.closest('label,.gift-picker') || target).after(fieldError);
+        fieldError.textContent = translate('Check this field.');target.focus();
+      } else byId('paymentStatus').textContent = translate(shipping ? 'Check the shipping details before continuing.' : 'Check the gift details before continuing.');
+      return;
+    }
+    if (result.error === 'gift_photo_unavailable') {
+      savedFace = null; currentAttempt = null;
+      byId('paymentStatus').textContent = translate('Please choose your photo again.');
       return;
     }
     if (!response.ok || !result.url) throw new Error('checkout');
@@ -673,7 +728,7 @@ if (resumeId) {
     const money=value=>new Intl.NumberFormat(language,{style:'currency',currency:data.currency}).format(value);
     status.textContent=data.reference;
     const summary=byId('resumeSummary');
-    for(const [label,value] of [['Story',(data.story==='Christmasboy_story'?'Boy and the Christmas Lantern':'Girl and the Christmas Aurora')],['Edition',data.edition],['Quantity',data.quantity],['Subtotal',money(data.subtotal)],['Shipping fee',data.collect ? money(data.shipping) + ' · ' + translate('Pay the carrier on delivery') : money(data.shipping)],['Total due now',money(data.total)]]) {
+    for(const [label,value] of [['Story',(data.story==='Christmasboy_story'?'Boy and the Christmas Lantern':'Girl and the Christmas Aurora')],['Edition',data.edition],['Quantity',data.quantity],['Subtotal',money(data.subtotal)],['Shipping fee',data.collect ? money(data.shipping) + ' · ' + translate('Pay the carrier on delivery') : money(data.shipping)],...(data.discount ? [['Discount','−'+money(data.discount)]] : []),['Total due now',money(data.total)]]) {
       const row=document.createElement('div'), term=document.createElement('dt'), detail=document.createElement('dd');
       term.textContent=translate(label);detail.textContent=translate(String(value));
       if (label==='Subtotal' || label==='Total due now' || (label==='Shipping fee' && !data.collect)) detail.className='amount';
@@ -692,6 +747,7 @@ if (resumeId) {
 
   return () => {
     disposed = true;
+    cleanupPickers.forEach(cleanup => cleanup());
     ++photoRun;
     preparation.dispose();
     clearTimeout(quoteTimer);

@@ -43,6 +43,7 @@ async function resume(request: Request, startPayment: boolean) {
       currency: q.currency,
       subtotal: fromMinorUnit(q.subtotal, q.currency),
       shipping: fromMinorUnit(q.shippingDueNow, q.currency),
+      discount: q.voucher === 'gift-order-usd-one' ? fromMinorUnit(q.subtotal + q.shippingDueNow - q.total, q.currency) : 0,
       collect: q.shippingMode === 'collect',
       total: fromMinorUnit(q.total, q.currency),
     })

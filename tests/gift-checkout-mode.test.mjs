@@ -5,36 +5,27 @@ import { loadUi } from './helpers/preview-uiux-harness.mjs'
 const local = { BOOK_SONG_TEST_CHECKOUT:'1', STRIPE_SECRET_KEY:'sk_test_fixture', NEXT_PUBLIC_SUPABASE_URL:'http://localhost:54321' }
 const mode = env => loadUi('src/lib/christmas-gift-mode.ts', {}, {URL,process:{env}}).giftCheckoutMode()
 
-function voucherHarness(admin, enabled) {
-  const query = {
-    select() { return this },
-    eq(column, value) { assert.equal(column,'singleton'); assert.equal(value,true); return this },
-    async single() { return {data:{enabled}} },
-  }
-  return loadUi('src/lib/gift-acceptance-voucher.ts', {
-    '@/lib/adminAuth':{requireAdminCustomer:async () => admin},
-    '@/lib/supabaseAdmin':{supabaseAdmin:{from(table) {
-      assert.ok(admin)
-      assert.equal(table,'book_song_admin_voucher')
-      return query
-    }}},
-    '@/lib/christmas-gift-quote-server':{ GiftCheckoutError:class extends Error {} },
+test('guest and member use the same checked code for the entire USD gift order',async () => {
+  let enabled=true
+  const {quoteGiftSelection}=loadUi('src/lib/gift-acceptance-voucher.ts',{
+    '@/lib/supabaseAdmin':{supabaseAdmin:{rpc:async(name,args)=>({data:enabled && name==='book_song_code_available' && args.p_code==='EXAMPLE'})}},
+    '@/lib/christmas-gift-quote-server':{GiftCheckoutError:class extends Error{},calculateGiftQuote:async input=>input},
   })
-}
-
-test('the acceptance offer uses current Admin authority and the global switch', async () => {
-  for (const [admin, enabled, expected] of [[null,true,false],[{role:'admin'},false,false],[{role:'admin'},true,true]]) {
-    assert.equal(await voucherHarness(admin,enabled).acceptanceOffer(), expected)
+  for(const input of [{shippingMode:'digital',total:2499},{shippingMode:'collect',total:7699},
+    {shippingMode:'prepaid',methods:[{code:'standard',shippingDueNow:300,total:7999},{code:'speedy',shippingDueNow:800,total:8499}]}]){
+    const selection={currency:'USD',quantity:3,...input}
+    assert.deepEqual({...((await quoteGiftSelection(selection)).quote)},selection)
+    const {quote,code}=await quoteGiftSelection({...selection,discountCode:' example '})
+    assert.equal(code,'EXAMPLE')
+    assert.equal(quote.voucher,'gift-order-usd-one')
+    for(const option of quote.methods ?? [quote]) assert.equal(option.total,100)
+    assert.equal(quote.quantity,3)
+    await assert.rejects(quoteGiftSelection({...selection,discountCode:'wrong'}),/voucher_unavailable/)
+    await assert.rejects(quoteGiftSelection({...selection,useAcceptanceVoucher:true}),/voucher_unavailable/)
+    await assert.rejects(quoteGiftSelection({...selection,discountCode:'example',currency:'HKD'}),/voucher_unavailable/)
   }
-})
-test('the acceptance discount applies to exactly one HKD PDF at its expected list price', () => {
-  const { acceptanceQuote } = voucherHarness(null, null)
-  const pdf = { currency:'HKD', quantity:1, unit:7500, subtotal:7500, total:7500, shippingMode:'digital' }
-  const discounted = acceptanceQuote(pdf)
-  assert.deepEqual([discounted.listUnit, discounted.unit, discounted.subtotal, discounted.total], [7500,500,500,500])
-  for (const change of [{currency:'CNY'}, {quantity:2}, {shippingMode:'collect'}, {shippingMode:'prepaid'}, {unit:7400}]) {
-    assert.throws(() => acceptanceQuote({...pdf,...change}), /voucher_unavailable/)
-  }
+  enabled=false
+  await assert.rejects(quoteGiftSelection({currency:'USD',discountCode:'example'}),/voucher_unavailable/)
 })
 
 test('real payments require production and a live key; local test checkout requires loopback storage', () => {

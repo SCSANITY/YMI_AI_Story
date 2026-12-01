@@ -1,6 +1,5 @@
-import { requireAdminCustomer } from '@/lib/adminAuth'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
-import { GiftCheckoutError, type calculateGiftQuote } from '@/lib/christmas-gift-quote-server'
+import { calculateGiftQuote, GiftCheckoutError, type GiftSelection } from '@/lib/christmas-gift-quote-server'
 
 export async function readAdminVoucherEnabled() {
   const { data, error } = await supabaseAdmin.from('book_song_admin_voucher')
@@ -9,12 +8,21 @@ export async function readAdminVoucherEnabled() {
   return data.enabled === true
 }
 
-export async function acceptanceOffer() {
-  return Boolean(await requireAdminCustomer()) && await readAdminVoucherEnabled()
-}
-
-export function acceptanceQuote(quote: Awaited<ReturnType<typeof calculateGiftQuote>>) {
-  if (quote.shippingMode !== 'digital' || quote.currency !== 'HKD' || quote.quantity !== 1 || quote.unit !== 7500)
+export async function quoteGiftSelection(input: GiftSelection & {discountCode?: unknown; useAcceptanceVoucher?: unknown}) {
+  if (!input || typeof input !== 'object') throw new GiftCheckoutError('invalid_selection', 400)
+  const { discountCode, useAcceptanceVoucher, ...selection } = input
+  if (useAcceptanceVoucher) throw new GiftCheckoutError('voucher_unavailable', 409)
+  const quote = await calculateGiftQuote(selection)
+  if (discountCode === undefined) return { quote, code: null }
+  if (typeof discountCode !== 'string' || !discountCode.trim() || discountCode.length > 64 || selection.currency !== 'USD')
     throw new GiftCheckoutError('voucher_unavailable', 409)
-  return { ...quote, voucher: 'team-pdf-acceptance', listUnit: quote.unit, unit: 500, subtotal: 500, total: 500 }
+  const code = discountCode.trim().toUpperCase()
+  const {data, error} = await supabaseAdmin.rpc('book_song_code_available', {p_code:code})
+  if (error) throw new Error('Gift code lookup failed')
+  if (data !== true) throw new GiftCheckoutError('voucher_unavailable', 409)
+  const voucher = 'gift-order-usd-one'
+  if (quote.shippingMode === 'prepaid') return {
+    code, quote: {...quote, voucher, methods: quote.methods.map(m => ({...m, total:100}))},
+  }
+  return { code, quote: {...quote, voucher, total:100} }
 }

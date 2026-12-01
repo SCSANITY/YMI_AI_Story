@@ -120,6 +120,6 @@ test('invalid selections and client price or coupon overrides cannot obtain a qu
   for (const patch of [{ quantity: 100 }, { quantity: -1 }, { quantity: 0.5 }, { story: 'Other' },
     { edition: 'Hardcover' }, { currency: 'ZZZ' }, { discountCode: 'SERENDIPITY110' },
     { shippingAmountUsd: 0 }, { destination: {} }]) {
-    assert.equal((await post(h, { ...input, ...patch })).status, 400)
+    assert.equal((await post(h, { ...input, ...patch })).status, 'discountCode' in patch ? 409 : 400)
   }
 })

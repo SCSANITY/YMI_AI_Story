@@ -11,7 +11,7 @@ export function readGiftOrderAmounts(snapshot: unknown, currency: CheckoutCurren
   if (quote.bookLanguage !== 'en' || quote.songLanguage !== 'en' || quote.currency !== currency ||
       quote.quantity !== quantity || typeof unit !== 'number' || !Number.isSafeInteger(unit) || unit <= 0 ||
       typeof shippingDueNow !== 'number' || !Number.isSafeInteger(shippingDueNow) || shippingDueNow < 0 ||
-      typeof total !== 'number' || !Number.isSafeInteger(total) || total !== unit * quantity + shippingDueNow) return null
+      typeof total !== 'number' || !Number.isSafeInteger(total) || (quote.voucher === 'gift-order-usd-one' ? currency !== 'USD' || total !== 100 : total !== unit * quantity + shippingDueNow)) return null
   return { unit: fromMinorUnit(unit, currency), total: fromMinorUnit(total, currency) }
 }
 

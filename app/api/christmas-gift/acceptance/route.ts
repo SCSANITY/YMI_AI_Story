@@ -1,10 +1,4 @@
-import { acceptanceOffer } from '@/lib/gift-acceptance-voucher'
 import { noStoreJson } from '@/lib/http-response'
 
-export async function GET() {
-  try {
-    return noStoreJson({ available: await acceptanceOffer() })
-  } catch {
-    return noStoreJson({ error: 'voucher_unavailable' }, 503)
-  }
-}
+// Older clients can finish regular checkout during the changeover.
+export async function GET() { return noStoreJson({ available:false }) }
