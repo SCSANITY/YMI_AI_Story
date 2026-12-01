@@ -1,7 +1,7 @@
 import { checkoutOwnerErrorResponse, resolveCheckoutOwner } from '@/lib/checkout-owner'
 import { calculateGiftQuote, GiftCheckoutError, selectedGiftQuote } from '@/lib/christmas-gift-quote-server'
-import { giftTestCheckoutEnabled } from '@/lib/christmas-gift-sandbox'
-import { startGiftTestSession } from '@/lib/christmas-gift-session'
+import { giftCheckoutMode } from '@/lib/christmas-gift-mode'
+import { startGiftSession } from '@/lib/christmas-gift-session'
 import { normalizeShippingAddress, recipientAddressIssue } from '@/lib/shipping-address'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { isUuid } from '@/lib/validators'
@@ -11,7 +11,7 @@ const reply = (data: unknown, status: number) =>
   Response.json(data, { status, headers: { 'Cache-Control': 'private, no-store' } })
 
 export async function POST(request: Request) {
-  if (!giftTestCheckoutEnabled()) return reply({ error: 'unavailable' }, 404)
+  if (!giftCheckoutMode()) return reply({ error: 'unavailable' }, 404)
   const origin = new URL(request.url).origin
   if (request.headers.get('origin') !== origin) return reply({ error: 'invalid_origin' }, 403)
   try {
@@ -73,7 +73,7 @@ export async function POST(request: Request) {
       throw new Error('Gift order write failed')
     }
     if (!isUuid(orderId)) throw new Error('Missing gift order')
-    return reply(await startGiftTestSession(orderId, owner.ownerType === 'anon', origin), 200)
+    return reply(await startGiftSession(orderId, owner.ownerType === 'anon', origin), 200)
   } catch (error) {
     return (
       checkoutOwnerErrorResponse(error) ??

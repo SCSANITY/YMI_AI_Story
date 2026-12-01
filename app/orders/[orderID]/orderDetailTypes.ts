@@ -24,6 +24,7 @@ export type OrderItem = {
 }
 
 export type OrderDetail = {
+  gift_checkout?: boolean
   progress?: OrderProgress | null
   materials?:OrderMaterials|null
   order_id: string

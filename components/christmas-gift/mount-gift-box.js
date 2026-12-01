@@ -304,8 +304,8 @@ function updateCheckout() {
   byId('selectedMethod').textContent = serviceCode
     ? translate(serviceCode === 'standard' ? 'Standard' : 'Speedy') + ' · Dealer Send' : translate(terms);
   byId('shippingStep').querySelector('[type="submit"]').disabled = Boolean(quoteKey && !giftQuote);
-  byId('pay').disabled = !catalog?.testCheckout || !giftQuote || startingPayment;
-  byId('closedCheckout').hidden = Boolean(catalog?.testCheckout);
+  byId('pay').disabled = !catalog?.checkoutEnabled || !giftQuote || startingPayment;
+  byId('closedCheckout').hidden = Boolean(catalog?.checkoutEnabled);
   const priceMessage = catalogFailed ? 'Could not load the price.'
     : quoteMessage || (quoteKey && !giftQuote ? 'Calculating…' : '');
   for (const status of document.querySelectorAll('[data-quote-status]')) status.textContent = translate(priceMessage);
@@ -509,7 +509,7 @@ review.addEventListener('cancel', event => { if (startingPayment) event.preventD
 byId('pay').onclick = async () => {
   const selection = quoteInput();
   const receipt = checkedPhoto;
-  if (startingPayment || !catalog?.testCheckout || !giftQuote || !selection ||
+  if (startingPayment || !catalog?.checkoutEnabled || !giftQuote || !selection ||
       !receipt || !preparation.isCurrent(receipt) || !byId('photoConsent').checked) return;
   const method = giftQuote.shippingMode === 'prepaid' ? form.elements.shippingService.value : null;
   const expectedTotalMinor = method ? giftQuote.methods.find(option => option.code === method)?.total : giftQuote.total;
@@ -525,7 +525,7 @@ byId('pay').onclick = async () => {
   startingPayment = true;
   review.inert = true;
   review.setAttribute('aria-busy','true');
-  byId('paymentStatus').textContent = translate('Opening test checkout…');
+  byId('paymentStatus').textContent = translate('Opening checkout…');
   try {
     if (!savedFace) {
       const { uploadUserAsset } = await import('@/services/assets');

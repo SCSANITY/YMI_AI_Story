@@ -1,3 +1,4 @@
+import { giftCheckoutMode } from '@/lib/christmas-gift-mode'
 import type Stripe from 'stripe'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { getStripeServer } from '@/lib/stripe'
@@ -6,12 +7,23 @@ import { GiftCheckoutError, type selectedGiftQuote } from '@/lib/christmas-gift-
 
 type FrozenQuote = ReturnType<typeof selectedGiftQuote>
 
-export async function cancelGiftTestOrder(orderId: string, sessionId: string | null) {
+function requireGiftMode() {
+  const mode = giftCheckoutMode()
+  if (!mode) throw new GiftCheckoutError('Gift checkout is unavailable.', 503)
+  return mode
+}
+
+function matchesGiftOrder(session: Stripe.Checkout.Session, orderId: string, mode: 'live' | 'test') {
+  return session.livemode === (mode === 'live') && session.client_reference_id === orderId &&
+    session.metadata?.order_id === orderId && session.metadata?.purchase_source === 'christmas-gift'
+}
+
+export async function cancelGiftOrder(orderId: string, sessionId: string | null) {
+  const mode = requireGiftMode()
   if (sessionId) {
     const sessions = getStripeServer().checkout.sessions
     let session = await sessions.retrieve(sessionId)
-    if (session.livemode || session.client_reference_id !== orderId ||
-        session.metadata?.order_id !== orderId || session.metadata?.purchase_source !== 'christmas-gift') {
+    if (!matchesGiftOrder(session, orderId, mode)) {
       throw new GiftCheckoutError('Cannot confirm the payment session for this order.', 409)
     }
     if (session.status === 'open' && session.payment_status === 'unpaid') {
@@ -37,7 +49,8 @@ export async function cancelGiftTestOrder(orderId: string, sessionId: string | n
   if (latest.data?.order_status !== 'cancelled' || latest.data.payment_id)
     throw new GiftCheckoutError('The order changed. Refresh your orders and try again.', 409)
 }
-export async function startGiftTestSession(orderId: string, guest: boolean, baseUrl: string) {
+export async function startGiftSession(orderId: string, guest: boolean, baseUrl: string) {
+  const mode = requireGiftMode()
   const { data: order, error } = await supabaseAdmin
     .from('orders')
     .select('order_status,checkout_session_id,email,book_song_purchases(quote)')
@@ -54,8 +67,8 @@ export async function startGiftTestSession(orderId: string, guest: boolean, base
   const previous = order.checkout_session_id
   if (previous) {
     const session = await stripe.checkout.sessions.retrieve(previous)
+    if (!matchesGiftOrder(session, orderId, mode)) throw new GiftCheckoutError('Gift payment session mismatch.', 409)
     if (
-      !session.livemode &&
       session.status === 'open' &&
       session.url &&
       session.amount_total === q.total &&
@@ -105,13 +118,13 @@ export async function startGiftTestSession(orderId: string, guest: boolean, base
     { idempotencyKey: ['book-song', orderId, fingerprint, previous || 'first'].join(':') },
   )
   if (
-    session.livemode ||
+    !matchesGiftOrder(session, orderId, mode) ||
     session.status !== 'open' ||
     session.amount_total !== q.total ||
     session.currency !== currency ||
     !session.url
   )
-    throw new Error('Gift test session does not match frozen quote')
+    throw new Error('Gift payment session does not match frozen quote')
   let lock = supabaseAdmin
     .from('orders')
     .update({ checkout_session_id: session.id, checkout_session_locked_at: new Date().toISOString() })

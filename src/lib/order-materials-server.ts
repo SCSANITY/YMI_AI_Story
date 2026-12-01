@@ -25,8 +25,19 @@ async function rpc(name: string,args: Record<string,unknown>): Promise<unknown> 
   if (error) failure(error)
   return data
 }
+async function requireMaterialsOrder(orderId: string) {
+  const { data, error } = await supabaseAdmin.from('book_song_purchases')
+    .select('order_id').eq('order_id', orderId).maybeSingle()
+  if (error) throw new MaterialError('materials_unavailable',503)
+  if (data) throw new MaterialError('material_access_denied',403)
+}
 export async function loadOrderMaterials(orderId: string,access: MaterialAccess) {
-  const result=parseOrderMaterials(await rpc('materials_read',accessArgs(orderId,access)))
+  const raw = await rpc('materials_read',accessArgs(orderId,access))
+  const items = (raw as {items?: Array<{package_type?: string}>} | null)?.items
+  if (Array.isArray(items) && items.some(item => item?.package_type === 'softcover' || item?.package_type === 'digital')) {
+    await requireMaterialsOrder(orderId)
+  }
+  const result=parseOrderMaterials(raw)
   if (result.order_id!==orderId) throw new MaterialError('materials_unavailable',503)
   return result
 }
@@ -113,6 +124,7 @@ export async function assertOrderLineVoiceDownload(request:Request,orderId:strin
 }
 export async function saveOrderDedication(orderId: string,access: MaterialAccess,value: unknown) {
   const input=parseDedicationWrite(value)
+  await requireMaterialsOrder(orderId)
   return parseMaterialDedication(await rpc('materials_save_dedication_and_ack',{
     ...accessArgs(orderId,access),p_item:input.itemId,p_expected:input.expectedRevision,p_body:input.body,
   }))

@@ -77,7 +77,7 @@ export function OrderDetailPanels({ items, order, stripeSessionId, t }: OrderDet
             </div>
           ))}
         </div>
-        {!order.progress?.digitalOnly && <OrderMaterialsSummary materials={order.materials} shipment={order??undefined}/>}
+        {!order.gift_checkout && !order.progress?.digitalOnly && <OrderMaterialsSummary materials={order.materials} shipment={order??undefined}/>}
         {hasSignatureVoice ? <SignatureVoiceEditionNotice variant="postPurchase" compact /> : null}
       </div>
 

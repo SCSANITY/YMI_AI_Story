@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { loadUi } from './helpers/preview-uiux-harness.mjs'
 
-function scenario(sessionStatus='open') {
+function scenario(sessionStatus='open', mode='test') {
   const row={order_id:'book',order_status:'unpaid',checkout_session_id:'cs_fixture',payment_id:null}
   const session={status:sessionStatus,payment_status:sessionStatus==='complete'?'paid':'unpaid',
-    client_reference_id:'book',metadata:{order_id:'book',purchase_source:'christmas-gift'},livemode:false}
+    client_reference_id:'book',metadata:{order_id:'book',purchase_source:'christmas-gift'},livemode:mode==='live'}
   const events=[]
   const sessions={
     async retrieve(){events.push('read');return {...session}},
@@ -26,8 +26,9 @@ function scenario(sessionStatus='open') {
     }
     return query
   }}
-  const {cancelGiftTestOrder:cancel}=loadUi('src/lib/christmas-gift-session.ts',{
+  const {cancelGiftOrder:cancel}=loadUi('src/lib/christmas-gift-session.ts',{
     '@/lib/supabaseAdmin':{supabaseAdmin:db},'@/lib/stripe':{getStripeServer:()=>({checkout:{sessions}})},
+    '@/lib/christmas-gift-mode':{giftCheckoutMode:()=>mode},
     '@/lib/checkout-session-lock':{},
     '@/lib/christmas-gift-quote-server':{GiftCheckoutError:class extends Error{}},
   })
@@ -82,9 +83,9 @@ test('My Orders cancellation uses the owned gift receipt and leaves its cart lin
     '@/lib/order-materials-server':{},'@/lib/stripe':{},
     '@/lib/checkout-owner':{parseOrderReference:()=>({column:'order_id',value:'book'}),
       resolveCheckoutOwner:()=>({ownerType:'customer',customerId:customer})},
-    '@/lib/christmas-gift-sandbox':{giftTestCheckoutEnabled:()=>true},
+    '@/lib/christmas-gift-mode':{giftCheckoutMode:()=>true},
     '@/lib/christmas-gift-quote-server':{GiftCheckoutError:class extends Error{}},
-    '@/lib/christmas-gift-session':{cancelGiftTestOrder:h.cancel},
+    '@/lib/christmas-gift-session':{cancelGiftOrder:h.cancel},
   },{URL})
   const remove=(origin='http://localhost')=>route.DELETE(new Request('http://localhost/api/orders/book',
     {method:'DELETE',headers:{Origin:origin}}),{params:Promise.resolve({orderId:'book'})})
@@ -97,4 +98,14 @@ test('My Orders cancellation uses the owned gift receipt and leaves its cart lin
   assert.deepEqual(await (await remove()).json(),{orderStatus:'cancelled'})
   assert.equal(line.status,'ordered')
   assert.deepEqual(h.events,['read','expire','write'])
+})
+
+test('live cancellation checks session mode as well as order ownership', async () => {
+  const live = scenario('open', 'live')
+  await live.cancel()
+  assert.equal(live.row.order_status, 'cancelled')
+  const mismatch = scenario('open', 'live')
+  mismatch.session.livemode = false
+  await assert.rejects(mismatch.cancel())
+  assert.deepEqual(mismatch.events, ['read'])
 })

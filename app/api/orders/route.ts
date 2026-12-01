@@ -40,7 +40,7 @@ export async function GET(request: Request) {
       customerId: owner.customerId,
       limit: parseLimit(new URL(request.url).searchParams.get('limit')),
     })
-    const orderIds = result.orders.map(order => order.order_id)
+    const orderIds = result.orders.filter(order => !order.gift_checkout).map(order => order.order_id)
     const tasks = new Map<string, {voice: boolean; dedication: boolean}>()
     if (orderIds.length && new URL(request.url).searchParams.get('materials') === '1') {
       const {data, error} = await supabaseAdmin.rpc('customer_book_material_tasks', {

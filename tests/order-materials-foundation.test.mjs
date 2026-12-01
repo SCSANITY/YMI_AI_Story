@@ -186,9 +186,10 @@ test('dedication POST sends authorized hash/order/revision to atomic RPC',async(
   const h=harness({rpcResult:()=>({data:{decision:'confirmed',body:'For you',revision:2},error:null})})
   const route=h.load('app/api/orders/[orderId]/materials/route.ts')
   const result=await route.POST(request({action:'dedication',itemId:item,expectedRevision:1,body:'For you',customerId:'forged'}),context)
-  assert.equal(result.status,200);assert.equal(h.calls[0].args.p_customer,null)
-  assert.equal(h.calls[0].args.p_item,item);assert.equal(h.calls[0].args.p_expected,1)
-  assert.equal(h.calls[0].args.p_order,order);assert.equal(h.calls[0].args.p_hash.length,64)
+  assert.equal(result.status,200);
+  const write=h.calls.find(c=>c.name==='materials_save_dedication_and_ack');assert.equal(write.args.p_customer,null)
+  assert.equal(write.args.p_item,item);assert.equal(write.args.p_expected,1)
+  assert.equal(write.args.p_order,order);assert.equal(write.args.p_hash.length,64)
 })
 test('voice bind uses existing capture identity; no model/upload/email side effects',async()=>{
   const h=harness(),route=h.load('app/api/orders/[orderId]/materials/route.ts')
@@ -550,4 +551,12 @@ test('even a historical personalised PDF draft is masked in the server response 
   assert.equal(page.items[0].edition,'personalised')
   assert.equal(page.items[0].can_edit_dedication,false)
   assert.equal(m.hasBookMaterialFields(page.items[0]),false)
+})
+
+test('gift receipt blocks dedication before its write RPC',async()=>{
+  const h=harness({queryResult:table=>({data:table==='book_song_purchases'?{order_id:order}:null})})
+  const route=h.load('app/api/orders/[orderId]/materials/route.ts')
+  const res=await route.POST(request({action:'dedication',itemId:item,expectedRevision:1,body:'For you'}),context)
+  assert.equal(res.status,403)
+  assert.ok(!h.calls.some(c=>c.name==='materials_save_dedication_and_ack'))
 })

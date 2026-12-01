@@ -4,15 +4,15 @@ import {
   resolveCheckoutOwner,
 } from '@/lib/checkout-owner'
 import { GiftCheckoutError } from '@/lib/christmas-gift-quote-server'
-import { giftTestCheckoutEnabled } from '@/lib/christmas-gift-sandbox'
-import { startGiftTestSession } from '@/lib/christmas-gift-session'
+import { giftCheckoutMode } from '@/lib/christmas-gift-mode'
+import { startGiftSession } from '@/lib/christmas-gift-session'
 import { fromMinorUnit } from '@/lib/locale-pricing'
 import { noStoreJson } from '@/lib/http-response'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { isUuid } from '@/lib/validators'
 
 async function resume(request: Request, startPayment: boolean) {
-  if (!giftTestCheckoutEnabled()) return noStoreJson({ error: 'unavailable' }, { status: 404 })
+  if (!giftCheckoutMode()) return noStoreJson({ error: 'unavailable' }, { status: 404 })
   const url = new URL(request.url)
   if (startPayment && request.headers.get('origin') !== url.origin)
     return noStoreJson({ error: 'invalid_origin' }, { status: 403 })
@@ -30,7 +30,7 @@ async function resume(request: Request, startPayment: boolean) {
     if (purchase.error) throw new Error('Gift lookup failed')
     if (!purchase.data) return noStoreJson({ error: 'gift_not_found' }, { status: 404 })
     if (startPayment)
-      return noStoreJson(await startGiftTestSession(id, owner.ownerType === 'anon', url.origin))
+      return noStoreJson(await startGiftSession(id, owner.ownerType === 'anon', url.origin))
     const q = purchase.data.quote
     const creation = Array.isArray(purchase.data.creations)
       ? purchase.data.creations[0]

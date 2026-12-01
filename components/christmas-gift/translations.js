@@ -2,7 +2,7 @@ export const translations = {
   "Loading your gift order?": ["?????????","?????????"],
   "This unpaid gift order could not be opened.": ["???????????????","???????????????"],
   "Back to gift box": ["????","????"],
-  "Opening test checkout…": ["正在開啟測試付款頁面…","正在打开测试付款页面…"],
+  "Opening checkout…": ["正在開啟付款頁面…","正在打开付款页面…"],
   "The price changed. Review your total and try again.": ["價格已更新，請核對總額後再試。","价格已更新，请核对总额后再试。"],
   "Could not open checkout. Please try again.": ["未能開啟付款頁面，請再試一次。","未能打开付款页面，请再试一次。"],
   "Pay the carrier on delivery": ["運費到付", "运费到付"],

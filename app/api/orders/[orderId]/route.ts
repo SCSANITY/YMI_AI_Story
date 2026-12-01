@@ -75,7 +75,7 @@ export async function GET(
     if (!order) {
       return NextResponse.json({ error: 'Order not found' }, { status: 404 })
     }
-    const materials=['paid','production'].includes(String(order.order_status))
+    const materials = !order.gift_checkout && ['paid','production'].includes(String(order.order_status))
       ? await loadTrustedOrderMaterials(order.order_id) : null
     const checkoutDiscounts = order.order_status === 'unpaid' ? {
       productDiscountInstrumentId: order.applied_product_discount_instrument_id,
@@ -84,7 +84,7 @@ export async function GET(
       shippingDiscountAmountUsd: order.shipping_discount_amount_usd,
       ...await loadOrderDiscountSlots(order.applied_product_discount_instrument_id, order.applied_shipping_discount_instrument_id),
     } : null
-    return noStoreJson({ order:{...order,materials,checkout_discounts:checkoutDiscounts} })
+    return noStoreJson({ order:{...order,materials,...(order.gift_checkout ? {hasBookMaterials:false} : {}),checkout_discounts:checkoutDiscounts} })
   } catch (error) {
     if (error instanceof CustomerOrderReadError) {
       return NextResponse.json({ error: error.message }, { status: error.status })
@@ -176,15 +176,15 @@ export async function DELETE(
   }
 
   if (isGift) {
-    const { giftTestCheckoutEnabled } = await import('@/lib/christmas-gift-sandbox')
-    if (!giftTestCheckoutEnabled()) return noStoreJson({ error: 'Gift checkout is unavailable.' }, { status: 409 })
+    const { giftCheckoutMode } = await import('@/lib/christmas-gift-mode')
+    if (!giftCheckoutMode()) return noStoreJson({ error: 'Gift checkout is unavailable.' }, { status: 409 })
     if (request.headers.get('origin') !== new URL(request.url).origin)
       return noStoreJson({ error: 'Invalid request origin.' }, { status: 403 })
     if (order.order_status !== 'cancelled') {
-      const { cancelGiftTestOrder } = await import('@/lib/christmas-gift-session')
+      const { cancelGiftOrder } = await import('@/lib/christmas-gift-session')
       const { GiftCheckoutError } = await import('@/lib/christmas-gift-quote-server')
       try {
-        await cancelGiftTestOrder(order.order_id, order.checkout_session_id)
+        await cancelGiftOrder(order.order_id, order.checkout_session_id)
       } catch (error) {
         return noStoreJson({ error: error instanceof GiftCheckoutError ? error.message : 'Unable to confirm cancellation. Please try again.' },
           { status: error instanceof GiftCheckoutError ? error.status : 503 })

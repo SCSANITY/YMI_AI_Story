@@ -3,6 +3,27 @@ import test from 'node:test'
 import { randomUUID } from 'node:crypto'
 import { loadUi } from './helpers/preview-uiux-harness.mjs'
 
+test('paid gift order detail serves downloads without requiring voice or dedication records', async () => {
+  const order = { order_id:randomUUID(), order_status:'paid', gift_checkout:true }
+  let materialReads=0
+  const route=loadUi('app/api/orders/[orderId]/route.ts',{
+    'server-only':{},'next/server':{NextResponse:Response},'@/lib/supabaseAdmin':{},'@/lib/discounts':{},'@/lib/stripe':{},
+    '@/lib/checkout-owner':{parseOrderReference:()=>({column:'order_id',value:order.order_id}),
+      resolveCheckoutOwner:async()=>({ownerType:'customer'}),getRequestAnonSessionId:()=>null,requireCheckoutOrderReadAccess:async()=>{}},
+    '@/lib/customer-orders-server':{loadCustomerOrders:async()=>({orders:[order]})},
+    '@/lib/order-materials-server':{loadTrustedOrderMaterials:async()=>{materialReads++; return { items:[] }}},
+  },{URL})
+  const read=async()=> (await route.GET(new Request('https://example.invalid/api/orders/'+order.order_id),
+    {params:Promise.resolve({orderId:order.order_id})})).json()
+  const gift=(await read()).order
+  assert.equal(gift.materials,null)
+  assert.equal(gift.hasBookMaterials,false)
+  assert.equal(materialReads,0)
+  order.gift_checkout=false
+  assert.deepEqual((await read()).order.materials,{items:[]})
+  assert.equal(materialReads,1)
+})
+
 function database(tables) {
   return {
     from(name) {
