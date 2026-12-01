@@ -30,6 +30,9 @@ if (vanityHost) {
 }
 
 const nextConfig: NextConfig = {
+  async rewrites() {
+    return [{ source: '/christmas-gift', destination: '/gifts/christmas/index.html' }];
+  },
   env: { NEXT_PUBLIC_SUPABASE_SESSION_COOKIE_NAME: sessionCookieName },
   async headers() {
     const privateApiHeaders = [

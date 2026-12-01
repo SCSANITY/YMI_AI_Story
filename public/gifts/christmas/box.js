@@ -1,0 +1,348 @@
+const byId = id => document.getElementById(id);
+const box = byId('box'), tray = byId('tray'), doors = [...document.querySelectorAll('.door')];
+for(const door of doors) door.querySelector('.print').append(byId('face').content.cloneNode(true));
+function drawCloth() {
+  const canvases=document.querySelectorAll('.cover canvas');
+  const w=box.clientWidth,h=box.clientHeight,scale=Math.min(devicePixelRatio,2);
+  for(const canvas of canvases){canvas.width=w*scale;canvas.height=h*scale}
+  const ctx=canvases[0].getContext('2d');ctx.scale(scale,scale);
+  let seed=724;const random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
+  const gradient=ctx.createRadialGradient(w*.45,h*.28,10,w*.5,h*.5,Math.max(w,h)*.65);
+  gradient.addColorStop(0,'#365b48');gradient.addColorStop(1,'#122f28');
+  ctx.fillStyle=gradient;ctx.fillRect(0,0,w,h);
+  for(let i=0;i<w*h/18;i++){ctx.fillStyle=random()>.5?'#ecdcb610':'#0b180f16';ctx.fillRect(random()*w,random()*h,1+random()*2,1)}
+  const pad=Math.min(w,h)*.035;
+  for(const offset of [0,4,10]){ctx.strokeStyle=offset===4?'#ae98636b':'#af986b';ctx.strokeRect(pad+offset,pad+offset,w-2*(pad+offset),h-2*(pad+offset))}
+  function line(x,y,xx,yy,color){ctx.beginPath();ctx.strokeStyle=color;ctx.moveTo(x,y);ctx.lineTo(xx,yy);ctx.stroke()}
+  for(let i=0;i<170;i++){const x=random()*w,y=random()*h;if(x<pad+12||x>w-pad-12||y<pad+12||y>h-pad-12||Math.abs(x-w/2)<w*.29&&y>h*.13&&y<h*.88)continue;const s=1+random()*3;line(x-s,y,x+s,y,'#d7ba82');line(x,y-s*1.5,x,y+s*1.5,'#d7ba82')}
+  for(const flipX of [false,true])for(const flipY of [false,true]){
+    ctx.save();ctx.translate(flipX?w:0,flipY?h:0);ctx.scale(flipX?-1:1,flipY?-1:1);ctx.translate(pad+12,pad+12);
+    const unit=Math.min(w*.0024,h*.0017);ctx.scale(unit,unit);
+    for(let i=0;i<29;i++){
+      const t=i/28,x=4+141*t*t,y=4+95*(1-t)**2,a=-1.15+t*2.55+(random()-.5)*.55,L=20+random()*27;
+      line(x,y,x+L*Math.cos(a),y+L*Math.sin(a),'#b1a16b');
+      for(let j=2;j<L;j+=2.2)for(const side of [-1,1]){
+        const px=x+j*Math.cos(a),py=y+j*Math.sin(a),angle=a+side*.55,length=(5+14*(1-j/L))*random()+4;
+        line(px,py,px+length*Math.cos(angle),py+length*Math.sin(angle),random()>.5?'#beae78':'#839975')
+      }
+      if(i%4===0)for(let k=0;k<3;k++){ctx.beginPath();ctx.fillStyle='#b45744';ctx.arc(x+random()*9,y+random()*9,2.3,0,2*Math.PI);ctx.fill()}
+    }ctx.restore()
+  }
+  for(const [fx,fy,r,col] of [[.19,.30,.037,'#ae4236'],[.115,.43,.022,'#ce9346'],[.82,.25,.027,'#dca959'],[.885,.37,.041,'#a64239']]){
+    const x=w*fx,y=h*fy,size=Math.min(w,h)*r;
+    ctx.fillStyle='#d1ae73';ctx.fillRect(x-0.6,pad+12,1.2,y-pad-size-12);
+    const shine=ctx.createRadialGradient(x-size*.4,y-size*.45,0,x,y,size*1.1);
+    shine.addColorStop(0,'#f3d59c');shine.addColorStop(.33,col);shine.addColorStop(1,'#673b29');
+    ctx.fillStyle=shine;ctx.beginPath();ctx.arc(x,y,size,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#dabe89';ctx.fillRect(x-size*.22,y-size*1.13,size*.44,size*.19);
+    ctx.beginPath();for(let j=0;j<=36;j++){const u=j/36,xx=x-size+2*size*u,yy=y+Math.sin(u*Math.PI*6)*size*.10; j?ctx.lineTo(xx,yy):ctx.moveTo(xx,yy)}ctx.strokeStyle='#f2dfb4';ctx.stroke()
+  }
+  for(const [fx,k] of [[.17,.78],[.22,1],[.79,.9]]) drawFir(ctx,w*fx,h*.84,Math.min(h*.18,w*.20)*k);
+  canvases[1].getContext('2d').drawImage(canvases[0],0,0);
+}
+new ResizeObserver(drawCloth).observe(box);
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+let open=false,angle=0,frame=0;
+const audio=byId('audio'),player=byId('player');
+function playing(value){player.setAttribute('aria-pressed',String(value));byId('playlabel').textContent=translate(value?'Ⅱ Pause the song':'▷ Listen to the song')}
+audio.onplay=()=>playing(true);audio.onpause=audio.onended=()=>playing(false);
+player.onclick=async()=>{if(!audio.paused){audio.pause();return}try{await audio.play()}catch{byId('playlabel').textContent=translate('Retry song playback')}};
+function position(value){angle=value;box.style.setProperty('--angle',value+'deg');box.style.setProperty('--dim',Math.max(0,.72*(1-Math.abs(value)/80)))}
+function toggle(next){
+  cancelAnimationFrame(frame);open=next;const start=angle,end=open?-68:0,overshoot=open?1.6:1.1;
+  function finish(){position(end);tray.inert=!open;box.classList.toggle('opened',open);for(const d of doors){d.setAttribute('aria-label',translate(open?'Close the Christmas gift box':'Open the Christmas gift box'));d.setAttribute('aria-expanded',String(open))}}
+  if(!open){audio.pause();audio.currentTime=0;tray.inert=true;for(const d of doors)d.inert=false}
+  if(reduced.matches){finish();return}
+  const time=performance.now(),duration=open?820:590;
+  function step(now){const t=Math.min(1,(now-time)/duration);let v;
+    if(open&&Math.abs(start)<3&&t<.17)v=start+(overshoot-start)*Math.sin(t/.17*Math.PI/2);
+    else if(open){const u=Math.abs(start)<3?(t-.17)/.83:t,from=Math.abs(start)<3?overshoot:start;v=end+(from-end)*(1-u)**3}
+    else if(t<.78)v=start+(overshoot-start)*(t/.78)**1.55;
+    else v=overshoot*(1-(t-.78)/.22)**2;
+    position(v);if(t<1)frame=requestAnimationFrame(step);else finish()
+  }frame=requestAnimationFrame(step)
+}
+doors.forEach(d=>d.onclick=()=>toggle(!open));
+const sheet=byId('sheet'),form=byId('order');let chosen='',photoURL='';
+document.querySelectorAll('[data-book]').forEach(button=>button.onclick=()=>{
+  if (chosen !== button.dataset.book) {
+    form.dataset.step = 'gift';
+    setQuantity(1);
+  }
+  chosen=button.dataset.book;byId('title').textContent=translate(chosen);byId('sample').src=button.dataset.img;
+  updateCheckout();audio.pause();sheet.showModal();sheet.querySelector('.spread').scrollTop=0
+});
+byId('back').onclick=()=>sheet.close();byId('reviewClose').onclick=()=>byId('review').close();
+function isHongKongDestination() {
+  const region = byId('country').value.toLowerCase().replace(/[\s.-]/g, '');
+  return ['hk','hkg','hongkong','hongkongchina','hongkongsar','香港','香港特別行政區','中國香港','香港特别行政区','中国香港'].includes(region);
+}
+
+function updateAddressHint() {
+  const isHongKong = isHongKongDestination();
+  const address = byId('addr');
+  const hint = byId('hkAddressHint');
+  hint.hidden = !isHongKong;
+  address.placeholder = isHongKong ? hint.textContent : translate('Street address, P.O. box, or building name');
+  if (isHongKong) address.setAttribute('aria-describedby', hint.id);
+  else address.removeAttribute('aria-describedby');
+}
+byId('country').addEventListener('input', updateAddressHint);
+byId('country').addEventListener('change', updateAddressHint);
+const addressFields = ['recipient','lastName','phone','country','addr','city','postcode','region','unit','line3'];
+const savedAddressKey = 'ymi-gift-demo-address';
+let catalog;
+let currencyTouched = false;
+
+async function loadCatalog() {
+  const response = await fetch('/api/christmas-gift/catalog', {cache:'no-store'});
+  if (!response.ok) throw new Error('Catalog unavailable');
+  catalog = await response.json();
+  const select = byId('currency');
+  if (!currencyTouched) {
+    let preferred = null;
+    try {
+      if (localStorage.getItem('ymi_currency_user_selected') === '1') preferred = localStorage.getItem('ymi_currency');
+    } catch {}
+    select.value = preferred && Object.hasOwn(catalog.prices, preferred) ? preferred : catalog.defaultCurrency;
+  }
+  select.disabled = false;
+  updateCheckout();
+}
+
+function displayAmount(minor) {
+  const currency = byId('currency').value;
+  const divisor = catalog.prices[currency].unitsPerMajor;
+  return new Intl.NumberFormat(language, {style:'currency', currency}).format(minor / divisor);
+}
+
+function updateTotals() {
+  const selected = form.querySelector('input[name="edition"]:checked');
+  const prices = catalog?.prices[byId('currency').value];
+  const pending = translate('Calculated at checkout');
+  if (!prices || !selected) {
+    for (const id of ['subtotal','shipPrice','orderTotal']) byId(id).textContent = pending;
+    return;
+  }
+  const unit = prices[selected.value];
+  const subtotal = unit * quantity;
+  const digital = selected.value === 'PDF';
+  const fee = digital ? 0 : isHongKongDestination() ? prices.hongKongShipping[form.elements.delivery.value] : null;
+  byId('subtotal').textContent = quantity > 1 ? displayAmount(unit) + ' × ' + quantity + ' = ' + displayAmount(subtotal) : displayAmount(subtotal);
+  byId('shipPrice').textContent = digital ? translate('Digital delivery') : fee === null ? pending : displayAmount(fee);
+  byId('orderTotal').textContent = fee === null ? pending : displayAmount(subtotal + fee);
+}
+const checkoutTools = document.querySelector('.checkout-tools');
+function updateCheckout() {
+  const edition = form.edition.value;
+  const physical = edition === 'Softcover';
+  const deliveryNote = translate(physical
+    ? 'We’ll email your PDF and song together. You’ll have 48 hours to request changes before printing.'
+    : 'We’ll email your finished PDF and song together. This edition does not include a revision period.');
+  byId('deliveryNote').textContent = deliveryNote;
+
+  const toolsSlot = byId(edition === 'PDF' ? 'reviewTools' : 'shippingTools');
+  if (checkoutTools.parentElement !== toolsSlot) toolsSlot.append(checkoutTools);
+  const shipping = physical && form.dataset.step === 'shipping';
+  byId('giftStep').hidden = shipping;
+  byId('shippingStep').hidden = !shipping;
+  byId('ship').disabled = !shipping;
+  byId('ship').hidden = !shipping;
+  byId('giftCheckout').hidden = !edition;
+  byId('personal').hidden = !edition;
+  byId('continueGift').hidden = !edition;
+  byId('continueGift').textContent = translate(physical ? 'Continue to shipping' : 'Review my order');
+  byId('shipMarker').hidden = edition === 'PDF';
+  byId('giftMarker').setAttribute('aria-current', shipping ? 'false' : 'step');
+  byId('shipMarker').setAttribute('aria-current', shipping ? 'step' : 'false');
+  byId('methodRow').hidden = !physical;
+  const method = form.elements.delivery.value;
+  byId('selectedMethod').textContent = translate(method);
+  const prices = catalog?.prices[byId('currency').value];
+  for (const name of ['Standard','Speedy']) {
+    byId('rate'+name).textContent = prices && physical && isHongKongDestination()
+      ? displayAmount(prices.hongKongShipping[name]) : '';
+  }
+  if (prices) {
+    for (const radio of form.querySelectorAll('input[name="edition"]')) {
+      radio.closest('label').querySelector('data').textContent = displayAmount(prices[radio.value]);
+    }
+  }
+  updateTotals();
+}
+
+for (const button of document.querySelectorAll('.address-toggles button')) {
+  button.onclick = () => {
+    const panel = byId(button.getAttribute('aria-controls'));
+    panel.hidden = !panel.hidden;
+    button.setAttribute('aria-expanded',String(!panel.hidden));
+  };
+}
+let errorField;
+const fieldError = document.createElement('p');
+fieldError.id = 'fieldError';
+fieldError.setAttribute('role','alert');
+
+function validationMessage(field) {
+  const validity = field.validity;
+  if (validity.valid) return '';
+  if (field.id === 'ideas') return translate('Please use up to 150 words.');
+  if (validity.badInput || validity.rangeUnderflow || validity.stepMismatch) return translate('Enter a whole number of 0 or more.');
+  if (validity.typeMismatch && field.type === 'email') return translate('Enter a valid email address.');
+  if (field.type === 'file') return translate('Choose a photo of your child.');
+  if (field.name === 'styleChoice') return translate('Choose a song style.');
+  if (field.name === 'edition') return translate('Choose a book edition.');
+  return translate('Please fill in this field.');
+}
+function clearFieldError() {
+  if (!errorField) return;
+  errorField.removeAttribute('aria-invalid');
+  const ids = (errorField.getAttribute('aria-describedby') || '').split(' ').filter(id => id && id !== fieldError.id);
+  if (ids.length) errorField.setAttribute('aria-describedby',ids.join(' '));
+  else errorField.removeAttribute('aria-describedby');
+  fieldError.remove();
+  errorField = null;
+}
+function validateStep() {
+  clearFieldError();
+  const step = byId(form.dataset.step === 'shipping' ? 'shippingStep' : 'giftStep');
+  const field = [...step.querySelectorAll('input,select,textarea')].find(el => el.willValidate && !el.validity.valid);
+  if (!field) return true;
+  const collapsed = field.closest('#customsExtra[hidden]');
+  if (collapsed) document.querySelector('[aria-controls="customsExtra"]').click();
+  errorField = field;
+  field.setAttribute('aria-invalid','true');
+  field.setAttribute('aria-describedby',[field.getAttribute('aria-describedby'),fieldError.id].filter(Boolean).join(' '));
+  const anchor = field.type === 'radio' ? field.closest('fieldset') : field.closest('label');
+  anchor.after(fieldError);
+  fieldError.textContent = validationMessage(field);
+  field.focus();
+  return false;
+}
+function refreshFieldError() {
+  if (!errorField) return;
+  if (errorField.validity.valid || errorField.closest('[hidden]')) clearFieldError();
+  else fieldError.textContent = validationMessage(errorField);
+}
+form.addEventListener('input',refreshFieldError);
+form.addEventListener('change',refreshFieldError);
+form.addEventListener('change', updateCheckout);
+byId('currency').addEventListener('change', event => {
+  currencyTouched = true;
+  try {
+    localStorage.setItem('ymi_currency', event.target.value);
+    localStorage.setItem('ymi_currency_user_selected','1');
+  } catch {}
+  updateCheckout();
+});
+byId('country').addEventListener('input', updateCheckout);
+byId('remember').onchange = () => {
+  if (!byId('remember').checked) { try {sessionStorage.removeItem(savedAddressKey)} catch {} }
+};
+function rememberAddress() {
+  if (form.edition.value !== 'Softcover' || !byId('remember').checked) return;
+  const values = Object.fromEntries(addressFields.map(id=>[id,byId(id).value]));
+  try {sessionStorage.setItem(savedAddressKey, JSON.stringify(values))} catch {}
+}
+function restoreAddress() {
+  try {
+    const stored = JSON.parse(sessionStorage.getItem(savedAddressKey));
+    if (!stored) return;
+    for (const key of addressFields) if (typeof stored[key] === 'string') byId(key).value = stored[key];
+    byId('remember').checked = true;
+    if (byId('unit').value || byId('line3').value) document.querySelector('[aria-controls="addressExtra"]').click();
+  } catch {}
+}
+restoreAddress();
+byId('photo').onchange=()=>{if(photoURL)URL.revokeObjectURL(photoURL);let file=byId('photo').files[0];photoURL=file?URL.createObjectURL(file):'';byId('thumb').hidden=!photoURL;if(photoURL)byId('thumb').src=photoURL};
+function updateCount(){
+ const input=byId('ideas'),text=input.value.trim();
+ const n=/[\p{Script=Han}]/u.test(text)?Array.from(new Intl.Segmenter('zh-Hant',{granularity:'word'}).segment(text)).filter(part=>part.isWordLike).length:text.split(/\s+/).filter(Boolean).length;
+ byId('count').textContent=n+' / 150 '+translate('words');
+ input.setCustomValidity(n>150?translate('Please use up to 150 words.'):'');
+}
+byId('ideas').oninput=updateCount;
+function showStep(step) {
+  clearFieldError();
+  form.dataset.step = step;
+  updateCheckout();
+  form.scrollTop = 0;
+  const focusTarget = step === 'shipping' ? byId('shippingHeading') : byId('title');
+  focusTarget.focus({preventScroll:true});
+}
+let quantity = 1;
+function setQuantity(value) {
+  quantity = Math.max(1, value);
+  byId('quantity').value = String(quantity);
+  byId('fewer').disabled = quantity === 1;
+  updateTotals();
+}
+byId('fewer').onclick = () => setQuantity(quantity - 1);
+byId('moreCopies').onclick = () => setQuantity(quantity + 1);
+byId('previousGift').onclick = () => showStep('gift');
+form.onsubmit=e=>{e.preventDefault();if (!validateStep()) return;const edition=form.edition.value;
+  if (edition === 'Softcover' && form.dataset.step !== 'shipping') {
+    showStep('shipping');
+    return;
+  }
+  const summary=byId('summary');summary.replaceChildren();
+  for(const [label,value] of [['Edition',edition],['Book language',byId('bookLanguage').selectedOptions[0].textContent],['Child',byId('kid').value+' · '+byId('age').value],['Song style',form.elements.styleChoice.value],['Song ideas',byId('ideas').value],['Email',byId('email').value],['Phone number',edition==='Softcover'?byId('phone').value.trim():''],['Shipping',edition==='Softcover'?['recipient','lastName','company','addr','unit','line3','city','region','postcode','country'].map(id=>byId(id).value.trim()).filter(Boolean).join(', '):'']]){
+    if(!value)continue;const term=document.createElement('dt'),detail=document.createElement('dd');term.textContent=translate(label);detail.textContent=['Story','Edition','Song style'].includes(label)?translate(value):value;summary.append(term,detail)
+  }
+  const extras = edition === 'Softcover' ? [['Recipient email (optional)',byId('recipientEmail').value],['VAT number',byId('vat').value],['EORI number',byId('eori').value],['IOSS number',byId('ioss').value]] : [];
+  if (edition === 'Softcover') extras.push(['Currency',byId('currency').value]);
+  for (const [key,value] of extras) {
+    if (!value) continue;
+    const dt=document.createElement('dt'),dd=document.createElement('dd');
+    dt.textContent=translate(key); dd.textContent=value; summary.append(dt,dd);
+  }
+  rememberAddress();
+  byId('reviewTitle').textContent = translate(chosen);
+  byId('reviewCover').src = byId('sample').src;
+  byId('proofName').textContent=byId('kid').value;byId('reviewPhoto').src=photoURL;byId('review').showModal();
+  byId('review').querySelector('.review-body').scrollTop = 0;
+};
+byId('edit').onclick=()=>byId('review').close();
+// Draw the folded tissue, fir sprigs and berries into the tray base, below every object.
+function drawLining(){
+ const canvas=document.querySelector('.lining'),w=canvas.clientWidth,h=canvas.clientHeight,scale=Math.min(devicePixelRatio,2);
+ canvas.width=w*scale;canvas.height=h*scale;const c=canvas.getContext('2d');c.scale(scale,scale);
+ let seed=192;const rand=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
+ function line(x,y,X,Y,color,width=1){c.beginPath();c.strokeStyle=color;c.lineWidth=width;c.moveTo(x,y);c.lineTo(X,Y);c.stroke()}
+ for(let i=0;i<7;i++){const x=w*(i-1)/5,y=h*(.6+rand()*.18);const g=c.createLinearGradient(x,y,x+w*.13,h);g.addColorStop(0,'#fdf3d410');g.addColorStop(.47,'#fff9e7bb');g.addColorStop(.49,'#bfa57d60');g.addColorStop(1,'#f8ecd180');c.fillStyle=g;c.beginPath();c.moveTo(x-w*.11,h);c.lineTo(x,y);c.lineTo(x+w*.35,h*.5);c.lineTo(x+w*.2,h);c.fill()}
+ for(let y=25;y<h;y+=42)for(let x=16+(Math.round(y/42)%2)*22;x<w;x+=54){for(let j=0;j<3;j++){const a=j*Math.PI/3;line(x-3*Math.cos(a),y-3*Math.sin(a),x+3*Math.cos(a),y+3*Math.sin(a),'#a8874960')}}
+ for(const side of [0,1]){c.save();c.translate(side?w*.89:w*.09,h*.97);c.scale(side?-1:1,-1);const u=Math.min(w*.0015,h*.0016) * (w <= 650 && h > w ? .73 : 1);c.scale(u,u);
+ for(let j=0;j<28;j++){const t=j/27,x=t*180,y=8+18*Math.sin(t*3.14),a=.55+rand()*1.35,L=38+rand()*54;line(x,y,x+L*Math.cos(a),y+L*Math.sin(a),'#5d6744',2);for(let k=3;k<L;k+=2.5)for(const dir of [-1,1]){const xx=x+k*Math.cos(a),yy=y+k*Math.sin(a),len=(1-k/L)*17+3;line(xx,yy,xx+len*Math.cos(a+dir*.65),yy+len*Math.sin(a+dir*.65),rand()>.5?'#456448':'#788258')}
+ if(j%4===0)for(let b=0;b<3;b++){const xx=x+rand()*14,yy=y+rand()*12,r=3+rand()*3,g=c.createRadialGradient(xx-2,yy+2,0,xx,yy,r);g.addColorStop(0,'#ecac85');g.addColorStop(.35,'#af4639');g.addColorStop(1,'#702d25');c.fillStyle=g;c.beginPath();c.arc(xx,yy,r,0,Math.PI*2);c.fill()}}
+ c.restore()}
+ for(const [fx,k] of [[.145,.72],[.19,1],[.845,.82]]) drawFir(c,w*fx,h*.89,Math.min(h*.15,w*.15)*k);
+
+}
+new ResizeObserver(drawLining).observe(document.querySelector('.lining'));
+
+function drawFir(c,x,y,size){
+ c.save();c.translate(x,y);c.scale(size,size);
+ c.fillStyle='#815338';c.fillRect(-.042,-.18,.084,.18);
+ for(let i=0;i<4;i++){
+  const tip=-.99+i*.15,base=tip+.44,half=.14+i*.057;
+  c.beginPath();c.moveTo(0,tip);c.quadraticCurveTo(half*.45,base-.12,half,base);
+  c.quadraticCurveTo(0,base-.055,-half,base);c.quadraticCurveTo(-half*.45,base-.12,0,tip);
+  c.fillStyle=['#456c50','#376249','#315641','#284c3a'][i];c.fill();c.strokeStyle='#c6b17d';c.lineWidth=.008;c.stroke();
+  c.beginPath();c.moveTo(-half*.74,base-.095);c.quadraticCurveTo(0,base+.02,half*.75,base-.09);c.strokeStyle='#e0c488';c.stroke();
+  for(const side of [-1,1]){c.beginPath();c.fillStyle=side===1?'#e19a56':'#c35b4a';c.arc(side*half*.53,base-.09+(side===1?.02:0),.021,0,2*Math.PI);c.fill()}
+ }
+ c.beginPath();for(let j=0;j<10;j++){let a=j*Math.PI/5-Math.PI/2,r=j%2?.032:.075;let px=Math.cos(a)*r,py=-1+Math.sin(a)*r;j?c.lineTo(px,py):c.moveTo(px,py)}c.closePath();c.fillStyle='#e8bd6b';c.fill();c.restore()
+}
+
+function socialPrompt(){
+ const active=document.querySelector('.social a:focus-visible')||document.querySelector('.social a:hover');
+ byId('follow').textContent=translate(active?'Visit our '+active.getAttribute('aria-label'):'Follow our story');
+}
+document.querySelectorAll('.social a').forEach(link=>{
+ for(const event of ['pointerenter','pointerleave','focus','blur'])link.addEventListener(event,()=>requestAnimationFrame(socialPrompt))
+});
+
+initLanguages();
+
+byId('currency').disabled = true;
+loadCatalog().catch(() => { byId('currency').value = 'HKD'; updateCheckout(); });
