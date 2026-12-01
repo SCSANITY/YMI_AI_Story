@@ -292,6 +292,9 @@ for (const edition of ['digital','softcover']) {
     const preview=await releaseTemplateSnapshot({kind:'pdf',edition,gift:true,orderId:'example'})
     assert.ok(preview.html.includes('href="#song"'))
     assert.ok(preview.html.includes('href="#pdf"'))
+    const libraryPreview=await renderEmailTemplatePreview('final-delivery', 'christmas-gift-'+edition)
+    assert.ok(libraryPreview?.includes('href="#christmas-song"'))
+    assert.ok(libraryPreview?.includes('href="https://www.ymistory.com/api/orders/sample-order/download"'))
   })
 }
 

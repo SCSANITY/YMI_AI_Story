@@ -30,7 +30,7 @@ const regularDeliverySamples = editions.flatMap(edition => formats.map(format =>
 }))
 
 const giftSamples: BookSample[] = (['digital','softcover'] as const).map(format => ({
-  id:'christmas-gift-' + format, label:'Christmas Gift ? ' + formatLabels[format],
+  id:'christmas-gift-' + format, label:'Christmas Gift · ' + formatLabels[format],
   controls:{ Edition:'Christmas Gift', Format:formatLabels[format] },
   edition:'personalised', formats:[format], missing:0, gift:true,
 }))
