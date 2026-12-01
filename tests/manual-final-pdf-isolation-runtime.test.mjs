@@ -460,6 +460,33 @@ for (const format of ['digital', 'basic', 'supreme']) {
   })
 }
 
+test('Christmas gift payment replay creates one Final for any number of copies and requests no customer materials', async () => {
+  for (const [format, quantity] of [['softcover', 3], ['digital', 1]]) {
+    const h = makeHarness()
+    h.rows.templates = [{ template_id: 'Christmasboy_story', default_config_path: 'synthetic' }]
+    Object.assign(h.rows.orders[0], { order_status: 'unpaid', payment_id: randomUUID() })
+    h.rows.cart_items.push({
+      cart_item_id: randomUUID(), order_id: h.orderId, creation_id: randomUUID(), final_job_id: null,
+      product_type: format === 'digital' ? 'ebook' : 'physical', package_type: format,
+      status: 'ordered', quantity, price_at_purchase: 10,
+      creations: { template_id: 'Christmasboy_story', customize_snapshot: {
+        source: 'christmas-gift', bookType: format, storagePath: 'synthetic/child.png',
+      } },
+    })
+    const fulfill = h.load('src/lib/orderFulfillment.ts').finalizeOrderPayment
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const result = await fulfill({ orderId: h.orderId, customerId: 'customer', email: 'buyer@example.test',
+        provider: 'stripe', amount: quantity * 10 })
+      assert.equal(result.hasBookMaterials, false)
+      assert.equal(result.status, 'paid')
+    }
+    assert.equal(h.rows.final_jobs.length, 1)
+    assert.equal(h.rows.final_jobs[0].pdf_only, format === 'digital')
+    assert.equal(h.rows.final_job_pages.length, 31)
+    assert.equal(h.rows.cart_items[0].quantity, quantity)
+  }
+})
+
 test('paid personalised PDF and physical lines sharing a Creation get format-correct Finals on payment and replay', async () => {
   const h=makeHarness()
   const creation=randomUUID()

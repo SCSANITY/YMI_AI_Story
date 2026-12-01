@@ -158,6 +158,8 @@ let quoteRequest;
 let giftQuote;
 let quoteMessage = '';
 let catalogFailed = false;
+let startingPayment = false;
+let currentAttempt;
 
 function quoteInput() {
   if (!catalog || !chosen || !form.edition.value) return null;
@@ -302,6 +304,8 @@ function updateCheckout() {
   byId('selectedMethod').textContent = serviceCode
     ? translate(serviceCode === 'standard' ? 'Standard' : 'Speedy') + ' · Dealer Send' : translate(terms);
   byId('shippingStep').querySelector('[type="submit"]').disabled = Boolean(quoteKey && !giftQuote);
+  byId('pay').disabled = !catalog?.testCheckout || !giftQuote || startingPayment;
+  byId('closedCheckout').hidden = Boolean(catalog?.testCheckout);
   const priceMessage = catalogFailed ? 'Could not load the price.'
     : quoteMessage || (quoteKey && !giftQuote ? 'Calculating…' : '');
   for (const status of document.querySelectorAll('[data-quote-status]')) status.textContent = translate(priceMessage);
@@ -406,6 +410,8 @@ function restoreAddress() {
 restoreAddress();
 let photoMessage = '';
 let photoRun = 0;
+let checkedPhoto;
+let savedFace;
 let photoCanRetry = false;
 function renderGiftPhoto() {
   byId('photoStatus').textContent = translate(photoMessage);
@@ -413,6 +419,8 @@ function renderGiftPhoto() {
 }
 async function selectGiftPhoto() {
   const run = ++photoRun;
+  checkedPhoto = null;
+  savedFace = null;
   const input = byId('photo');
   const file = input.files[0];
   preparation?.dispose();
@@ -428,6 +436,7 @@ async function selectGiftPhoto() {
   const receipt = await preparation?.select({ scope: chosen, surface: 'form', source: { kind:'file', file } });
   if (run !== photoRun) return;
   if (receipt && preparation.isCurrent(receipt)) {
+    checkedPhoto = receipt;
     photoURL = URL.createObjectURL(receipt.file);
     byId('thumb').src = photoURL;
     byId('thumb').hidden = false;
@@ -495,6 +504,57 @@ form.onsubmit=e=>{e.preventDefault();if (!validateStep()) return;const edition=f
   byId('review').querySelector('.review-body').scrollTop = 0;
 };
 byId('edit').onclick=()=>byId('review').close();
+const review = byId('review');
+review.addEventListener('cancel', event => { if (startingPayment) event.preventDefault(); });
+byId('pay').onclick = async () => {
+  const selection = quoteInput();
+  const receipt = checkedPhoto;
+  if (startingPayment || !catalog?.testCheckout || !giftQuote || !selection ||
+      !receipt || !preparation.isCurrent(receipt) || !byId('photoConsent').checked) return;
+  const method = giftQuote.shippingMode === 'prepaid' ? form.elements.shippingService.value : null;
+  const expectedTotalMinor = method ? giftQuote.methods.find(option => option.code === method)?.total : giftQuote.total;
+  const value = id => byId(id).value.trim();
+  const address = selection.edition === 'Softcover' ? {
+    firstName:value('recipient'), lastName:value('lastName'), phone:value('phone'), country:giftCountryCode(),
+    addressLine1:value('addr'), addressLine2:value('unit'), addressLine3:value('line3'), city:value('city'),
+    region:value('region'), zip:value('postcode'), company:value('company'), recipientEmail:value('recipientEmail'),
+    vatNumber:value('vat'), eoriNumber:value('eori'), iossNumber:value('ioss'),
+  } : {};
+  const details = { selection, method, expectedTotalMinor, address, child:value('kid'), age:Number(value('age')),
+    songStyle:form.elements.styleChoice.value, songIdeas:value('ideas'), email:value('email'), consentVersion:'gift-photo-v1' };
+  startingPayment = true;
+  review.inert = true;
+  review.setAttribute('aria-busy','true');
+  byId('paymentStatus').textContent = translate('Opening test checkout…');
+  try {
+    if (!savedFace) {
+      const { uploadUserAsset } = await import('@/services/assets');
+      const asset = await uploadUserAsset(receipt.file,'face_image','face',undefined,{skipFacePreparation:true});
+      if (disposed || !preparation.isCurrent(receipt)) return;
+      savedFace = asset.asset_id;
+    }
+    const key = JSON.stringify([savedFace, details]);
+    if (currentAttempt?.key !== key) currentAttempt = { key, id:crypto.randomUUID() };
+    const response = await fetch('/api/christmas-gift/checkout', {method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({...details, faceAssetId:savedFace, attemptId:currentAttempt.id})});
+    const result = await response.json();
+    if (disposed) return;
+    if (result.error === 'quote_changed') {
+      quoteKey = '';
+      byId('paymentStatus').textContent = translate('The price changed. Review your total and try again.');
+      return;
+    }
+    if (!response.ok || !result.url) throw new Error('checkout');
+    location.assign(result.url);
+  } catch {
+    if (!disposed) byId('paymentStatus').textContent = translate('Could not open checkout. Please try again.');
+  } finally {
+    startingPayment = false;
+    review.inert = false;
+    review.removeAttribute('aria-busy');
+    if (!disposed) updateCheckout();
+  }
+};
 // Draw the folded tissue, fir sprigs and berries into the tray base, below every object.
 function drawLining(){
  const canvas=document.querySelector('.lining'),w=canvas.clientWidth,h=canvas.clientHeight,scale=Math.min(devicePixelRatio,2);

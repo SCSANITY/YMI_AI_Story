@@ -1,0 +1,103 @@
+import type Stripe from 'stripe'
+import { supabaseAdmin } from '@/lib/supabaseAdmin'
+import { getStripeServer } from '@/lib/stripe'
+import { createOrderCheckoutFingerprint, requireMatchingCheckoutSession } from '@/lib/checkout-session-lock'
+import { GiftCheckoutError, type selectedGiftQuote } from '@/lib/christmas-gift-quote-server'
+
+type FrozenQuote = ReturnType<typeof selectedGiftQuote>
+export async function startGiftTestSession(orderId: string, guest: boolean, baseUrl: string) {
+  const { data: order, error } = await supabaseAdmin
+    .from('orders')
+    .select('order_status,checkout_session_id,email,book_song_purchases(quote)')
+    .eq('order_id', orderId)
+    .single()
+  if (error || !order) throw new Error('Failed to read gift order')
+  if (order.order_status !== 'unpaid') throw new GiftCheckoutError('order_already_processed', 409)
+  const relation = order.book_song_purchases
+  const receipt = Array.isArray(relation) ? (relation.length === 1 ? relation[0] : null) : relation
+  if (!receipt?.quote) throw new Error('Missing purchase receipt')
+  const q = receipt.quote as FrozenQuote
+  const fingerprint = await createOrderCheckoutFingerprint(orderId)
+  const stripe = getStripeServer()
+  const previous = order.checkout_session_id
+  if (previous) {
+    const session = await stripe.checkout.sessions.retrieve(previous)
+    if (
+      !session.livemode &&
+      session.status === 'open' &&
+      session.url &&
+      session.amount_total === q.total &&
+      session.currency === q.currency.toLowerCase() &&
+      session.metadata?.checkout_fingerprint === fingerprint
+    )
+      return { orderId, url: session.url, sessionId: session.id }
+    if (session.status !== 'expired') throw new GiftCheckoutError('order_already_processed', 409)
+  }
+  const currency = q.currency.toLowerCase()
+  const items: Stripe.Checkout.SessionCreateParams.LineItem[] = [
+    {
+      quantity: q.quantity,
+      price_data: {
+        currency,
+        unit_amount: q.unit,
+        product_data: {
+          name: q.shippingMode === 'digital' ? 'Christmas PDF and song' : 'Christmas softcover book and song',
+        },
+      },
+    },
+  ]
+  if (q.shippingDueNow)
+    items.push({
+      quantity: 1,
+      price_data: { currency, unit_amount: q.shippingDueNow, product_data: { name: 'Shipping' } },
+    })
+  const metadata = {
+    order_id: orderId,
+    is_guest: String(guest),
+    checkout_fingerprint: fingerprint,
+    purchase_source: 'christmas-gift',
+  }
+  const session = await stripe.checkout.sessions.create(
+    {
+      mode: 'payment',
+      adaptive_pricing: { enabled: false },
+      customer_email: order.email,
+      client_reference_id: orderId,
+      line_items: items,
+      metadata,
+      payment_intent_data: { metadata },
+      payment_method_types: ['card'],
+      success_url: baseUrl + '/checkout/success?orderId=' + orderId + '&session_id={CHECKOUT_SESSION_ID}',
+      cancel_url: baseUrl + '/christmas-gift',
+    },
+    { idempotencyKey: ['book-song', orderId, fingerprint, previous || 'first'].join(':') },
+  )
+  if (
+    session.livemode ||
+    session.status !== 'open' ||
+    session.amount_total !== q.total ||
+    session.currency !== currency ||
+    !session.url
+  )
+    throw new Error('Gift test session does not match frozen quote')
+  let lock = supabaseAdmin
+    .from('orders')
+    .update({ checkout_session_id: session.id, checkout_session_locked_at: new Date().toISOString() })
+    .eq('order_id', orderId)
+    .eq('order_status', 'unpaid')
+  lock = previous ? lock.eq('checkout_session_id', previous) : lock.is('checkout_session_id', null)
+  const result = await lock.select('order_id').maybeSingle()
+  if (result.error) throw new Error('Gift session lock could not be confirmed')
+  if (!result.data) {
+    const check = await supabaseAdmin
+      .from('orders')
+      .select('checkout_session_id,order_status')
+      .eq('order_id', orderId)
+      .single()
+    if (check.error) throw new Error('Gift session lock could not be confirmed')
+    if (check.data?.checkout_session_id !== session.id || check.data.order_status !== 'unpaid')
+      throw new GiftCheckoutError('order_already_processed', 409)
+  }
+  await requireMatchingCheckoutSession(orderId, session.id, fingerprint)
+  return { orderId, url: session.url, sessionId: session.id }
+}

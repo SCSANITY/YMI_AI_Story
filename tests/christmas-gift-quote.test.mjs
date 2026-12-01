@@ -9,6 +9,16 @@ function post(harness, body) {
   return route.POST(new Request('https://example.test/api/christmas-gift/quote', { method: 'POST', body: JSON.stringify(body) }))
 }
 
+test('ordinary checkout environments leave the gift payment endpoint closed', async () => {
+  const h = shippingHarness()
+  const response = await h.load('app/api/christmas-gift/checkout/route.ts').POST(
+    new Request('https://example.test/api/christmas-gift/checkout', { method: 'POST' }),
+  )
+  assert.equal(response.status, 404)
+  assert.deepEqual(h.rpcCalls, [])
+  assert.deepEqual(h.stripeCalls, [])
+})
+
 test('Hong Kong and mainland China collect freight on delivery at every quantity', async () => {
   const h = shippingHarness({ percent: 60 })
   for (const country of ['HK', 'CN']) {

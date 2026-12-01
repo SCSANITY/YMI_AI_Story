@@ -3,6 +3,7 @@ import { parseFinalPageMetadataContract, FINAL_PAGE_SOURCE_COUNT } from '@/lib/f
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { sendOrderConfirmationEmail } from '@/lib/email'
 import { mapBookTypeToDisplay } from '@/lib/bookType'
+import { hasBookMaterialFields } from '@/lib/order-materials'
 import { convertUsdToCurrency, normalizeCheckoutCurrency } from '@/lib/locale-pricing'
 import { normalizeOrderStatus, type OrderStatus } from '@/lib/order-status'
 import { shippingStreet } from '@/lib/shipping-address'
@@ -122,6 +123,7 @@ type OrderItemCoverLookupRow = {
 }
 
 type CustomizeSnapshot = {
+  source?: string
   edition?: string
   language?: unknown
   bookType?: unknown
@@ -639,8 +641,11 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
   const purchasedItems = await loadOrderItemsForFinal(orderId, cartItemIds)
   const effectiveCartItemIds = purchasedItems.map((item) => item.cart_item_id)
 
-  const hasBookMaterials = purchasedItems.some(item =>
-    item.package_type !== 'digital' && (item.creations?.customize_snapshot?.edition !== 'original' || item.package_type === 'supreme'))
+  const hasBookMaterials = purchasedItems.some(item => hasBookMaterialFields({
+    package_type: item.package_type,
+    edition: item.creations?.customize_snapshot?.edition,
+    source: item.creations?.customize_snapshot?.source,
+  }))
   if (deferPostPaymentWork) {
     return {
       orderId,

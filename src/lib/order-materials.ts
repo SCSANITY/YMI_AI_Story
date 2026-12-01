@@ -20,7 +20,8 @@ export type MaterialItem = {
   book?: { title: string; cover_url: string | null; cover_status: 'ready' | 'pending' | 'unavailable' }
 }
 export type OrderMaterials = { order_id: string; items: MaterialItem[] }
-export function hasBookMaterialFields(item: Pick<MaterialItem, 'edition' | 'package_type'>) {
+export function hasBookMaterialFields(item: { edition?: string | null; package_type: string | null; source?: string }) {
+  if (item.source === 'christmas-gift' || item.package_type === 'softcover') return false
   return item.package_type !== 'digital' && (item.edition !== 'original' || item.package_type === 'supreme')
 }
 export class MaterialError extends Error {
