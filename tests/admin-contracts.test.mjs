@@ -105,7 +105,7 @@ test('desktop Admin scroll ownership stays lg-gated while mobile keeps document 
 
 test('every exported Admin API method performs its own authorization check', async () => {
   const routeFiles = await listFiles('app/api/admin', 'route.ts')
-  assert.equal(routeFiles.length, 75, 'Update the reviewed Admin API inventory when routes are added or removed')
+  assert.equal(routeFiles.length, 76, 'Update the reviewed Admin API inventory when routes are added or removed')
 
   for (const routeFile of routeFiles) {
     const source = await read(routeFile)
@@ -818,7 +818,7 @@ test('Admin Final Review keeps the T3-026 workspace while preserving the release
   assert.match(panel, /reviewIntentRef/)
   assert.match(panel, /uploadToSignedUrl/)
   assert.match(panel, /expectedArtifactId/)
-  assert.match(panel, /onReleasePdf=\{\(note\) => void releaseJob\(note\)\}/)
+  assert.match(panel, /onReleasePdf=\{\(note,song\) => void releaseJob\(note,song\)\}/)
   assert.match(panel, /onReleasePrint=\{\(note\) => void releasePrintVersion\(note\)\}/)
   assert.doesNotMatch(panel, /approve-all-release|approveAll\s*\?|releaseJob\(true\)/)
 })

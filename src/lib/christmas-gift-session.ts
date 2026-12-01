@@ -68,7 +68,7 @@ export async function startGiftTestSession(orderId: string, guest: boolean, base
       payment_intent_data: { metadata },
       payment_method_types: ['card'],
       success_url: baseUrl + '/checkout/success?orderId=' + orderId + '&session_id={CHECKOUT_SESSION_ID}',
-      cancel_url: baseUrl + '/christmas-gift',
+      cancel_url: baseUrl + '/christmas-gift?resume=' + encodeURIComponent(orderId),
     },
     { idempotencyKey: ['book-song', orderId, fingerprint, previous || 'first'].join(':') },
   )

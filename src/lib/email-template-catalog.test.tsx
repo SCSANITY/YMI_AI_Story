@@ -93,7 +93,7 @@ test('order confirmation variants show eligible materials and only prompt for a 
 
 test('Final PDF Delivery previews show the right actions for each delivered edition', async () => {
   const delivery = EMAIL_TEMPLATE_CATALOG.find(({ id }) => id === 'final-delivery')
-  assert.equal(delivery?.variants.length, 6)
+  assert.equal(delivery?.variants.length, 8)
   assert.equal(delivery?.subject, 'Important Order Update: Your YMI Story Preview Is Ready')
 
   for (const [id, showsOffer] of [['default', true], ['voice', false]] as const) {
@@ -164,7 +164,7 @@ test('receipt and delivery previews follow real edition and recording eligibilit
     const controls = variant.controls!
     const single = controls.Order === 'Single book'
     const original = controls.Edition === 'Standard'
-    const materialLink = !single || controls.Format !== 'PDF Only' && (!original || controls.Format === 'Hardcover + Voice')
+    const materialLink = controls.Edition !== 'Christmas Gift' && (!single || controls.Format !== 'PDF Only' && (!original || controls.Format === 'Hardcover + Voice'))
     assert.equal(html.includes('Review your book materials'), materialLink, variant.id)
     assert.equal(html.includes('your optional voice recording'), original && materialLink, variant.id)
     assert.equal(html.includes('Please submit your voice recording'), !original && !!controls.Recording && controls.Recording !== 'Received', variant.id)
@@ -178,6 +178,10 @@ test('receipt and delivery previews follow real edition and recording eligibilit
   for (const variant of delivery.variants) {
     const format = variant.controls!.Format
     const html = (await renderEmailTemplatePreview(delivery.id, variant.id))!
+    if (variant.controls?.Edition === 'Christmas Gift') {
+      assert.match(html, /Download your Christmas song/); assert.match(html, /72 hours/)
+      assert.equal(html.includes('48 hours'), format === 'Softcover'); continue
+    }
     if (format === 'PDF Only') {
       assert.match(html, /href="https:\/\/www\.ymistory\.com\/api\/orders\/sample-order\/download"[^>]*>Download Your Storybook \(PDF\)/)
       assert.match(html, /href="https:\/\/www\.ymistory\.com\/orders\/sample-order"[^>]*>Open Your Order Page/)
@@ -276,4 +280,31 @@ test('digital release editor preserves the home action when staff change the bod
     assert.ok(html.includes('href="' + href + '"'))
   }
   assert.doesNotMatch(html, /release-action\.invalid|before printing/i)
+})
+
+for (const edition of ['digital','softcover']) {
+  test('Christmas ' + edition + ' joint mail contains both downloads and the right print instructions', async () => {
+    const html=await render(<DeliveryEmail pdfOnly={edition==='digital'} orderUrl="https://example.test/order"
+      downloadUrl="https://example.test/book" songDownloadUrl="https://example.test/song" />)
+    for (const path of ['book','song','order']) assert.ok(html.includes('href="https://example.test/'+path+'"'))
+    assert.match(html,/72 hours/)
+    assert.equal(html.includes('48 hours'),edition==='softcover')
+    const preview=await releaseTemplateSnapshot({kind:'pdf',edition,gift:true,orderId:'example'})
+    assert.ok(preview.html.includes('href="#song"'))
+    assert.ok(preview.html.includes('href="#pdf"'))
+  })
+}
+
+test('Christmas Gift library renders the real delivery and receipt variants for both editions',async()=>{
+  const family=(id:string)=>EMAIL_TEMPLATE_CATALOG.find(t=>t.id===id)!
+  for(const format of ['digital','softcover']) {
+    const id='christmas-gift-'+format
+    const mail=await renderEmailTemplatePreview('final-delivery',id)
+    assert.match(mail!,/href="#christmas-song"/)
+    assert.equal(mail!.includes('48 hours'),format==='softcover')
+    assert.ok(family('order-confirmation').variants.some(v=>v.id===id && v.controls?.Edition==='Christmas Gift'))
+    const receipt=await renderEmailTemplatePreview('order-confirmation',id)
+    assert.doesNotMatch(receipt!,/Review your book materials/i)
+    assert.equal(family('print-released').variants.some(v=>v.id===id),format==='softcover')
+  }
 })

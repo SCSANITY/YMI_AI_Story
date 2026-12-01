@@ -1,3 +1,4 @@
+import { isGiftCreation } from '@/lib/gift-song'
 import { emailAsset } from '@/components/emails/EmailLayout'
 import { proofEditRevision } from '@/lib/proof-edit-revision'
 import { releaseTemplateSnapshot } from '@/lib/release-template-snapshot'
@@ -42,13 +43,22 @@ export async function POST(request: Request, context: { params: Promise<{ finalJ
       coverImageUrl = image?.signedUrl
     }
   }
+  const requiresSong = body.kind === 'pdf' && isGiftCreation(book.creations)
+  let expectedSongPath: string | undefined
+  if (requiresSong) {
+    const selected = await supabaseAdmin.from('book_song_candidates').select('storage_path')
+      .eq('final_job_id',finalJobId).eq('revision',body.revision).maybeSingle()
+    if (selected.error) return noStoreJson({error:'Could not read the selected song'},{status:503})
+    if (!selected.data) return noStoreJson({error:'Select the finished song before reviewing the release email.'},{status:409})
+    expectedSongPath=selected.data.storage_path
+  }
   const standardPhysical = isStandardPhysicalBook(edition, book.creations)
   const title = standardPhysical ? standardStoryTitle(book.creations) : resolveFinalJobDisplayTitle(book)
   if (standardPhysical && body.kind === 'print' && !title) {
     return noStoreJson({ error: 'The story title is missing for this book.' }, { status: 409 })
   }
   const {html,fingerprint}=await releaseTemplateSnapshot({kind:body.kind,orderId:book.order_id,displayId:order.display_id,
-    standardPhysical,bookTitle:title,firstName:order.first_name,edition,coverImageUrl})
-  return noStoreJson({ html, fingerprint, cover:coverImageUrl || emailAsset('cover-placeholder.png'),seal:emailAsset('seal.png'), title, recipient:order.email,
-    subject:body.kind === 'print' ? PRINT_RELEASED_SUBJECT : pdfDeliverySubject(edition === 'basic' || edition === 'supreme', order.display_id || book.order_id) })
+    gift:isGiftCreation(book.creations),standardPhysical,bookTitle:title,firstName:order.first_name,edition,coverImageUrl})
+  return noStoreJson({ html, fingerprint, requiresSong, expectedSongPath, cover:coverImageUrl || emailAsset('cover-placeholder.png'),seal:emailAsset('seal.png'), title, recipient:order.email,
+    subject:body.kind === 'print' ? PRINT_RELEASED_SUBJECT : pdfDeliverySubject(edition === 'basic' || edition === 'supreme' || (isGiftCreation(book.creations) && edition !== 'digital'), order.display_id || book.order_id) })
 }

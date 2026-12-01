@@ -349,6 +349,7 @@ export async function sendNewsletterConfirmationEmail(to: string, confirmUrl: st
 }
 
 type SendOrderConfirmationEmailParams = {
+  giftFormat?: 'digital' | 'softcover'
   to: string
   orderId: string
   displayId?: string | null
@@ -379,7 +380,7 @@ export async function sendOrderConfirmationEmail(params: SendOrderConfirmationEm
       hasCoverImage: Boolean(params.coverImageUrl),
     },
     prepareReact:async()=>{
-      const materialState=await loadTrustedOrderMaterials(params.orderId)
+      const materialState=params.giftFormat ? {items:[]} : await loadTrustedOrderMaterials(params.orderId)
       const actionableItems=materialState.items.filter(hasBookMaterialFields)
       const materialPath=actionableItems.length?await issueOrderMaterialLink(params.orderId,actionableItems.map(item=>item.cart_item_id)):null
       // Resolve only after send idempotency succeeds. No raw token in event context.
@@ -398,7 +399,7 @@ export async function sendOrderConfirmationEmail(params: SendOrderConfirmationEm
         coverImageUrl={params.coverImageUrl}
         coverTitle={params.coverTitle}
         trackUrl={buildAbsoluteUrl(`/orders/${params.orderId}`)}
-        pdfOnly={materialState.items.every(item => item.package_type === 'digital')}
+        pdfOnly={params.giftFormat ? params.giftFormat === 'digital' : materialState.items.every(item => item.package_type === 'digital')}
         materialNotice={materialNotice}
       />
       )
@@ -417,6 +418,7 @@ type SendOrderDeliveryEmailParams = {
   displayId?: string | null
   finalJobId?: string | null
   downloadUrl: string
+  songDownloadUrl?: string
   proofRevision?: number
   deliveryNote?: string
   previewImageUrl?: string
@@ -436,7 +438,7 @@ export async function sendOrderDeliveryEmail(params: SendOrderDeliveryEmailParam
     idempotencyKey: `final_delivery:${params.finalJobId || params.orderId}` + ((params.proofRevision ?? 1) > 1 ? `:rev:${params.proofRevision}` : ''),
     to: params.to,
     fromEnvName: 'EMAIL_FROM_DELIVERY',
-    subject: pdfDeliverySubject(edition === 'basic' || edition === 'supreme', params.displayId || params.orderId),
+    subject: pdfDeliverySubject(edition === 'basic' || edition === 'supreme' || Boolean(params.songDownloadUrl && edition !== 'digital'), params.displayId || params.orderId),
     orderId: params.orderId,
     finalJobId: params.finalJobId ?? null,
     retryFailed: params.retryFailed,
@@ -450,11 +452,12 @@ export async function sendOrderDeliveryEmail(params: SendOrderDeliveryEmailParam
     react: (
       <DeliveryEmail
         pdfOnly={edition === 'digital'}
+        songDownloadUrl={params.songDownloadUrl}
         standardPhysical={params.standardPhysical}
         orderId={params.orderId}
         displayId={params.displayId}
         orderUrl={orderUrl}
-        personalNote={await releaseRenderNote(params.deliveryNote,{...params,edition,kind:'pdf'})}
+        personalNote={await releaseRenderNote(params.deliveryNote,{...params,edition,gift: Boolean(params.songDownloadUrl),kind:'pdf'})}
         downloadUrl={buildPdfDeliveryLink(orderUrl, params.orderId, params.downloadUrl, params.to)}
         coverImageUrl={params.previewImageUrl}
         firstName={params.firstName}

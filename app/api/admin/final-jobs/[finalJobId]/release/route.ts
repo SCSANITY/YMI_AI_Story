@@ -32,6 +32,7 @@ export async function POST(
       releaseMode,
       expectedRevision: body.expectedRevision,
       deliveryNote: note,
+      expectedSongPath: body?.expectedSongPath,
       approvedByCustomerId: admin.customer_id,
     })
     return NextResponse.json({ ok: true, ...result })

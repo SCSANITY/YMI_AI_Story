@@ -11,6 +11,7 @@ export { isFinalJobReleased }
 type PurchaseState = 'purchased' | 'refunded' | 'unpurchased'
 
 type ReleasedFinalPdfAsset = {
+  finalJobId: string
   printReleased: boolean
   creationId: string | null
   orderId: string
@@ -23,7 +24,7 @@ export type PurchaseSummary = {
   latestOrderId: string | null
   latestOrderDisplayId: string | null
   latestOrderStatus: string | null
-  latestPackageType: BookPackageType | 'digital' | null
+  latestPackageType: BookPackageType | 'softcover' | 'digital' | null
   finalJobId: string | null
   finalReady: boolean
   finalReviewStatus: string | null
@@ -159,7 +160,7 @@ export async function loadReleasedFinalPdfAssetsByJobId(
     // The former order-wide key is unambiguous only for its original single-line order.
     if (!scoped && !(pdfPath === `orders/${orderId}/final/pdf/final.pdf` &&
         await hasSingleFinalOrderLine(orderId, cartItemId))) continue
-    assetsByJobId.set(jobId, { orderId, cartItemId, creationId: finalJob.creation_id, pdfPath,
+    assetsByJobId.set(jobId, { finalJobId, orderId, cartItemId, creationId: finalJob.creation_id, pdfPath,
       printReleased: Boolean(finalJob.print_released_at || finalJob.print_status === 'released'),
     })
   }

@@ -48,7 +48,7 @@ export function TemplateScenarioSelector({ template, variant, href }: {
     {rows.map((field, index) => {
       const group = template.variants.filter(item => rows.slice(0, index).every(key => item.controls?.[key] === controls?.[key]))
       const values = [...new Set(group.map(item => item.controls?.[field]).filter((v): v is string => Boolean(v)))]
-      if (field === 'Format') values.sort((a,b) => ['PDF Only','Hardcover','Hardcover + Voice'].indexOf(a) - ['PDF Only','Hardcover','Hardcover + Voice'].indexOf(b))
+      if (field === 'Format') values.sort((a,b) => ['PDF Only','Softcover','Hardcover','Hardcover + Voice'].indexOf(a) - ['PDF Only','Softcover','Hardcover','Hardcover + Voice'].indexOf(b))
       const options = values.map(value => {
         const candidates = group.filter(item => item.controls?.[field] === value)
         // Keep compatible choices when switching edition, format or order composition.

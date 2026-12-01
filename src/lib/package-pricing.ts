@@ -62,6 +62,7 @@ export function normalizeBookPackageType(value: unknown): BookPackageType | null
 }
 
 export function purchasedLineEdition(productType: unknown, packageType: unknown) {
+  if (productType === 'physical' && packageType === 'softcover') return 'softcover'
   if (productType === 'ebook' && packageType === 'digital') return 'digital'
   return productType === 'physical' ? normalizeBookPackageType(packageType) : null
 }

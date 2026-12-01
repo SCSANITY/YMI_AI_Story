@@ -145,3 +145,12 @@ test('Standard print mail keeps the full released title and reuses it on retry',
   await f.release('book-a')
   assert.deepEqual(f.sends.map(s => [s.standardPhysical, s.bookTitle]), [[true, title], [false, 'Book A']])
 })
+
+test('a gift Softcover print release confirms the purchased format and sends one notice',async()=>{
+  const f=fixture()
+  f.jobs.get('book-a').purchased_line.package_type='softcover'
+  const first=await f.release('book-a')
+  assert.equal((await first.json()).noticeStatus,'sent')
+  await f.release('book-a')
+  assert.equal(f.sends.length,1)
+})

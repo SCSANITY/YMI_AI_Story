@@ -1,4 +1,5 @@
 import 'server-only'
+import { isGiftCreation, scopedSongPath } from '@/lib/gift-song'
 
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { readOrderShippingDetails } from '@/lib/order-shipping-server'
@@ -212,6 +213,16 @@ export async function loadCustomerOrders(options: LoadCustomerOrdersOptions) {
     }
     if (!options.reference) continue
     const title = resolveFinalJobDisplayTitle({ creations: firstRelation(item.creations) })
+    if (isGiftCreation(item.creations)) {
+      if (asset.orderId !== orderId || asset.cartItemId !== item.cart_item_id) continue
+      const proof = await supabaseAdmin.from('final_proof_releases').select('final_job_id,output_assets')
+        .eq('final_job_id',asset.finalJobId).eq('pdf_path',asset.pdfPath).maybeSingle()
+      if (proof.error) throw new CustomerOrderReadError('Could not load the gift delivery')
+      const path = scopedSongPath(proof.data?.output_assets?.gift_song_path,orderId,asset.finalJobId)
+      if (!path) continue
+      finalPdfRequests.push({key:item.cart_item_id + ':song',bucket:STORAGE_BUCKET,path,
+        expiresIn:FINAL_PDF_SIGN_TTL_SECONDS,options:{download:'Christmas song.mp3'}})
+    }
     finalPdfRequests.push({
       key: item.cart_item_id,
       bucket: STORAGE_BUCKET,
@@ -275,6 +286,7 @@ export async function loadCustomerOrders(options: LoadCustomerOrdersOptions) {
         product_type: item.product_type,
         pdf_published: publishedLines.has(item.cart_item_id),
         print_released: printedLines.has(item.cart_item_id),
+        final_song_url: finalPdfUrlMap.get(item.cart_item_id + ':song') ?? null,
         final_pdf_url: finalPdfUrlMap.get(item.cart_item_id) ?? null,
         cover_url: itemCover.url,
         preview_cover_url: itemCover.url,

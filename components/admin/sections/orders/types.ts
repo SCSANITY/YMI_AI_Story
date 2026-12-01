@@ -25,7 +25,7 @@ export const READONLY_GROUPS = READONLY_ADMIN_ORDER_VIEWS
 export type OrderBook = {
   itemId: string
   title: string
-  edition: 'digital' | 'basic' | 'supreme' | null
+  edition: 'digital' | 'softcover' | 'basic' | 'supreme' | null
   quantity: number
   cover: string | null
   replyDueAt?: number | null

@@ -59,7 +59,7 @@ export async function GET(request: Request) {
   const editionEmbed = edition ? ',edition_line:cart_items!final_jobs_cart_item_id_fkey!inner()' : ''
   let query = supabaseAdmin.from('final_jobs').select(FINAL_JOB_SELECT + searchEmbed + editionEmbed, { count: 'exact' })
   if (edition) {
-    if (!['digital', 'basic', 'supreme'].includes(edition)) return jsonNoStore({ error: 'Invalid book type' }, { status: 400 })
+    if (!['digital', 'softcover', 'basic', 'supreme'].includes(edition)) return jsonNoStore({ error: 'Invalid book type' }, { status: 400 })
     query = query.eq('edition_line.product_type', edition === 'digital' ? 'ebook' : 'physical').eq('edition_line.package_type', edition).eq('edition_line.status', 'ordered')
   }
   if (stage === 'reply_check') query = query.eq('pdf_only',false).eq('proof_draft_open',false)

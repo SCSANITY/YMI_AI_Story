@@ -5,7 +5,7 @@ const pill = 'inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold lea
 
 export function FinalBookBadges({ mode, edition }: {
   mode?: FinalProductionMode
-  edition?: BookPackageType | 'digital' | null
+  edition?: BookPackageType | 'softcover' | 'digital' | null
 }) {
   return (
     <div className="mt-1 flex flex-wrap items-center gap-1.5">
@@ -14,6 +14,8 @@ export function FinalBookBadges({ mode, edition }: {
       </span>
       {edition === 'digital' ? (
         <span className={pill + ' bg-sky-100 text-sky-900'}>PDF only</span>
+      ) : edition === 'softcover' ? (
+        <span className={pill + ' bg-amber-100 text-amber-900'}>Softcover</span>
       ) : edition === 'basic' ? (
         <span className={pill + ' bg-amber-100 text-amber-900'}>Hardcover</span>
       ) : edition === 'supreme' ? (

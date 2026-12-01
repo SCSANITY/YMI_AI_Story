@@ -603,6 +603,38 @@ function requestCatalog() {
 }
 requestCatalog();
 
+const resumeId = new URL(location.href).searchParams.get('resume');
+if (resumeId) {
+  const dialog = byId('resumeGift'), pay = byId('resumePay'), status = byId('resumeReference');
+  const endpoint = '/api/christmas-gift/resume?order=' + encodeURIComponent(resumeId);
+  dialog.showModal();
+  status.textContent=translate('Loading your gift order?');
+  byId('resumeClose').onclick=()=>dialog.close();
+  dialog.onclose=()=>{
+    const url=new URL(location.href);url.searchParams.delete('resume');history.replaceState(history.state,'',url);
+  };
+  fetch(endpoint,{cache:'no-store'}).then(async r=>{
+    if(!r.ok) throw new Error();
+    const data=await r.json();
+    if(disposed) return;
+    const money=value=>new Intl.NumberFormat(language,{style:'currency',currency:data.currency}).format(value);
+    status.textContent=data.reference;
+    const summary=byId('resumeSummary');
+    for(const [label,value] of [['Story',(data.story==='Christmasboy_story'?'Boy and the Christmas Lantern':'Girl and the Christmas Aurora')],['Edition',data.edition],['Quantity',data.quantity],['Subtotal',money(data.subtotal)],['Shipping fee',data.collect?'Pay the carrier on delivery':money(data.shipping)],['Total due now',money(data.total)]]) {
+      const row=document.createElement('div'), term=document.createElement('dt'), detail=document.createElement('dd');
+      term.textContent=translate(label);detail.textContent=translate(String(value));row.append(term,detail);summary.append(row);
+    }
+    pay.disabled=false;
+  }).catch(()=>{if(!disposed) status.textContent=translate('This unpaid gift order could not be opened.');});
+  pay.onclick=async()=>{
+    pay.disabled=true;
+    try {
+      const r=await fetch(endpoint,{method:'POST'});if(!r.ok) throw new Error();
+      const result=await r.json();if(!disposed) location.assign(result.url);
+    } catch {status.textContent=translate('Could not open checkout. Please try again.');pay.disabled=false;}
+  };
+}
+
   return () => {
     disposed = true;
     ++photoRun;

@@ -1,4 +1,5 @@
 import { isStandardPhysicalBook } from '@/lib/personalized-book-title'
+import { isGiftCreation } from '@/lib/gift-song'
 import { purchasedLineEdition } from '@/lib/package-pricing'
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
@@ -132,6 +133,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Missing order link' }, { status: 404 })
   }
 
+  if (isGiftCreation(cartItem.creations)) {
+    return NextResponse.json({ ok: true, awaitingJointRelease: true })
+  }
   const { data: order } = await supabaseAdmin
     .from('orders')
     .select('order_id, display_id, email, first_name:shipping_address->>firstName')

@@ -15,6 +15,7 @@ type DeliveryEmailProps = {
   orderUrl: string
   displayId?: string | null
   orderId?: string
+  songDownloadUrl?: string
   downloadUrl?: string
   coverImageUrl?: string
   firstName?: string | null
@@ -24,7 +25,7 @@ type DeliveryEmailProps = {
 }
 
 export function DeliveryEmail({
-  pdfOnly, standardPhysical, editorSource, personalNote, orderUrl, displayId, orderId, downloadUrl, coverImageUrl, firstName, voiceUpgradeUrl, voiceMaterialsUrl, privacyUrl,
+  songDownloadUrl, pdfOnly, standardPhysical, editorSource, personalNote, orderUrl, displayId, orderId, downloadUrl, coverImageUrl, firstName, voiceUpgradeUrl, voiceMaterialsUrl, privacyUrl,
 }: DeliveryEmailProps) {
   const homeUrl = editorSource ? '#home' : 'https://www.ymistory.com/'
   const label = displayId || orderId
@@ -32,6 +33,22 @@ export function DeliveryEmail({
   const bookDescription = standardPhysical ? 'storybook' : 'personalised storybook'
   const downloadAccess = <>This download link is valid for <strong>72 hours</strong>. To download your PDF again anytime, create an account and sign in using your order email address, then follow the <Link href={orderUrl} style={styles.orderLink}>Open Your Order Page</Link> link.</>
   const editedBody = readReleaseBody(personalNote,'pdf')
+  if (songDownloadUrl) return (
+    <EmailLayout title="Your Christmas book and song are ready" previewText="Download your personalised storybook and Christmas song.">
+      <div data-release-body={editorSource ? 'source' : undefined}>
+        {editedBody ? <EditedReleaseBody document={editedBody} pdf cover={coverImageUrl} links={{pdf:downloadUrl,song:songDownloadUrl,order:orderUrl}} /> : <>
+          <Text style={styles.paragraph}>{name ? `Dear ${name},` : 'Hello,'}</Text>
+          {personalNote && <Text style={styles.paragraph}>{personalNote}</Text>}
+          <Text style={styles.paragraph}>Your personalised Christmas storybook and song are ready to download.</Text>
+          <Section style={styles.ctaWrap}><Link href={downloadUrl} style={emailButtons.primary}>Download your storybook (PDF)</Link></Section>
+          <Section style={styles.ctaWrap}><Link href={songDownloadUrl} style={emailButtons.secondary}>Download your Christmas song</Link></Section>
+          <Text style={styles.paragraph}>Both links are valid for 72 hours. Sign in with your order email address and <Link href={orderUrl}>open your order page</Link> to download them again.</Text>
+          {!pdfOnly && <Text style={styles.paragraph}>Please review your book and song and reply within 48 hours if anything needs changing before printing.</Text>}
+          <SignoffStamp simple />
+        </>}
+      </div>
+    </EmailLayout>
+  )
   return (
     <EmailLayout
       previewText={pdfOnly ? 'Your Storybook is ready to download.' : standardPhysical ? 'Your PDF is ready. Please check the details before printing.' : 'Your personalised PDF is ready. Please check the details before printing.'}

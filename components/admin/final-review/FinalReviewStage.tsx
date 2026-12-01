@@ -43,7 +43,7 @@ export function FinalReviewStage({
   printDisabledReason: string
   onRestore: () => Promise<void>
   onReopen: () => Promise<void>
-  onReleasePdf: (note?: string) => void
+  onReleasePdf: (note?: string,song?: string) => void
   onReleasePrint: (note?: string) => void
 }) {
   const [compose, setCompose] = useState<{ job: string; kind: 'pdf' | 'print'; revision: number } | null>(null)
@@ -119,7 +119,7 @@ export function FinalReviewStage({
               </a>
               {detail.finalJob.proof_draft_open && <strong>Working draft · Rev {revision}</strong>}
               {!printReleased && detail.shared_final && <span>Shared Final · verify the order line manually.</span>}
-              {pdfReleased && !(book?.pdf_only && detail.original_artwork) && !printReleased && !detail.shared_final && (
+              {pdfReleased && !(book?.pdf_only && (detail.original_artwork || detail.gift_song)) && !printReleased && !detail.shared_final && (
                 <AdminButton type="button" tone="secondary" disabled={busyAction !== null} onClick={() => setCorrection({job:detail.finalJob.final_job_id,draft:revision,opening:true})}><RotateCcw size={16}/>Return for corrections</AdminButton>
               )}
               {detail.finalJob.proof_draft_open && !detail.shared_final && <AdminButton tone="secondary" disabled={busyAction!==null || hasReviewPending || hasUploadPending} onClick={()=>setCorrection({job:detail.finalJob.final_job_id,draft:revision,opening:false})}><RotateCcw size={16}/>Cancel corrections</AdminButton>}
@@ -168,9 +168,9 @@ export function FinalReviewStage({
           close={()=>setCorrection(null)} reopen={onReopen} refresh={onRestore}/>}
       {compose && compose.job === book?.final_job_id && compose.revision === revision && (
         <ReleaseMailConfirmation job={compose.job} kind={compose.kind} revision={revision}
-          onCancel={() => setCompose(null)} onConfirm={(note) => {
+          onCancel={() => setCompose(null)} onConfirm={(note,song) => {
             setCompose(null)
-            if (compose.kind === 'pdf') onReleasePdf(note)
+            if (compose.kind === 'pdf') onReleasePdf(note,song)
             else onReleasePrint(note)
           }} />
       )}

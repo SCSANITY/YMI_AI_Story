@@ -19,7 +19,7 @@ const adminRoute = 'app/api/admin/final-jobs/[finalJobId]/'
 function makeHarness() {
   const orderId = 'synthetic-order'
   const objects = new Map()
-  const rows = { final_proof_releases: [], order_reminder_schedules: [],
+  const rows = { book_song_candidates: [], final_proof_releases: [], order_reminder_schedules: [],
     final_jobs: [],
     jobs: [],
     final_job_pages: [],
@@ -46,7 +46,7 @@ function makeHarness() {
         .filter(p => p.final_job_id === book.final_job_id).map(p => p.approved_output_path))
       Object.assign(book, { pdf_path: args.p_path, released_at: new Date().toISOString(), email_sent_at: null,
         review_status: 'released', approved_pages: args.p_pages.length, proof_revision: args.p_revision, proof_draft_open: false })
-      rows.final_proof_releases.push({ final_job_id: book.final_job_id, revision: args.p_revision, release_note: args.p_note })
+      rows.final_proof_releases.push({ final_job_id: book.final_job_id, revision: args.p_revision, output_assets:args.p_assets, release_note: args.p_note })
       job.output_assets = { ...args.p_assets, bucket: 'raw-private', pdf_path: args.p_path }
       return ok(book.released_at)
     },
@@ -229,6 +229,38 @@ async function dominantPdfColors(bytes) {
     return Promise.all([color(0, sampleWidth), color(width - sampleWidth, sampleWidth)])
   }))
   return colors.flat()
+}
+
+for (const format of ['digital','softcover']) {
+  test('gift ' + format + ' waits for the song, publishes both and retries the same revision', async () => {
+    const h = makeHarness(), id = 'gift-' + format
+    h.addBook(id,format,await makePng('#036aa1'))
+    const snapshot = {source:'christmas-gift',bookType:format}
+    Object.assign(h.rows.final_jobs[0].creations,{customize_snapshot:snapshot})
+    Object.assign(h.rows.cart_items[0],{product_type:format==='digital'?'ebook':'physical',creations:{customize_snapshot:snapshot}})
+    const release = expectedSongPath => h.route('approve-all-release',id,undefined,{releaseMode:'manual',expectedSongPath})
+    assert.equal((await release()).status,409)
+    assert.equal(h.rows.final_proof_releases.length,0)
+    assert.equal(h.mail.length,0)
+    const path = 'orders/'+h.orderId+'/final/books/'+id+'/song/1/'+randomUUID()+'.mp3'
+    h.objects.set(path,Buffer.from('fixture audio'))
+    h.rows.book_song_candidates.push({final_job_id:id,revision:1,storage_path:path})
+    assert.equal((await release('previous-selection')).status,409)
+    h.failMail.add(id)
+    assert.equal((await release(path)).status,200)
+    assert.equal(h.rows.final_proof_releases[0].output_assets.gift_song_path,path)
+    assert.equal(h.rows.final_jobs[0].email_sent_at,null)
+    h.rows.book_song_candidates[0].storage_path = 'different draft'
+    h.failMail.delete(id)
+    const retry = await h.route('release',id,undefined,{releaseMode:'manual',expectedRevision:1})
+    assert.equal(retry.status,200)
+    assert.equal(h.rows.final_proof_releases.length,1)
+    assert.equal(h.mail.length,1)
+    assert.equal(h.mail[0].songDownloadUrl,h.signing.find(s=>s.key===path).signedUrl)
+    assert.equal(h.signing.find(s=>s.key===path).ttl,72*3600)
+    assert.ok(h.mail[0].downloadUrl)
+    assert.equal(h.mail[0].bookFormat,format)
+  })
 }
 
 test('interleaved Admin approvals of two books release independent, readable PDFs and edition-specific links', async () => {

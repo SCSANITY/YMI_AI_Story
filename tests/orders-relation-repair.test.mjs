@@ -49,6 +49,7 @@ function reader({fail=false, releases=[], orderStatus='paid', lineStatuses=['ord
   '@/lib/order-covers':{createGeneratedPreviewCoverMap:async()=>new Map(),getGeneratedPreviewCover:(_,id)=>({url:id?'https://example.test/'+id:null,status:'ready'})},
   '@/lib/purchase-state':{loadReleasedFinalPdfAssetsByJobId:async ids=>new Map(releases.filter(([id])=>ids.includes(id)))},
   '@/lib/order-status':load('src/lib/order-status.ts'),
+  '@/lib/gift-song':load('src/lib/gift-song.ts'),
   '@/lib/order-progress':load('src/lib/order-progress.ts',{'./order-status':load('src/lib/order-status.ts')}),
   '@/lib/personalized-book-title':{buildPersonalizedBookPdfFileName:()=> 'synthetic.pdf',resolveFinalJobDisplayTitle:()=> 'Synthetic',resolvePersonalizedBookTitle:x=>x.templateName},
   '@/lib/order-display':{getOrderCheckoutCurrency:()=> 'USD',getOrderDisplayCurrency:()=> 'USD',getOrderDisplayTotal:()=>178,getDisplayUnitPrice:x=>x},

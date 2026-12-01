@@ -6,7 +6,7 @@ import { ArrowUpRight, BookOpen, ChevronDown, ChevronRight, Mail, Phone } from '
 import styles from './OrderDetails.module.css'
 import { isPdfOnlyOrder, type OrderBook, type OrderRow } from './types'
 
-export const editionName = { digital: 'PDF only', basic: 'Hardcover', supreme: 'Hardcover + Voice' } as const
+export const editionName = { digital: 'PDF only', softcover: 'Softcover', basic: 'Hardcover', supreme: 'Hardcover + Voice' } as const
 
 export function orderTime(value: string) {
   const date = new Date(value)
@@ -61,7 +61,7 @@ export function EditionChips({ books, onShowBooks, insideDialog = false }: { boo
     <ul className="px-2">{books.filter(b => b.edition === open).map(book => <BookLine key={book.itemId} book={book}/>)}</ul>
   </>
   return <div ref={group} className="flex flex-wrap gap-1.5">
-    {(['digital','basic','supreme'] as const).map(type => {
+    {(['digital','softcover','basic','supreme'] as const).map(type => {
       const rows = books.filter(book => book.edition === type)
       if (!rows.length) return null
       return <button type="button" key={type} aria-expanded={open === type} onClick={event => { anchor.current = event.currentTarget; onShowBooks(); setOpen(open === type ? null : type) }}

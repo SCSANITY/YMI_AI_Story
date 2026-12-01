@@ -9,9 +9,9 @@ import type { GeneralMailDocument } from '@/lib/general-mail-content'
 import { encodeReleaseBody, readReleaseBody } from '@/lib/release-mail-body'
 import { releaseEditorSource } from './release-editor-source'
 
-type Preview = { fingerprint:string; html:string; title:string; subject:string; recipient:string; cover:string; seal:string }
+type Preview = { expectedSongPath?:string; requiresSong?:boolean; fingerprint:string; html:string; title:string; subject:string; recipient:string; cover:string; seal:string }
 export function ReleaseMailConfirmation({ job,kind,revision,onCancel,onConfirm }: {
-  job:string; kind:'pdf'|'print'; revision:number; onCancel:()=>void; onConfirm:(note:string)=>void
+  job:string; kind:'pdf'|'print'; revision:number; onCancel:()=>void; onConfirm:(note:string,song?:string)=>void
 }) {
   const dialog=useRef<HTMLDialogElement>(null)
   const [preview,setPreview]=useState<Preview>()
@@ -43,7 +43,7 @@ export function ReleaseMailConfirmation({ job,kind,revision,onCancel,onConfirm }
   const pristine=!!body && JSON.stringify(body)===initial
   const encoded=body && encodeReleaseBody(body,pristine?preview?.fingerprint:undefined)
   let validation=''
-  try { if(encoded)readReleaseBody(encoded,kind) } catch(e){validation=e instanceof Error ? e.message : 'Invalid message'}
+  try { if(encoded)readReleaseBody(encoded,kind,preview?.requiresSong) } catch(e){validation=e instanceof Error ? e.message : 'Invalid message'}
   return <dialog ref={dialog} onCancel={e=>{e.preventDefault();onCancel()}} aria-labelledby="release-compose-title"
     className="m-auto w-[min(72rem,96vw)] max-h-[94dvh] overflow-auto rounded-2xl border border-[var(--admin-line)] bg-[var(--admin-card)] p-0 text-[var(--admin-page-ink)] shadow-2xl backdrop:bg-black/45">
     <header className="flex items-center justify-between border-b border-[var(--admin-line)] px-5 py-4">
@@ -69,7 +69,7 @@ export function ReleaseMailConfirmation({ job,kind,revision,onCancel,onConfirm }
               doc?.addEventListener('click',event=>event.preventDefault())}}
             className="h-[57dvh] w-full rounded-lg border bg-white"/>
           {target && !pristine && createPortal(<EditedReleaseBody document={body} pdf={kind==='pdf'} cover={preview.cover} seal={preview.seal}
-            links={{pdf:'#pdf',order:'#order',materials:'#materials',privacy:'#privacy',upgrade:'#upgrade',home:'#home'}}/>,target)}
+            links={{pdf:'#pdf',song:'#song',order:'#order',materials:'#materials',privacy:'#privacy',upgrade:'#upgrade',home:'#home'}}/>,target)}
         </section>
       </div>
     </>}
@@ -77,7 +77,7 @@ export function ReleaseMailConfirmation({ job,kind,revision,onCancel,onConfirm }
       {kind==='print'?<label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={checked} onChange={e=>setChecked(e.target.checked)}/>Customer replies checked</label>:<small>PDF delivery · Rev {revision}</small>}
       {validation && <small role="alert">{validation}</small>}
       <div className="flex gap-2"><AdminButton tone="secondary" onClick={onCancel}>Cancel</AdminButton>
-      <AdminButton tone="primary" disabled={!target || !encoded || !!validation || (kind==='print'&&!checked)} onClick={()=>encoded && onConfirm(encoded)}><Send size={16}/>{kind==='pdf'?'Release PDF':'Release print'} &amp; send email</AdminButton></div>
+      <AdminButton tone="primary" disabled={!target || !encoded || !!validation || (kind==='print'&&!checked)} onClick={()=>encoded && onConfirm(encoded,preview?.expectedSongPath)}><Send size={16}/>{kind==='pdf'?'Release PDF':'Release print'} &amp; send email</AdminButton></div>
     </footer>
   </dialog>
 }

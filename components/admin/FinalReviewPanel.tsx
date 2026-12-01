@@ -6,6 +6,7 @@ import { Maximize2, Minimize2, Minus, RefreshCw, X } from 'lucide-react'
 import { FinalReviewStage } from '@/components/admin/final-review/FinalReviewStage'
 import { FinalBookBadges } from '@/components/admin/final-review/FinalBookBadges'
 import { JobQueue } from '@/components/admin/final-review/JobQueue'
+import { GiftSongControl } from '@/components/admin/final-review/GiftSongControl'
 import { PdfVersionReview } from '@/components/admin/final-review/PdfVersionReview'
 import { ProductionMaterialsPanel } from '@/components/admin/final-review/ProductionMaterials'
 import { StandardNarrationControl } from '@/components/admin/final-review/StandardNarrationControl'
@@ -803,7 +804,7 @@ export function FinalReviewPanel({
 
   const editRevision = proofEditRevision(detail?.finalJob)
 
-  const releaseJob = async (deliveryNote = '') => {
+  const releaseJob = async (deliveryNote = '', expectedSongPath?:string) => {
     if (!selectedJobId) return
     const finalJobId = selectedJobId
     const action = 'release'
@@ -816,7 +817,7 @@ export function FinalReviewPanel({
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json', 'X-Proof-Revision': String(editRevision) },
-        body: JSON.stringify({ releaseMode: 'manual', expectedRevision: editRevision, deliveryNote }),
+        body: JSON.stringify({ releaseMode: 'manual', expectedRevision: editRevision, deliveryNote, expectedSongPath }),
       })
       const payload = (await response.json().catch(() => ({}))) as ApiResponse<ReleaseResponse>
       if (!response.ok) {
@@ -1331,7 +1332,7 @@ export function FinalReviewPanel({
               <option value="all">All jobs</option><option value="reply_check">Needs reply check</option><option value="pdf_review">Needs PDF review</option><option value="print_pending">Print pending</option><option value="completed">Completed</option>
             </select>
             <select aria-label="Book type" value={editionFilter} onChange={e => { setQueuePage(1); setEditionFilter(e.target.value) }} className="admin-v2-field rounded-xl px-2 py-2 text-sm">
-              <option value="">Book type</option><option value="digital">PDF only</option><option value="basic">Hardcover</option><option value="supreme">Hardcover + Voice</option>
+              <option value="">Book type</option><option value="digital">PDF only</option><option value="softcover">Softcover</option><option value="basic">Hardcover</option><option value="supreme">Hardcover + Voice</option>
             </select>
             <small>{queueTotal} jobs</small>
             {queuePages > 1 && <nav aria-label="Job queue pages" className="flex items-center gap-2 text-sm">
@@ -1570,6 +1571,9 @@ export function FinalReviewPanel({
                 orderId={activeDetail.finalJob.order_id} cartItemId={activeDetail.finalJob.cart_item_id}
                 creationId={activeDetail.finalJob.creation_id} />
             )}
+            {activeVersion === 'pdf' && activeDetail?.gift_song && <GiftSongControl
+              key={[activeDetail.finalJob.final_job_id,activeDetail.finalJob.proof_draft_sequence,activeDetail.finalJob.proof_draft_open,activeDetail.finalJob.released_at].join(':')}
+              job={activeDetail.finalJob.final_job_id} />}
             {activeVersion === 'pdf' ? (
               <PdfVersionReview
                 frozen={pdfReleased || !activeDetail || Boolean(activeDetail.shared_final && activeDetail.finalJob.proof_draft_open)}
@@ -1651,7 +1655,7 @@ export function FinalReviewPanel({
                   setError(err instanceof Error ? err.message : 'Could not reopen this proof.')
                 }
               }}
-              onReleasePdf={(note) => void releaseJob(note)}
+              onReleasePdf={(note,song) => void releaseJob(note,song)}
               onReleasePrint={(note) => void releasePrintVersion(note)}
             />
           ) : null}

@@ -1,3 +1,5 @@
+import { isGiftCreation, scopedSongPath } from '@/lib/gift-song'
+import { readReleaseBody } from '@/lib/release-mail-body'
 import { purchasedLineEdition } from '@/lib/package-pricing'
 import { proofEditRevision } from '@/lib/proof-edit-revision'
 import { FINAL_PDF_DELIVERY_LINK_TTL_SECONDS, sendOrderDeliveryEmail } from '@/lib/email'
@@ -38,7 +40,7 @@ export type FinalJobSummary = {
   proof_revision?: number
   pdf_only?: boolean
   proof_draft_open?: boolean
-  purchased_edition?: import('@/types').BookPackageType | 'digital' | null
+  purchased_edition?: import('@/types').BookPackageType | 'softcover' | 'digital' | null
   production_mode?: FinalProductionMode
   final_job_id: string
   job_id: string
@@ -109,11 +111,12 @@ export type StandardNarrationChoice = {
 }
 
 export type FinalJobDetail = {
+  gift_song?: boolean
   original_artwork?: boolean
   standard_narration?: StandardNarrationChoice | null
   shared_final?: boolean
   finalJob: FinalJobSummary
-  purchased_edition: import('@/types').BookPackageType | 'digital' | null
+  purchased_edition: import('@/types').BookPackageType | 'softcover' | 'digital' | null
   page_contract: FinalPageContractSummary
   pages: FinalJobPageRow[]
   print_artifact: ManualPrintArtifactClient | null
@@ -128,9 +131,9 @@ async function downloadStorageBuffer(path: string): Promise<Buffer> {
   return Buffer.from(await data.arrayBuffer())
 }
 
-async function signStorageUrl(path: string | null, ttlSeconds = FINAL_REVIEW_ASSET_TTL_SECONDS) {
+async function signStorageUrl(path: string | null, ttlSeconds = FINAL_REVIEW_ASSET_TTL_SECONDS, download?: string) {
   if (!path) return null
-  const { data } = await supabaseAdmin.storage.from(STORAGE_BUCKET).createSignedUrl(path, ttlSeconds)
+  const { data } = await supabaseAdmin.storage.from(STORAGE_BUCKET).createSignedUrl(path, ttlSeconds, download ? {download} : undefined)
   return data?.signedUrl ?? null
 }
 
@@ -174,6 +177,7 @@ export async function refreshFinalJobApprovalState(finalJobId: string, draftSequ
 export async function releaseFinalJob(params: {
   finalJobId: string
   releaseMode: FinalReleaseMode
+  expectedSongPath?: string
   expectedRevision?: number
   deliveryNote?: string
   approvedByCustomerId?: string | null
@@ -245,6 +249,23 @@ export async function releaseFinalJob(params: {
       .eq('final_job_id', finalJobId).eq('revision', revision).maybeSingle()
     if (history.error) throw new Error('Could not read the confirmed delivery message')
     deliveryNote = history.data?.release_note ?? ''
+  }
+  const gift = isGiftCreation(finalJob.creations)
+  let songPath: string | null = null
+  if (gift && !(alreadyPdfReleased && finalJob.email_sent_at)) {
+    if (releaseMode !== 'manual') throw new FinalArtifactConflict('Gift books and songs require manual review.')
+    const song = alreadyPdfReleased
+      ? await supabaseAdmin.from('final_proof_releases').select('output_assets').eq('final_job_id', finalJobId).eq('revision', revision).maybeSingle()
+      : await supabaseAdmin.from('book_song_candidates').select('storage_path').eq('final_job_id', finalJobId).eq('revision', revision).maybeSingle()
+    if (song.error) throw new Error('Could not read the song for this proof revision')
+    songPath = scopedSongPath(song.data && ('storage_path' in song.data ? song.data.storage_path : song.data.output_assets?.gift_song_path), finalJob.order_id, finalJobId)
+    if (!songPath) throw new FinalArtifactConflict('Select and review the finished Christmas song before releasing this book.')
+    if (!alreadyPdfReleased && params.expectedSongPath !== songPath) {
+      throw new FinalArtifactConflict('The selected song changed. Review the song and release email again.')
+    }
+    try { readReleaseBody(deliveryNote, 'pdf', true) } catch {
+      throw new FinalArtifactConflict('Keep the order, PDF and song links in the delivery email.')
+    }
   }
   if (alreadyPdfReleased && finalJob.email_sent_at) {
     const structuredProof = readStructuredFinalPdfReleaseProof(linkedOutputAssets)
@@ -351,6 +372,7 @@ export async function releaseFinalJob(params: {
       throw new Error(uploadError.message || 'Failed to upload final PDF')
     }
 
+    if (songPath) Object.assign(artifact.outputAssets, { gift_song_path: songPath })
     const { data: releaseTime, error: publishError } = await supabaseAdmin.rpc('publish_final_proof', {
       p_job: finalJobId, p_revision: revision, p_path: pdfPath, p_pages: approvedPages,
       p_assets: artifact.outputAssets, p_mode: releaseMode, p_note: deliveryNote, p_reviewer: approvedByCustomerId,
@@ -387,7 +409,10 @@ export async function releaseFinalJob(params: {
       .maybeSingle()
     if (deliveryItemError) throw new Error('Could not read the delivered book format for this email')
     const bookFormat = purchasedLineEdition(deliveryItem?.product_type, deliveryItem?.package_type)
+    const songDownloadUrl = songPath ? await signStorageUrl(songPath, FINAL_PDF_DELIVERY_LINK_TTL_SECONDS, 'Christmas song.mp3') : undefined
+    if (gift && !songDownloadUrl) throw new Error('Could not sign the published Christmas song')
     const emailResult = await sendOrderDeliveryEmail({
+      songDownloadUrl: songDownloadUrl || undefined,
       firstName: order.first_name,
       bookFormat,
       standardPhysical: isStandardPhysicalBook(bookFormat, deliveryItem?.creations),

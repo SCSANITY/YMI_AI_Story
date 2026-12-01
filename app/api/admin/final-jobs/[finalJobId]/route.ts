@@ -201,11 +201,13 @@ export async function GET(
     if (result.error) return jsonNoStore({ error: 'Could not check narration for this book' }, { status: 503 })
     standardNarration = result.data
   }
-  const materials=await loadTrustedOrderLineDedications(finalJob.order_id)
+  const giftSong = creation?.customize_snapshot?.source === 'christmas-gift'
+  const materials=giftSong ? [] : await loadTrustedOrderLineDedications(finalJob.order_id)
   const dedicationSnapshot=materials.find(item=>item.cartItemId===finalJob.cart_item_id) ?? null
 
   return jsonNoStore({
     finalJob: finalJobSummary,
+    gift_song: giftSong,
     original_artwork: Boolean(linkedJob.input_snapshot?.original_source_version),
     shared_final: sharedFinal,
     purchased_edition: purchasedEdition,

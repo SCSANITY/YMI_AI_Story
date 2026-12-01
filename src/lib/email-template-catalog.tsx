@@ -184,7 +184,7 @@ export const EMAIL_TEMPLATE_CATALOG: readonly EmailTemplateDefinition[] = [
     category: 'delivery',
     ownership: 'web',
     triggerMode: 'workflow',
-    trigger: 'An admin saves an eligible shipping, delivery, or tracking change.',
+    trigger: 'A shipping, delivery, or tracking update is saved for a physical order, including Christmas Gift Softcover.',
     subject: 'Changes with the saved order status',
     sender: 'Delivery mailbox',
     description: 'Communicates shipment, delivery, and tracking changes for the order.',
@@ -319,7 +319,7 @@ export async function renderEmailTemplatePreview(
           displayId={sampleOrderLabel}
           items={items}
           total={items.reduce((total, item) => total + item.quantity * item.unitPrice, 0)}
-          currency="USD"
+          currency={sample.gift ? 'HKD' : 'USD'}
           address={physical ? {
             firstName: 'Sophie',
             lastName: 'Walker',
@@ -365,6 +365,7 @@ export async function renderEmailTemplatePreview(
       const format = sample.formats[0]
       node = (
         <DeliveryEmail
+          songDownloadUrl={sample.gift ? '#christmas-song' : undefined}
           pdfOnly={format === 'digital'}
           standardPhysical={sample.edition === 'original' && format !== 'digital'}
           orderUrl={orderUrl}

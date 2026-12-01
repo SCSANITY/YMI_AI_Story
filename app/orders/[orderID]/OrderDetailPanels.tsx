@@ -44,6 +44,7 @@ export function OrderDetailPanels({ items, order, stripeSessionId, t }: OrderDet
                   {item.template_name || t('common.personalizedStorybook')}
                 </div>
                 <div className="text-xs text-slate-400 mt-0.5">{t('orderDetail.qty')} {item.quantity}</div>
+                {item.package_type === 'softcover' && <span className="mt-2 inline-block rounded-full bg-amber-50 px-2 py-1 text-xs font-medium">Softcover</span>}
                 {item.package_type === 'digital' && <PdfOnlyBadge />}
                 {isSignatureVoicePackage(item.package_type) ? <SignatureVoiceBadge className="mt-2" /> : null}
                 {order.progress && !item.final_pdf_url && (
@@ -54,6 +55,9 @@ export function OrderDetailPanels({ items, order, stripeSessionId, t }: OrderDet
                   <p className="mt-1 text-xs text-slate-600">{t(item.print_released
                     ? 'orderDetail.releasedForPrint' : 'orderDetail.proofReady')}</p>
                 )}
+                {item.final_song_url && <a href={item.final_song_url} className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
+                  <Download aria-hidden="true" className="h-3.5 w-3.5" />Download Christmas song
+                </a>}
                 {item.final_pdf_url && (
                   <div className="mt-2">
                     <a href={item.final_pdf_url}

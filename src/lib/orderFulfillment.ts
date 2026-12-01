@@ -683,7 +683,10 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
 
     const cover = await loadOrderCover(orderId).catch(() => undefined)
 
+    const giftLine = purchasedItems.length === 1 && purchasedItems[0].creations?.customize_snapshot?.source === 'christmas-gift'
+      ? purchasedItems[0] : null
     await sendOrderConfirmationEmail({
+      giftFormat: giftLine?.package_type === 'digital' || giftLine?.package_type === 'softcover' ? giftLine.package_type : undefined,
       to: email,
       orderId,
       displayId: existingOrder.display_id ?? null,

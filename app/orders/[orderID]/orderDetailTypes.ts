@@ -5,6 +5,7 @@ import type { OrderProgress } from '@/lib/order-progress'
 
 export type OrderItem = {
   cart_item_id: string
+  final_song_url?: string | null
   final_pdf_url?: string | null
   product_type?: string | null
   pdf_published?: boolean

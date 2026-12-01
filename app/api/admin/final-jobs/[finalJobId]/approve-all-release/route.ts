@@ -133,6 +133,7 @@ export async function POST(
     const result = await releaseFinalJob({
       finalJobId,
       releaseMode,
+      expectedSongPath: body?.expectedSongPath,
       approvedByCustomerId: admin.customer_id,
     })
     return NextResponse.json({ ok: true, ...result })
