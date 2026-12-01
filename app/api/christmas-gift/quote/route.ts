@@ -6,7 +6,15 @@ function reply(body: unknown, status = 200) {
 
 export async function POST(request: Request) {
   try {
-    const quote = await calculateGiftQuote(await request.json().catch(() => null))
+    const input = await request.json().catch(() => null)
+    const requested = input?.useAcceptanceVoucher === true
+    if (requested) delete input.useAcceptanceVoucher
+    const quote = await calculateGiftQuote(input)
+    if (requested) {
+      const { acceptanceOffer, acceptanceQuote } = await import('@/lib/gift-acceptance-voucher')
+      if (!await acceptanceOffer(request)) throw new GiftCheckoutError('voucher_unavailable', 409)
+      return reply(acceptanceQuote(quote))
+    }
     if (quote.shippingMode !== 'prepaid') return reply(quote)
     return reply({
       ...quote,

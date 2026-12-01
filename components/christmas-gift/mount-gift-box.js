@@ -1,3 +1,4 @@
+import { resolveCurrencyRegionOption } from '@/lib/currency-regions'
 import { translations } from './translations'
 import { MAX_CART_ITEM_QUANTITY } from '@/lib/cart-quantity'
 import { createPhotoPreparation } from '@/lib/photo-preparation/controller'
@@ -160,6 +161,22 @@ let quoteMessage = '';
 let catalogFailed = false;
 let startingPayment = false;
 let currentAttempt;
+let offerAvailable = false;
+let offerRequested = false;
+const voucherEligibleSelection = () => form.edition.value === 'PDF' && quantity === 1 && byId('currency').value === 'HKD';
+
+async function loadTeamOffer() {
+  if (offerRequested) return;
+  offerRequested = true;
+  try {
+    const response = await fetch('/api/christmas-gift/acceptance', { cache:'no-store' });
+    if (!response.ok) throw new Error('Offer lookup failed');
+    const result = await response.json();
+    if (disposed) return;
+    offerAvailable = result.available === true;
+    updateCheckout();
+  } catch { offerRequested = false; }
+}
 
 function quoteInput() {
   if (!catalog || !chosen || !form.edition.value) return null;
@@ -167,7 +184,10 @@ function quoteInput() {
     story: document.querySelector('[data-book="' + chosen + '"]').dataset.story,
     edition: form.edition.value, quantity, currency: byId('currency').value,
   };
-  if (input.edition === 'PDF') return input;
+  if (input.edition === 'PDF') {
+    if (offerAvailable && voucherEligibleSelection() && byId('useVoucher').checked) input.useAcceptanceVoucher = true;
+    return input;
+  }
   if (form.dataset.step !== 'shipping') return null;
   const country = giftCountryCode();
   const city = byId('city').value.trim(), zip = byId('postcode').value.trim();
@@ -201,6 +221,7 @@ function refreshQuote() {
       const result = await response.json();
       if (controller.signal.aborted) return;
       if (response.ok) giftQuote = result;
+      else if (result.error === 'voucher_unavailable') quoteMessage = 'This voucher is already in use or unavailable.';
       else quoteMessage = result.error === 'unavailable_destination'
         ? 'Delivery is unavailable for this destination.' : 'Could not load the price.';
     } catch {
@@ -236,12 +257,29 @@ function displayAmount(minor) {
   return new Intl.NumberFormat(language, {style:'currency', currency}).format(minor / divisor);
 }
 
+function syncFlag(id, region) {
+  const image = byId(id);
+  image.hidden = !region;
+  if (region) {
+    const path = '/flags/' + region.toLowerCase() + '.svg';
+    if (image.getAttribute('src') !== path) image.src = path;
+  }
+}
+
+function shippingDisplay(digital, method) {
+  if (digital) return displayAmount(0);
+  if (method) return displayAmount(method.shippingDueNow);
+  if (['HK','CN'].includes(giftCountryCode())) return displayAmount(0) + ' · ' + translate('Pay the carrier on delivery');
+  if (quoteMessage) return translate(quoteMessage);
+  return translate(quoteKey ? 'Calculating…' : 'Enter a destination, city and postal code.');
+}
+
 function updateTotals() {
   const selected = form.querySelector('input[name="edition"]:checked');
   const prices = catalog?.prices[byId('currency').value];
   const pending = translate('Calculated at checkout');
   if (!prices || !selected) {
-    for (const id of ['subtotal','shipPrice','orderTotal']) byId(id).textContent = pending;
+    for (const id of ['subtotal','shipPrice','orderTotal','shippingEstimate']) byId(id).textContent = pending;
     return;
   }
   const unit = prices[selected.value];
@@ -249,22 +287,28 @@ function updateTotals() {
   const digital = selected.value === 'PDF';
   const method = giftQuote?.methods?.find(item => item.code === form.elements.shippingService.value);
   byId('subtotal').textContent = quantity > 1 ? displayAmount(unit) + ' × ' + quantity + ' = ' + displayAmount(subtotal) : displayAmount(subtotal);
-  byId('shipPrice').textContent = digital ? translate('Digital delivery')
-    : method ? displayAmount(method.shippingDueNow)
-    : giftQuote?.shippingMode === 'collect' ? translate('Pay the carrier on delivery') : pending;
+  const freight = shippingDisplay(digital, method);
+  byId('shippingEstimate').textContent = freight;
+  byId('shipPrice').textContent = freight;
   const total = method?.total ?? giftQuote?.total;
+  byId('voucherSaving').hidden = !giftQuote?.voucher;
+  if (giftQuote?.voucher) byId('voucherDiscount').textContent = '−' + displayAmount(giftQuote.listUnit - giftQuote.unit);
   byId('orderTotal').textContent = total == null ? pending : displayAmount(total);
 }
 const checkoutTools = document.querySelector('.checkout-tools');
 function updateCheckout() {
   const edition = form.edition.value;
   const physical = edition === 'Softcover';
+  byId('voucherOffer').hidden = !offerAvailable || !voucherEligibleSelection();
+  if (byId('voucherOffer').hidden) byId('useVoucher').checked = false;
   const deliveryNote = translate(physical
     ? 'We’ll email your PDF and song together. You’ll have 48 hours to request changes before printing.'
     : 'We’ll email your finished PDF and song together. This edition does not include a revision period.');
   byId('deliveryNote').textContent = deliveryNote;
 
-  const toolsSlot = byId(edition === 'PDF' ? 'reviewTools' : 'shippingTools');
+  syncFlag('countryFlag', giftCountryCode());
+  syncFlag('currencyFlag', resolveCurrencyRegionOption(null, byId('currency').value).region);
+  const toolsSlot = byId(edition === 'PDF' || byId('review').open ? 'reviewTools' : 'shippingTools');
   if (checkoutTools.parentElement !== toolsSlot) toolsSlot.append(checkoutTools);
   const shipping = physical && form.dataset.step === 'shipping';
   byId('country').setCustomValidity(shipping && byId('country').value.trim() && !giftCountryCode()
@@ -384,6 +428,7 @@ byId('currency').addEventListener('change', event => {
   } catch {}
   updateCheckout();
 });
+byId('useVoucher').addEventListener('change', updateCheckout);
 for (const id of ['country','city','postcode','region','addr']) byId(id).addEventListener('input', updateCheckout);
 for (const retry of document.querySelectorAll('[data-retry-price]')) retry.onclick = () => {
   if (catalogFailed) { requestCatalog(); return; }
@@ -491,7 +536,7 @@ form.onsubmit=e=>{e.preventDefault();if (!validateStep()) return;const edition=f
     if(!value)continue;const term=document.createElement('dt'),detail=document.createElement('dd');term.textContent=translate(label);detail.textContent=['Story','Edition','Song style'].includes(label)?translate(value):value;summary.append(term,detail)
   }
   const extras = edition === 'Softcover' ? [['Recipient email (optional)',byId('recipientEmail').value],['VAT number',byId('vat').value],['EORI number',byId('eori').value],['IOSS number',byId('ioss').value]] : [];
-  if (edition === 'Softcover') extras.push(['Currency',byId('currency').value]);
+
   for (const [key,value] of extras) {
     if (!value) continue;
     const dt=document.createElement('dt'),dd=document.createElement('dd');
@@ -501,10 +546,13 @@ form.onsubmit=e=>{e.preventDefault();if (!validateStep()) return;const edition=f
   byId('reviewTitle').textContent = translate(chosen);
   byId('reviewCover').src = byId('sample').src;
   byId('proofName').textContent=byId('kid').value;byId('reviewPhoto').src=photoURL;byId('review').showModal();
+  if (edition === 'PDF') void loadTeamOffer();
+  updateCheckout();
   byId('review').querySelector('.review-body').scrollTop = 0;
 };
 byId('edit').onclick=()=>byId('review').close();
 const review = byId('review');
+review.addEventListener('close', updateCheckout);
 review.addEventListener('cancel', event => { if (startingPayment) event.preventDefault(); });
 byId('pay').onclick = async () => {
   const selection = quoteInput();
@@ -539,6 +587,11 @@ byId('pay').onclick = async () => {
       body:JSON.stringify({...details, faceAssetId:savedFace, attemptId:currentAttempt.id})});
     const result = await response.json();
     if (disposed) return;
+    if (result.error === 'voucher_unavailable') {
+      byId('paymentStatus').textContent = translate('This voucher is already in use or unavailable.');
+      quoteKey = '';
+      return;
+    }
     if (result.error === 'quote_changed') {
       quoteKey = '';
       byId('paymentStatus').textContent = translate('The price changed. Review your total and try again.');
@@ -608,7 +661,7 @@ if (resumeId) {
   const dialog = byId('resumeGift'), pay = byId('resumePay'), status = byId('resumeReference');
   const endpoint = '/api/christmas-gift/resume?order=' + encodeURIComponent(resumeId);
   dialog.showModal();
-  status.textContent=translate('Loading your gift order?');
+  status.textContent=translate('Loading your gift order…');
   byId('resumeClose').onclick=()=>dialog.close();
   dialog.onclose=()=>{
     const url=new URL(location.href);url.searchParams.delete('resume');history.replaceState(history.state,'',url);
@@ -620,9 +673,11 @@ if (resumeId) {
     const money=value=>new Intl.NumberFormat(language,{style:'currency',currency:data.currency}).format(value);
     status.textContent=data.reference;
     const summary=byId('resumeSummary');
-    for(const [label,value] of [['Story',(data.story==='Christmasboy_story'?'Boy and the Christmas Lantern':'Girl and the Christmas Aurora')],['Edition',data.edition],['Quantity',data.quantity],['Subtotal',money(data.subtotal)],['Shipping fee',data.collect?'Pay the carrier on delivery':money(data.shipping)],['Total due now',money(data.total)]]) {
+    for(const [label,value] of [['Story',(data.story==='Christmasboy_story'?'Boy and the Christmas Lantern':'Girl and the Christmas Aurora')],['Edition',data.edition],['Quantity',data.quantity],['Subtotal',money(data.subtotal)],['Shipping fee',data.collect ? money(data.shipping) + ' · ' + translate('Pay the carrier on delivery') : money(data.shipping)],['Total due now',money(data.total)]]) {
       const row=document.createElement('div'), term=document.createElement('dt'), detail=document.createElement('dd');
-      term.textContent=translate(label);detail.textContent=translate(String(value));row.append(term,detail);summary.append(row);
+      term.textContent=translate(label);detail.textContent=translate(String(value));
+      if (label==='Subtotal' || label==='Total due now' || (label==='Shipping fee' && !data.collect)) detail.className='amount';
+      row.append(term,detail);summary.append(row);
     }
     pay.disabled=false;
   }).catch(()=>{if(!disposed) status.textContent=translate('This unpaid gift order could not be opened.');});

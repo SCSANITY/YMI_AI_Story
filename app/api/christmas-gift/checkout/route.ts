@@ -48,9 +48,17 @@ export async function POST(request: Request) {
     if (physical && recipientAddressIssue(address)) return reply({ error: 'missing_address' }, 400)
     const selection = { ...b.selection }
     if (physical) selection.destination = { country: address.country, city: address.city, zip: address.zip }
-    const q = selectedGiftQuote(await calculateGiftQuote(selection), b.method)
+    const requested = selection.useAcceptanceVoucher === true
+    if (requested) delete selection.useAcceptanceVoucher
+    const baseQuote = await calculateGiftQuote(selection)
+    if (requested && owner.ownerType !== 'customer') return reply({ error: 'voucher_unavailable' }, 403)
+    // The RPC locks the authenticated customer's grant and checks its current order
+    // in the order transaction. A retry of that exact purchase can still resume.
+    const q = selectedGiftQuote(requested
+      ? (await import('@/lib/gift-acceptance-voucher')).acceptanceQuote(baseQuote) : baseQuote, b.method)
     if (q.total !== b.expectedTotalMinor) return reply({ error: 'quote_changed' }, 409)
-    const { data: orderId, error } = await supabaseAdmin.rpc('start_book_song_order', {
+    const { data: orderId, error } = await supabaseAdmin.rpc(requested ? 'submit_book_song_order' : 'start_book_song_order', {
+      ...(requested ? { p_use_voucher: true } : {}),
       p_attempt: b.attemptId,
       p_owner_type: owner.ownerType,
       p_owner: owner.ownerType === 'anon' ? owner.anonSessionId : owner.customerId,
@@ -68,6 +76,7 @@ export async function POST(request: Request) {
       p_quote: q,
     })
     if (error) {
+      if (error.code === 'PGR05') return reply({ error: 'voucher_unavailable' }, 409)
       if (error.code === 'PT409') return reply({ error: 'gift_order_conflict' }, 409)
       if (error.code === '42501') return reply({ error: 'gift_photo_unavailable' }, 403)
       throw new Error('Gift order write failed')

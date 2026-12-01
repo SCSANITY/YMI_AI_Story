@@ -111,7 +111,6 @@ export async function startGiftSession(orderId: string, guest: boolean, baseUrl:
       line_items: items,
       metadata,
       payment_intent_data: { metadata },
-      payment_method_types: ['card'],
       success_url: baseUrl + '/checkout/success?orderId=' + orderId + '&session_id={CHECKOUT_SESSION_ID}',
       cancel_url: baseUrl + '/christmas-gift?resume=' + encodeURIComponent(orderId),
     },
