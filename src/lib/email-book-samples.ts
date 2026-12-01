@@ -1,6 +1,6 @@
 import type { MaterialItem } from '@/lib/order-materials'
 
-type Format = MaterialItem['package_type']
+type Format = MaterialItem['package_type'] | 'softcover'
 type Edition = NonNullable<MaterialItem['edition']>
 export type SampleControls = Partial<Record<'Order' | 'Edition' | 'Format' | 'Books' | 'Recording', string>>
 export type BookSample = {
@@ -9,12 +9,13 @@ export type BookSample = {
   controls: SampleControls
   edition: Edition
   formats: Format[]
+  gift?: boolean
   missing: number
 }
 
 const formats: Format[] = ['basic', 'supreme', 'digital']
 const editions: Edition[] = ['personalised', 'original']
-const formatLabels = { digital: 'PDF Only', basic: 'Hardcover', supreme: 'Hardcover + Voice' }
+const formatLabels = { softcover: 'Softcover', digital: 'PDF Only', basic: 'Hardcover', supreme: 'Hardcover + Voice' }
 const editionLabels = { personalised: 'Personalised', original: 'Standard' }
 
 function singleSample(edition: Edition, format: Format, id: string): BookSample {
@@ -22,11 +23,18 @@ function singleSample(edition: Edition, format: Format, id: string): BookSample 
   return { id, controls, edition, formats: [format], missing: 0, label: Object.values(controls).join(' · ') }
 }
 
-export const deliverySamples = editions.flatMap(edition => formats.map(format => {
+const regularDeliverySamples = editions.flatMap(edition => formats.map(format => {
   const legacyId = format === 'basic' ? 'default' : 'voice'
   const id = edition === 'personalised' && format !== 'digital' ? legacyId : edition + '-' + format
   return singleSample(edition, format, id)
 }))
+
+const giftSamples: BookSample[] = (['digital','softcover'] as const).map(format => ({
+  id:'christmas-gift-' + format, label:'Christmas Gift · ' + formatLabels[format],
+  controls:{ Edition:'Christmas Gift', Format:formatLabels[format] },
+  edition:'personalised', formats:[format], missing:0, gift:true,
+}))
+export const deliverySamples = [...regularDeliverySamples, ...giftSamples]
 
 export const printSamples = deliverySamples.filter(sample => sample.formats[0] !== 'digital')
 
@@ -59,6 +67,10 @@ export const confirmationSamples = [
 
 export function sampleBooks(sample: BookSample) {
   return sample.formats.map((format, index) => {
+    if (sample.gift || format === 'softcover') return {
+      name: "Sophie's Girl and the Christmas Aurora", child_name:'Sophie', edition:sample.edition,
+      source:'christmas-gift', package_type:format, quantity:format==='softcover'?2:1, unitPrice:format==='softcover'?199:75,
+    }
     const mia = format === 'supreme' && (index === 0 || sample.formats[0] !== 'supreme')
     const child = mia ? 'Mia' : 'Sophie'
     const story = mia ? 'Space Mission' : 'Secret Journey Through Eight Plants'
