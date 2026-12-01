@@ -1,3 +1,57 @@
+import { translations } from './translations'
+import { MAX_CART_ITEM_QUANTITY } from '@/lib/cart-quantity'
+import { createPhotoPreparation } from '@/lib/photo-preparation/controller'
+import { createBrowserPhotoWorker } from '@/lib/photo-preparation/browser-worker'
+
+export function mountGiftBox(container) {
+  const preparation = createPhotoPreparation(createBrowserPhotoWorker());
+  const previousLanguage = document.documentElement.lang;
+  let disposed = false;
+let language = 'en';
+try {
+  const saved = localStorage.getItem('ymi-giftbox-ui');
+  if (['en','zh-Hant','zh-Hans'].includes(saved)) language = saved;
+} catch {}
+function translate(key) {
+  if (language === 'en' || !Object.hasOwn(translations,key)) return key;
+  return translations[key][language === 'zh-Hant' ? 0 : 1];
+}
+function initLanguages(){
+ const renderers=[];
+ const walker=document.createTreeWalker(container,NodeFilter.SHOW_TEXT);
+ while(walker.nextNode()){
+   const node=walker.currentNode, original=node.data, key=original.trim();
+   if(Object.hasOwn(translations,key))renderers.push(()=>node.data=original.replace(key,translate(key)));
+ }
+ for(const el of container.querySelectorAll('[placeholder],[alt],[aria-label]')){
+   for(const attr of ['placeholder','alt','aria-label']){
+     const key=el.getAttribute(attr);
+     if(Object.hasOwn(translations,key))renderers.push(()=>el.setAttribute(attr,translate(key)));
+   }
+ }
+ function render(){
+   document.documentElement.lang=language;document.title=translate('The Christmas Gift Box · YMI Story');
+   renderers.forEach(fn=>fn());
+   updateAddressHint();
+   renderGiftPhoto();
+   updateCheckout();
+   doors.forEach(d=>d.setAttribute('aria-label',translate(open?'Close the Christmas gift box':'Open the Christmas gift box')));
+   playing(!audio.paused);socialPrompt();updateCount();
+   if(chosen)byId('title').textContent=translate(chosen);
+   refreshFieldError();
+   byId('langSwitch').value=language;
+   const regions = new Intl.DisplayNames([language], {type:'region'});
+   for (const option of byId('countryOptions').options) {
+     option.label = regions.of(option.dataset.region);
+   }
+ }
+ byId('langSwitch').onchange=event=>{
+   language=event.target.value;
+   try {localStorage.setItem('ymi-giftbox-ui',language)} catch {}
+   render();
+ };
+ render();
+}
 const byId = id => document.getElementById(id);
 const box = byId('box'), tray = byId('tray'), doors = [...document.querySelectorAll('.door')];
 for(const door of doors) door.querySelector('.print').append(byId('face').content.cloneNode(true));
@@ -40,7 +94,8 @@ function drawCloth() {
   for(const [fx,k] of [[.17,.78],[.22,1],[.79,.9]]) drawFir(ctx,w*fx,h*.84,Math.min(h*.18,w*.20)*k);
   canvases[1].getContext('2d').drawImage(canvases[0],0,0);
 }
-new ResizeObserver(drawCloth).observe(box);
+const clothObserver = new ResizeObserver(drawCloth);
+clothObserver.observe(box);
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 let open=false,angle=0,frame=0;
 const audio=byId('audio'),player=byId('player');
@@ -68,6 +123,10 @@ document.querySelectorAll('[data-book]').forEach(button=>button.onclick=()=>{
   if (chosen !== button.dataset.book) {
     form.dataset.step = 'gift';
     setQuantity(1);
+    if (chosen) {
+      byId('photo').value = '';
+      selectGiftPhoto();
+    }
   }
   chosen=button.dataset.book;byId('title').textContent=translate(chosen);byId('sample').src=button.dataset.img;
   updateCheckout();audio.pause();sheet.showModal();sheet.querySelector('.spread').scrollTop=0
@@ -93,11 +152,71 @@ const addressFields = ['recipient','lastName','phone','country','addr','city','p
 const savedAddressKey = 'ymi-gift-demo-address';
 let catalog;
 let currencyTouched = false;
+let quoteKey = '';
+let quoteTimer;
+let quoteRequest;
+let giftQuote;
+let quoteMessage = '';
+let catalogFailed = false;
+
+function quoteInput() {
+  if (!catalog || !chosen || !form.edition.value) return null;
+  const input = {
+    story: document.querySelector('[data-book="' + chosen + '"]').dataset.story,
+    edition: form.edition.value, quantity, currency: byId('currency').value,
+  };
+  if (input.edition === 'PDF') return input;
+  if (form.dataset.step !== 'shipping') return null;
+  const country = giftCountryCode();
+  const city = byId('city').value.trim(), zip = byId('postcode').value.trim();
+  if (!country || !city || !zip) return null;
+  input.destination = { country, city, zip };
+  if (country === 'CN') Object.assign(input.destination, { region: byId('region').value.trim(), addressLine1: byId('addr').value.trim() });
+  return input;
+}
+function giftCountryCode() {
+  const countryText = byId('country').value.trim().toLowerCase();
+  const option = Array.from(byId('countryOptions').options).find(item =>
+    [item.value, item.label, item.dataset.region].some(value => value.toLowerCase() === countryText));
+  return isHongKongDestination() ? 'HK' : option?.dataset.region;
+}
+
+function refreshQuote() {
+  const input = quoteInput();
+  const key = input ? JSON.stringify(input) : '';
+  if (key === quoteKey) return;
+  clearTimeout(quoteTimer);
+  quoteRequest?.abort();
+  quoteKey = key;
+  giftQuote = null;
+  quoteMessage = '';
+  if (!input) return;
+  const controller = new AbortController();
+  quoteRequest = controller;
+  quoteTimer = setTimeout(async () => {
+    try {
+      const response = await fetch('/api/christmas-gift/quote', { method: 'POST',
+        headers: {'Content-Type':'application/json'}, body: key, signal: controller.signal });
+      const result = await response.json();
+      if (controller.signal.aborted) return;
+      if (response.ok) giftQuote = result;
+      else quoteMessage = result.error === 'unavailable_destination'
+        ? 'Delivery is unavailable for this destination.' : 'Could not load the price.';
+    } catch {
+      if (controller.signal.aborted) return;
+      quoteMessage = 'Could not load the price.';
+    }
+    updateCheckout();
+  }, 300);
+}
 
 async function loadCatalog() {
   const response = await fetch('/api/christmas-gift/catalog', {cache:'no-store'});
   if (!response.ok) throw new Error('Catalog unavailable');
-  catalog = await response.json();
+  const result = await response.json();
+  if (disposed) return;
+  catalog = result;
+  catalogFailed = false;
   const select = byId('currency');
   if (!currencyTouched) {
     let preferred = null;
@@ -127,10 +246,12 @@ function updateTotals() {
   const unit = prices[selected.value];
   const subtotal = unit * quantity;
   const digital = selected.value === 'PDF';
-  const fee = digital ? 0 : isHongKongDestination() ? prices.hongKongShipping[form.elements.delivery.value] : null;
+  const method = giftQuote?.methods.find(item => item.code === form.elements.delivery.value.toLowerCase());
+  const fee = digital ? 0 : method?.shipping ?? null;
   byId('subtotal').textContent = quantity > 1 ? displayAmount(unit) + ' × ' + quantity + ' = ' + displayAmount(subtotal) : displayAmount(subtotal);
   byId('shipPrice').textContent = digital ? translate('Digital delivery') : fee === null ? pending : displayAmount(fee);
-  byId('orderTotal').textContent = fee === null ? pending : displayAmount(subtotal + fee);
+  const total = digital ? giftQuote?.total : method?.total;
+  byId('orderTotal').textContent = total == null ? pending : displayAmount(total);
 }
 const checkoutTools = document.querySelector('.checkout-tools');
 function updateCheckout() {
@@ -144,6 +265,8 @@ function updateCheckout() {
   const toolsSlot = byId(edition === 'PDF' ? 'reviewTools' : 'shippingTools');
   if (checkoutTools.parentElement !== toolsSlot) toolsSlot.append(checkoutTools);
   const shipping = physical && form.dataset.step === 'shipping';
+  byId('country').setCustomValidity(shipping && byId('country').value.trim() && !giftCountryCode()
+    ? 'Select a listed destination.' : '');
   byId('giftStep').hidden = shipping;
   byId('shippingStep').hidden = !shipping;
   byId('ship').disabled = !shipping;
@@ -156,13 +279,21 @@ function updateCheckout() {
   byId('giftMarker').setAttribute('aria-current', shipping ? 'false' : 'step');
   byId('shipMarker').setAttribute('aria-current', shipping ? 'step' : 'false');
   byId('methodRow').hidden = !physical;
-  const method = form.elements.delivery.value;
-  byId('selectedMethod').textContent = translate(method);
+  refreshQuote();
   const prices = catalog?.prices[byId('currency').value];
   for (const name of ['Standard','Speedy']) {
-    byId('rate'+name).textContent = prices && physical && isHongKongDestination()
-      ? displayAmount(prices.hongKongShipping[name]) : '';
+    const method = giftQuote?.methods.find(item => item.code === name.toLowerCase());
+    const radio = form.querySelector('input[name="delivery"][value="'+name+'"]');
+    radio.disabled = physical && Boolean(giftQuote && !method);
+    byId('rate'+name).textContent = method ? displayAmount(method.shipping) : '';
   }
+  if (physical && giftQuote && !giftQuote.methods.some(item => item.code === form.elements.delivery.value.toLowerCase())) {
+    form.querySelector('input[name="delivery"]:enabled').checked = true;
+  }
+  byId('selectedMethod').textContent = translate(form.elements.delivery.value);
+  const priceMessage = catalogFailed ? 'Could not load the price.' : quoteMessage;
+  for (const status of document.querySelectorAll('[data-quote-status]')) status.textContent = translate(priceMessage);
+  for (const retry of document.querySelectorAll('[data-retry-price]')) retry.hidden = priceMessage !== 'Could not load the price.';
   if (prices) {
     for (const radio of form.querySelectorAll('input[name="edition"]')) {
       radio.closest('label').querySelector('data').textContent = displayAmount(prices[radio.value]);
@@ -187,9 +318,11 @@ function validationMessage(field) {
   const validity = field.validity;
   if (validity.valid) return '';
   if (field.id === 'ideas') return translate('Please use up to 150 words.');
+  if (field.id === 'country' && validity.customError) return translate('Select a listed destination.');
   if (validity.badInput || validity.rangeUnderflow || validity.stepMismatch) return translate('Enter a whole number of 0 or more.');
   if (validity.typeMismatch && field.type === 'email') return translate('Enter a valid email address.');
-  if (field.type === 'file') return translate('Choose a photo of your child.');
+  if (field.type === 'file') return translate(field.files.length ? photoMessage : 'Choose a photo of your child.');
+  if (field.id === 'photoConsent') return translate('Confirm permission to use this photo.');
   if (field.name === 'styleChoice') return translate('Choose a song style.');
   if (field.name === 'edition') return translate('Choose a book edition.');
   return translate('Please fill in this field.');
@@ -235,7 +368,12 @@ byId('currency').addEventListener('change', event => {
   } catch {}
   updateCheckout();
 });
-byId('country').addEventListener('input', updateCheckout);
+for (const id of ['country','city','postcode','region','addr']) byId(id).addEventListener('input', updateCheckout);
+for (const retry of document.querySelectorAll('[data-retry-price]')) retry.onclick = () => {
+  if (catalogFailed) { requestCatalog(); return; }
+  quoteKey = '';
+  updateCheckout();
+};
 byId('remember').onchange = () => {
   if (!byId('remember').checked) { try {sessionStorage.removeItem(savedAddressKey)} catch {} }
 };
@@ -254,7 +392,47 @@ function restoreAddress() {
   } catch {}
 }
 restoreAddress();
-byId('photo').onchange=()=>{if(photoURL)URL.revokeObjectURL(photoURL);let file=byId('photo').files[0];photoURL=file?URL.createObjectURL(file):'';byId('thumb').hidden=!photoURL;if(photoURL)byId('thumb').src=photoURL};
+let photoMessage = '';
+let photoRun = 0;
+let photoCanRetry = false;
+function renderGiftPhoto() {
+  byId('photoStatus').textContent = translate(photoMessage);
+  byId('retryPhoto').hidden = !photoCanRetry;
+}
+async function selectGiftPhoto() {
+  const run = ++photoRun;
+  const input = byId('photo');
+  const file = input.files[0];
+  preparation?.dispose();
+  byId('photoConsent').checked = false;
+  if (photoURL) URL.revokeObjectURL(photoURL);
+  photoURL = '';
+  byId('thumb').hidden = true;
+  photoCanRetry = false;
+  photoMessage = file ? 'Checking your photo…' : '';
+  input.setCustomValidity(photoMessage);
+  renderGiftPhoto();
+  if (!file) return;
+  const receipt = await preparation?.select({ scope: chosen, surface: 'form', source: { kind:'file', file } });
+  if (run !== photoRun) return;
+  if (receipt && preparation.isCurrent(receipt)) {
+    photoURL = URL.createObjectURL(receipt.file);
+    byId('thumb').src = photoURL;
+    byId('thumb').hidden = false;
+    input.setCustomValidity('');
+    photoMessage = 'Photo checked.';
+  } else {
+    const state = preparation?.snapshot();
+    photoCanRetry = !state || state.status !== 'failed' || state.reason === 'technical';
+    photoMessage = photoCanRetry ? 'Could not check this photo. Please retry.'
+      : 'Choose a clear photo with one fully visible face.';
+    input.setCustomValidity(photoMessage);
+  }
+  renderGiftPhoto();
+  refreshFieldError();
+}
+byId('photo').onchange = selectGiftPhoto;
+byId('retryPhoto').onclick = selectGiftPhoto;
 function updateCount(){
  const input=byId('ideas'),text=input.value.trim();
  const n=/[\p{Script=Han}]/u.test(text)?Array.from(new Intl.Segmenter('zh-Hant',{granularity:'word'}).segment(text)).filter(part=>part.isWordLike).length:text.split(/\s+/).filter(Boolean).length;
@@ -272,10 +450,11 @@ function showStep(step) {
 }
 let quantity = 1;
 function setQuantity(value) {
-  quantity = Math.max(1, value);
+  quantity = Math.max(1, Math.min(MAX_CART_ITEM_QUANTITY, value));
   byId('quantity').value = String(quantity);
   byId('fewer').disabled = quantity === 1;
-  updateTotals();
+  byId('moreCopies').disabled = quantity === MAX_CART_ITEM_QUANTITY;
+  updateCheckout();
 }
 byId('fewer').onclick = () => setQuantity(quantity - 1);
 byId('moreCopies').onclick = () => setQuantity(quantity + 1);
@@ -286,7 +465,7 @@ form.onsubmit=e=>{e.preventDefault();if (!validateStep()) return;const edition=f
     return;
   }
   const summary=byId('summary');summary.replaceChildren();
-  for(const [label,value] of [['Edition',edition],['Book language',byId('bookLanguage').selectedOptions[0].textContent],['Child',byId('kid').value+' · '+byId('age').value],['Song style',form.elements.styleChoice.value],['Song ideas',byId('ideas').value],['Email',byId('email').value],['Phone number',edition==='Softcover'?byId('phone').value.trim():''],['Shipping',edition==='Softcover'?['recipient','lastName','company','addr','unit','line3','city','region','postcode','country'].map(id=>byId(id).value.trim()).filter(Boolean).join(', '):'']]){
+  for(const [label,value] of [['Edition',edition],['Book language',byId('bookLanguage').selectedOptions[0].textContent],['Child',byId('kid').value+' · '+byId('age').value],['Song language',translate('English')],['Song style',form.elements.styleChoice.value],['Song ideas',byId('ideas').value],['Email',byId('email').value],['Phone number',edition==='Softcover'?byId('phone').value.trim():''],['Shipping',edition==='Softcover'?['recipient','lastName','company','addr','unit','line3','city','region','postcode','country'].map(id=>byId(id).value.trim()).filter(Boolean).join(', '):'']]){
     if(!value)continue;const term=document.createElement('dt'),detail=document.createElement('dd');term.textContent=translate(label);detail.textContent=['Story','Edition','Song style'].includes(label)?translate(value):value;summary.append(term,detail)
   }
   const extras = edition === 'Softcover' ? [['Recipient email (optional)',byId('recipientEmail').value],['VAT number',byId('vat').value],['EORI number',byId('eori').value],['IOSS number',byId('ioss').value]] : [];
@@ -318,7 +497,8 @@ function drawLining(){
  for(const [fx,k] of [[.145,.72],[.19,1],[.845,.82]]) drawFir(c,w*fx,h*.89,Math.min(h*.15,w*.15)*k);
 
 }
-new ResizeObserver(drawLining).observe(document.querySelector('.lining'));
+const liningObserver = new ResizeObserver(drawLining);
+liningObserver.observe(document.querySelector('.lining'));
 
 function drawFir(c,x,y,size){
  c.save();c.translate(x,y);c.scale(size,size);
@@ -345,4 +525,23 @@ document.querySelectorAll('.social a').forEach(link=>{
 initLanguages();
 
 byId('currency').disabled = true;
-loadCatalog().catch(() => { byId('currency').value = 'HKD'; updateCheckout(); });
+function requestCatalog() {
+  loadCatalog().catch(() => { if (!disposed) { catalogFailed = true; updateCheckout(); } });
+}
+requestCatalog();
+
+  return () => {
+    disposed = true;
+    ++photoRun;
+    preparation.dispose();
+    clearTimeout(quoteTimer);
+    quoteRequest?.abort();
+    cancelAnimationFrame(frame);
+    clothObserver.disconnect();
+    liningObserver.disconnect();
+    audio.onpause = null;
+    audio.pause();
+    if (photoURL) URL.revokeObjectURL(photoURL);
+    document.documentElement.lang = previousLanguage;
+  };
+}

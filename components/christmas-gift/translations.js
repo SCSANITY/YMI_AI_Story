@@ -1,4 +1,18 @@
-const translations = {
+export const translations = {
+  "Song language": ["歌曲語言", "歌曲语言"],
+  "Your song will be sung in English.": ["歌曲將以英語演唱。", "歌曲将以英语演唱。"],
+  "Select a listed destination.": ["請選擇清單內的國家或地區。", "请选择列表中的国家或地区。"],
+  "Privacy Policy": ["私隱政策", "隐私政策"],
+  "Checking your photo…": ["正在檢查相片…", "正在检查照片…"],
+  "Photo checked.": ["相片已通過檢查。", "照片已通过检查。"],
+  "Could not check this photo. Please retry.": ["暫時無法檢查這張相片，請重試。", "暂时无法检查这张照片，请重试。"],
+  "Choose a clear photo with one fully visible face.": ["請選一張只有一人且五官清晰完整的相片。", "请选择一张只有一人且五官清晰完整的照片。"],
+  "Check photo again": ["重新檢查相片", "重新检查照片"],
+  "Confirm permission to use this photo.": ["請確認你有權使用這張相片。", "请确认你有权使用这张照片。"],
+  "I am authorised to share this photo and agree to its use to create this personalised book.": ["我有權提供這張相片，並同意用它製作這本個人化圖書。", "我有权提供这张照片，并同意用它制作这本个性化图书。"],
+  "Retry price": ["重新取得報價", "重新获取报价"],
+  "Could not load the price.": ["暫時無法取得報價。", "暂时无法获取报价。"],
+  "Delivery is unavailable for this destination.": ["暫不提供送往此地的配送服務。", "暂不提供送往此地的配送服务。"],
   "POP-UP": ["聖誕", "圣诞"],
   "SHOP": ["快閃店", "快闪店"],
   "Quantity": ["數量", "数量"],
@@ -129,47 +143,3 @@ const translations = {
   "Choose a song style.": ["請選擇曲風。", "请选择歌曲风格。"],
   "Choose a book edition.": ["請選擇書本版本。", "请选择图书版本。"]
 };
-let language = 'en';
-try {
-  const saved = localStorage.getItem('ymi-giftbox-ui');
-  if (['en','zh-Hant','zh-Hans'].includes(saved)) language = saved;
-} catch {}
-function translate(key) {
-  if (language === 'en' || !Object.hasOwn(translations,key)) return key;
-  return translations[key][language === 'zh-Hant' ? 0 : 1];
-}
-function initLanguages(){
- const renderers=[];
- const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
- while(walker.nextNode()){
-   const node=walker.currentNode, original=node.data, key=original.trim();
-   if(Object.hasOwn(translations,key))renderers.push(()=>node.data=original.replace(key,translate(key)));
- }
- for(const el of document.querySelectorAll('[placeholder],[alt],[aria-label]')){
-   for(const attr of ['placeholder','alt','aria-label']){
-     const key=el.getAttribute(attr);
-     if(Object.hasOwn(translations,key))renderers.push(()=>el.setAttribute(attr,translate(key)));
-   }
- }
- function render(){
-   document.documentElement.lang=language;document.title=translate('The Christmas Gift Box · YMI Story');
-   renderers.forEach(fn=>fn());
-   updateAddressHint();
-   updateCheckout();
-   doors.forEach(d=>d.setAttribute('aria-label',translate(open?'Close the Christmas gift box':'Open the Christmas gift box')));
-   playing(!audio.paused);socialPrompt();updateCount();
-   if(chosen)byId('title').textContent=translate(chosen);
-   refreshFieldError();
-   byId('langSwitch').value=language;
-   const regions = new Intl.DisplayNames([language], {type:'region'});
-   for (const option of byId('countryOptions').options) {
-     option.label = regions.of(option.dataset.region);
-   }
- }
- byId('langSwitch').onchange=event=>{
-   language=event.target.value;
-   try {localStorage.setItem('ymi-giftbox-ui',language)} catch {}
-   render();
- };
- render();
-}

@@ -76,12 +76,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isAdminRoute = pathname.startsWith('/admin')
   const isPasswordRecoveryRoute = pathname === '/reset-password'
   const isTrackingFrameRoute = pathname === '/tracking/meta-frame'
+  const isGiftBoxRoute = pathname === '/christmas-gift'
   const showGlobalNav = !isMaintenanceRoute && !isPersonalizeRoute && !isAdminRoute && !isPasswordRecoveryRoute
 
   const isHomePage = pathname === '/'
 
   useEffect(() => {
-    if (isTrackingFrameRoute) return
+    if (isTrackingFrameRoute || isGiftBoxRoute) return
 
     const handleTranslatedNavigation = (event: MouseEvent) => {
       const href = getTranslatedInternalNavigationHref(event)
@@ -94,9 +95,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
     document.addEventListener('click', handleTranslatedNavigation, true)
     return () => document.removeEventListener('click', handleTranslatedNavigation, true)
-  }, [isTrackingFrameRoute])
+  }, [isTrackingFrameRoute, isGiftBoxRoute])
 
-  if (isTrackingFrameRoute) return <>{children}</>
+  if (isTrackingFrameRoute || isGiftBoxRoute) return <>{children}</>
 
   return (
     <GlobalProvider suspendAuthSync={isPasswordRecoveryRoute}>
