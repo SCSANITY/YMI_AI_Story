@@ -1,5 +1,5 @@
 import { resolveCurrencyRegionOption } from '@/lib/currency-regions'
-import { bindFlagPicker } from './flag-picker'
+import { bindGiftPicker } from './gift-picker'
 import { recipientAddressIssue } from '@/lib/shipping-address'
 import { translations } from './translations'
 import { MAX_CART_ITEM_QUANTITY } from '@/lib/cart-quantity'
@@ -19,6 +19,12 @@ function translate(key) {
   if (language === 'en' || !Object.hasOwn(translations,key)) return key;
   return translations[key][language === 'zh-Hant' ? 0 : 1];
 }
+const languageOptions = [
+  {value:'en', label:'English', short:'EN'},
+  {value:'zh-Hant', label:'繁體中文', short:'繁中'},
+  {value:'zh-Hans', label:'简体中文', short:'简中'},
+];
+let selectLanguage;
 function initLanguages(){
  const renderers=[];
  const walker=document.createTreeWalker(container,NodeFilter.SHOW_TEXT);
@@ -42,7 +48,7 @@ function initLanguages(){
    playing(!audio.paused);socialPrompt();updateCount();
    if(chosen)byId('title').textContent=translate(chosen);
    refreshFieldError();
-   byId('langSwitch').value=language;
+   byId('languageName').textContent = languageOptions.find(o => o.value === language).short;
    const selectedRegion = giftCountryCode();
    const regions = new Intl.DisplayNames([language], {type:'region'});
    for (const option of byId('countryOptions').options) {
@@ -50,8 +56,8 @@ function initLanguages(){
      if (selectedRegion === option.dataset.region) byId('country').value = option.label;
    }
  }
- byId('langSwitch').onchange=event=>{
-   language=event.target.value;
+ selectLanguage = value => {
+   language=value;
    try {localStorage.setItem('ymi-giftbox-ui',language)} catch {}
    render();
  };
@@ -167,12 +173,16 @@ let startingPayment = false;
 let currentAttempt;
 let activeCode = '', codeMessage = '', applyingCode = false;
 const cleanupPickers = [
-  bindFlagPicker({root:byId('countryPicker'),trigger:byId('country'),arrow:byId('countryArrow'),list:byId('countryList'),
+  bindGiftPicker({root:byId('languagePicker'),trigger:byId('langSwitch'),list:byId('languageList'),
+    options:() => languageOptions, current:() => language, choose:o => selectLanguage(o.value)}),
+  bindGiftPicker({root:byId('bookPicker'),trigger:byId('bookLanguage'),list:byId('bookList'),
+    options:() => [{value:'en',label:translate('English')}],current:() => 'en',choose:() => {}}),
+  bindGiftPicker({root:byId('countryPicker'),trigger:byId('country'),arrow:byId('countryArrow'),list:byId('countryList'),
     options:() => Array.from(byId('countryOptions').options,o => ({value:o.value,label:o.label,region:o.dataset.region})),
     current:() => Array.from(byId('countryOptions').options).find(o => o.dataset.region === giftCountryCode())?.value,
     choose:o => {byId('country').value=o.label;byId('country').dispatchEvent(new Event('change',{bubbles:true}));},
     emptyText:() => translate('No matching destinations.')}),
-  bindFlagPicker({root:byId('currencyPicker'),trigger:byId('currencyTrigger'),list:byId('currencyList'),
+  bindGiftPicker({root:byId('currencyPicker'),trigger:byId('currencyTrigger'),list:byId('currencyList'),
     options:() => Array.from(byId('currency').options,o => ({value:o.value,label:o.value,region:resolveCurrencyRegionOption(null,o.value).region})),
     current:() => byId('currency').value,
     choose:o => {byId('currency').value=o.value;byId('currency').dispatchEvent(new Event('change',{bubbles:true}));},
@@ -575,7 +585,7 @@ form.onsubmit=e=>{e.preventDefault();if (!validateStep()) return;const edition=f
   }
   if (edition === 'Softcover' && !giftQuote) return;
   const summary=byId('summary');summary.replaceChildren();
-  for(const [label,value] of [['Edition',edition],['Book language',byId('bookLanguage').selectedOptions[0].textContent],['Child',byId('kid').value+' · '+byId('age').value],['Song language',translate('English')],['Song style',form.elements.styleChoice.value],['Song ideas',byId('ideas').value],['Email',byId('email').value],['Phone number',edition==='Softcover'?byId('phone').value.trim():''],['Shipping',edition==='Softcover'?['recipient','lastName','company','addr','unit','line3','city','region','postcode','country'].map(id=>byId(id).value.trim()).filter(Boolean).join(', '):'']]){
+  for(const [label,value] of [['Edition',edition],['Book language',translate('English')],['Child',byId('kid').value+' · '+byId('age').value],['Song language',translate('English')],['Song style',form.elements.styleChoice.value],['Song ideas',byId('ideas').value],['Email',byId('email').value],['Phone number',edition==='Softcover'?byId('phone').value.trim():''],['Shipping',edition==='Softcover'?['recipient','lastName','company','addr','unit','line3','city','region','postcode','country'].map(id=>byId(id).value.trim()).filter(Boolean).join(', '):'']]){
     if(!value)continue;const term=document.createElement('dt'),detail=document.createElement('dd');term.textContent=translate(label);detail.textContent=['Story','Edition','Song style'].includes(label)?translate(value):value;summary.append(term,detail)
   }
   const extras = edition === 'Softcover' ? [['Recipient email (optional)',byId('recipientEmail').value],['VAT number',byId('vat').value],['EORI number',byId('eori').value],['IOSS number',byId('ioss').value]] : [];
