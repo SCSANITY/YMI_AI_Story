@@ -143,9 +143,9 @@ const en: MessageDictionary = {
   'navbar.logIn': 'Log In',
   'navbar.logOut': 'Log out',
 
-  'hero.titleLine1': 'The Only Storybook in the World that',
-  'hero.titleLine2': 'Speaks Their Name.',
-  'hero.cta': 'Create a Magic Story',
+  'hero.titleLine1': 'A Story Starring Your Child,',
+  'hero.titleLine2': 'Told in Your Voice.',
+  'hero.cta': 'Explore the Books',
   'hero.facts.artisticallyIntegrated': 'Artistically Integrated',
   'hero.facts.mindfulGrowthStory': 'Mindful Growth Story',
   'hero.facts.lifetimeKeepsake': 'A Lifetime Keepsake',

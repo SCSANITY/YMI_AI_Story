@@ -20,13 +20,13 @@
   background: linear-gradient(90deg, transparent, #fff3da55 20%, #fff3da99 50%, #fff3da55 80%, transparent);
 }
 .track {
+  display: flex;
   flex: none;
   width: max-content;
   animation: launch-banner-slide 60s linear infinite;
 }
-.trackMobile {
-  animation-duration: 48s;
-}
+.tile { display: flex; align-items: center; }
+.copy::before { content: var(--desktop-offer); }
 .group {
   display: flex;
   min-width: 100vw;
@@ -45,9 +45,11 @@
   font-size: 10px;
   color: #fff3da80;
 }
-.trackMobile .group b {
-  font-size: 11px;
-  padding: 0 10px;
+@media (max-width: 767px) {
+  .track { animation-duration: 48s; }
+  .intro { display: none; }
+  .copy::before { content: var(--mobile-offer); }
+  .group b { font-size: 11px; padding: 0 10px; }
 }
 @keyframes launch-banner-slide {
   to { transform: translateX(-50%); }

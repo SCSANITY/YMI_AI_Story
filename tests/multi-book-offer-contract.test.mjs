@@ -166,8 +166,9 @@ test('home banner renders server-side with first-paint geometry', () => {
     [{ ...FIXED_5, minItems: 3 }, '60% OFF Shipping, US$5.00 OFF 3+ Books!'],
   ]) {
     const html = renderToStaticMarkup(jsx(LaunchOfferBanner, { rule }))
-    assert.ok(html.includes(`<b>🎉 Celebrate Our New Launch! Enjoy ${offers}</b>`))
-    assert.ok(html.includes(`<b>🎉 ${offers}</b>`))
+    const text = html.replace(/<[^>]+>/g, '')
+    assert.equal(text.split(offers).length - 1, 1)
+    assert.match(text, /Celebrate Our New Launch! Enjoy/)
     assert.doesNotMatch(html, /Christmas/)
   }
   assert.match(banner, /--launch-banner-h:36px/)

@@ -1,27 +1,26 @@
 
 import type { Metadata } from 'next';
 import { Hero } from '@/components/Hero';
+import Link from 'next/link';
+import { FaqList } from '@/components/FaqList';
+import { featuredFaqs } from '@/lib/book-faqs';
 import { Footer } from '@/components/Footer';
 import { HomeBookCategories } from '@/components/HomeBookCategories';
 import { HomeBooksHashRedirect } from '@/components/HomeBooksHashRedirect';
 import { getPublishedHomepageBanners } from '@/lib/homepage-banners';
 import { getMultiBookOfferRule } from '@/lib/multi-book-offer';
 import { LaunchOfferBanner } from '@/components/LaunchOfferBanner';
-import { DEFAULT_SITE_TITLE, publicPageMetadata } from '@/lib/seo';
-import { HOME_AND_BOOKS_SEARCH_DESCRIPTION, HOME_SEARCH_TITLE } from '@/lib/search-copy';
+import { publicPageMetadata } from '@/lib/seo';
+import { HOME_SEARCH_TITLE } from '@/lib/search-copy';
 
 export const revalidate = 300;
 
-export const metadata: Metadata = {
-  ...publicPageMetadata({
-    title: 'Personalised Children\'s Storybooks',
-    absoluteTitle: DEFAULT_SITE_TITLE,
-    description: 'Create magical personalised storybooks where your child becomes the hero through AI-powered illustrated previews, keepsake PDFs, and family-ready storytelling.',
-    path: '/',
-  }),
-  title: { absolute: HOME_SEARCH_TITLE },
-  description: HOME_AND_BOOKS_SEARCH_DESCRIPTION,
-};
+export const metadata: Metadata = publicPageMetadata({
+  title: HOME_SEARCH_TITLE,
+  absoluteTitle: HOME_SEARCH_TITLE,
+  description: 'Create a personalised storybook starring your child. Preview their illustrated adventure and choose Signature Voice to hear it told in your voice.',
+  path: '/',
+});
 
 export default async function HomePage() {
   const [banners, multiBookRule] = await Promise.all([
@@ -36,6 +35,11 @@ export default async function HomePage() {
       <LaunchOfferBanner rule={multiBookRule} />
       <Hero />
       <HomeBookCategories banners={banners} />
+      <section aria-labelledby="home-faq-title" className="mx-auto max-w-3xl px-6 py-14 sm:py-20">
+        <h2 id="home-faq-title" className="mb-5 font-title text-3xl sm:text-4xl">Questions from parents</h2>
+        <FaqList items={featuredFaqs} />
+        <Link href="/faqs" className="mt-6 inline-block font-medium text-amber-800 underline underline-offset-4">View all FAQs</Link>
+      </section>
       <Footer />
     </>
   );

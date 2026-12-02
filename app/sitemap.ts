@@ -10,6 +10,8 @@ const PUBLIC_STATIC_PATHS = [
   '/community',
   '/collaboration',
   '/support',
+  '/about',
+  '/faqs',
   '/legal',
   '/privacy',
   '/terms',

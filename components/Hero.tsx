@@ -200,7 +200,7 @@ export const Hero: React.FC = () => {
                 transition={{ delay: 0.24, duration: 0.85, ease: [0.16, 1, 0.3, 1] }}
                 className="block text-[clamp(2rem,8.2vw,2.75rem)] text-gray-900 md:text-[clamp(2.4rem,5.5vw,5rem)]"
               >
-                {t('hero.titleLine1')}
+                {t('hero.titleLine1')}{' '}
               </motion.span>
               <motion.span
                 initial={{ y: 20 }}
@@ -211,6 +211,10 @@ export const Hero: React.FC = () => {
                 {t('hero.titleLine2')}
               </motion.span>
             </h1>
+
+            <p className="mb-4 max-w-sm text-sm leading-5 text-slate-700 sm:max-w-none">
+              Add your voice with the optional Signature Voice edition.
+            </p>
 
             {/* CTA */}
             <motion.div
