@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef } from 'react'
+import { GiftPolicyReader } from './GiftPolicyReader'
 import { mountGiftBox } from './mount-gift-box'
 
 export function ChristmasGiftBox({ tray }: { tray: string }) {
@@ -15,5 +16,5 @@ export function ChristmasGiftBox({ tray }: { tray: string }) {
       element.innerHTML = tray
     }
   }, [tray])
-  return <div ref={container} dangerouslySetInnerHTML={{ __html: tray }} />
+  return <><div ref={container} dangerouslySetInnerHTML={{ __html: tray }} /><GiftPolicyReader tray={container} /></>
 }

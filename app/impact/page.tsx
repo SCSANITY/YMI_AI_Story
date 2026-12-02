@@ -1,50 +1,20 @@
-'use client'
+import Link from 'next/link'
+import { ReadingSections } from '@/components/legal/ReadingSections'
+import { getPublishedLegalContentSnapshot } from '@/lib/published-legal-content'
 
-import { Suspense } from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
-
-function ImpactPageContent() {
-  const router = useRouter()
-  const searchParams = useSearchParams()
-  const returnTo = searchParams?.get('returnTo')?.trim() || '/checkout'
-
-  return (
-    <div className="page-surface min-h-screen">
-      <div className="mx-auto max-w-4xl px-4 py-10 md:px-8 md:py-14">
-        <section className="glass-panel rounded-[2rem] px-6 py-8 md:px-10 md:py-12">
-          <div className="inline-flex rounded-full border border-white/70 bg-white/65 px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.1em] text-amber-600 shadow-sm">
-            Impact
-          </div>
-          <h1 className="mt-4 font-title text-3xl leading-tight text-slate-900 md:text-5xl">
-            Our Children&apos;s Impact Program
-          </h1>
-          <p className="mt-4 max-w-2xl text-sm leading-7 text-slate-600 md:text-base">
-            This page is currently a placeholder. We will connect the full details of our giving program here in a later update.
-          </p>
-
-          <div className="mt-8 rounded-[1.5rem] border border-white/75 bg-white/70 p-5 text-sm leading-7 text-slate-600 shadow-[0_16px_44px_rgba(15,23,42,0.06)]">
-            For now, the checkout page can link here as a temporary information shell while we finalize the long-form content, partner details, and reporting format.
-          </div>
-
-          <div className="mt-8">
-            <button
-              type="button"
-              onClick={() => router.push(returnTo)}
-              className="glass-action-btn glass-action-btn--brand inline-flex h-11 items-center justify-center rounded-full px-6 text-sm font-semibold"
-            >
-              Back to Checkout
-            </button>
-          </div>
-        </section>
+export default async function ImpactPage({ searchParams }: {
+  searchParams: Promise<{ returnTo?: string }>
+}) {
+  const [{footerContent}, {returnTo}] = await Promise.all([getPublishedLegalContentSnapshot(), searchParams])
+  const [intro, ...rest] = footerContent.impact
+  const back = typeof returnTo === 'string' && /^\/(?!\/)/.test(returnTo) && !returnTo.includes('\\') ? returnTo : '/checkout'
+  return <main className="page-surface min-h-screen px-5 py-12">
+    <article className="glass-panel mx-auto max-w-3xl rounded-3xl p-7 md:p-12">
+      <h1 className="font-title text-4xl">{intro.title}</h1>
+      <div className="mt-5 space-y-7 leading-7 [&_p]:my-3 [&_h3]:font-semibold [&_ul]:list-disc [&_ul]:pl-6">
+        <ReadingSections sections={[{...intro,title:undefined}, ...rest]} />
       </div>
-    </div>
-  )
-}
-
-export default function ImpactPage() {
-  return (
-    <Suspense fallback={null}>
-      <ImpactPageContent />
-    </Suspense>
-  )
+      <Link className="glass-action-btn glass-action-btn--brand mt-8" href={back}>Back to Checkout</Link>
+    </article>
+  </main>
 }
