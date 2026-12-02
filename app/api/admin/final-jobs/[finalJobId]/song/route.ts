@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { requireAdminCustomer } from '@/lib/adminAuth'
 import { noStoreJson } from '@/lib/http-response'
-import { isGiftCreation, scopedSongPath } from '@/lib/gift-song'
+import { canEditGiftSong, isGiftCreation, scopedSongPath } from '@/lib/gift-song'
 import { proofEditRevision } from '@/lib/proof-edit-revision'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 
@@ -45,7 +45,7 @@ async function songState(job: string) {
     revision,
     brief: purchase.data,
     orderId: book.order_id,
-    editable: !book.print_released_at && (!book.released_at || book.proof_draft_open),
+    editable: canEditGiftSong(book),
     current: scopedSongPath(draft.data?.storage_path, book.order_id, job),
     published: scopedSongPath(published?.data?.output_assets?.gift_song_path, book.order_id, job),
   }

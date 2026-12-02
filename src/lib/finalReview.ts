@@ -36,6 +36,7 @@ const FINAL_REVIEW_ASSET_TTL_SECONDS = 60 * 60 * 24
 export type FinalReleaseMode = 'manual' | 'job_auto' | 'story_auto' | 'global_auto'
 
 export type FinalJobSummary = {
+  gift_song_attention?: import('@/lib/gift-song').GiftSongAttention | null
   proof_draft_sequence?: number
   proof_revision?: number
   pdf_only?: boolean

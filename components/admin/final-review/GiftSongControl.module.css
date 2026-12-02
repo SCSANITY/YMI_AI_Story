@@ -1,0 +1,59 @@
+.card {
+  container-type: inline-size;
+  border: 1px solid var(--admin-card-line);
+  border-radius: 0.9rem;
+  background: var(--admin-card);
+  color: var(--admin-ink);
+  margin-bottom: 1.1rem;
+  overflow: hidden;
+}
+.header, .footer, .header h3, .actions, .footer strong, .brief dt {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+}
+.header, .footer { justify-content: space-between; flex-wrap: wrap; }
+.header { padding: 1rem 1.2rem .7rem; }
+.header h3 { font-size: 1.12rem; font-weight: 700; letter-spacing: -.025em; }
+.music {
+  display: inline-grid;
+  place-items: center;
+  width: 2.2rem;
+  height: 2.2rem;
+  flex: none;
+  border-radius: .65rem;
+  background: #faeccb;
+  color: #805b24;
+}
+.music svg { display: block; }
+.status { background: #eff6ef; border: 1px solid #ccdfd0; border-radius: 9rem; padding: .22rem .6rem; font-size: .75rem; color: #326546; }
+.status[data-attention=true] { background: #fff5db; color: #785521; border-color: #ead7ad; }
+.status::before { content: ''; display: inline-block; width: .35rem; height: .35rem; margin-right: .35rem; border-radius: 50%; background: currentColor; vertical-align: middle; }
+.brief { display: grid; grid-template-columns: minmax(6rem,29%) minmax(0,1fr); gap: 1rem; padding: 0 1.2rem 1rem; }
+.brief > div + div { border-inline-start: 1px solid var(--admin-card-line); padding-inline-start: 1rem; }
+.brief dt { min-height: 1.65rem; flex-wrap: wrap; gap: .3rem; font-size: .75rem; color: var(--admin-muted); }
+.brief dd { font-size: .93rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.brief dt span { color: var(--admin-good); }
+.footer { background: var(--admin-panel); border-top: 1px solid var(--admin-card-line); padding: .8rem 1.2rem; }
+.footer strong { font-size: .875rem; }
+.footer p, .notice { font-size: .77rem; color: var(--admin-muted); }
+.footer p { margin-top: .2rem; }
+.actions { flex-wrap: wrap; }
+.upload, .actions button, .notice button { display: inline-flex; align-items: center; gap: .45rem; border: 1px solid var(--admin-card-line); border-radius: .55rem; padding: .5rem .8rem; font-size: .85rem; font-weight: 600; cursor: pointer; }
+.upload { position: relative; background: #fff9e8; color: #634810; border-color: #d9b65c; }
+.upload:hover { background: #fff0c3; }
+.upload input { position: absolute; inset: 0; height: 100%; width: 100%; opacity: 0; cursor: pointer; }
+.upload:has(:disabled), .actions button:disabled { opacity: .55; }
+.upload:focus-within, .card button:focus-visible { outline: 2px solid #88641d; outline-offset: 2px; }
+.footer audio, .message { width: 100%; }
+.footer audio { height: 2.5rem; }
+.notice { padding: .75rem 1.2rem; }
+.notice button { margin-inline-start: .6rem; }
+@container (max-width: 30rem) {
+  .header, .footer { padding-inline: .75rem; }
+  .header h3 { font-size: 1rem; }
+  .music { width: 1.85rem; height: 1.85rem; }
+  .brief { grid-template-columns: 1fr 1fr; padding-inline: .75rem; gap: .6rem; }
+  .brief > div + div { padding-inline-start: .6rem; }
+  .footer > div:first-child { flex: 1 1 8rem; }
+}

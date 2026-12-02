@@ -7,6 +7,8 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { isUuid } from '@/lib/validators'
 import { getFrozenFinalProductionMode } from '@/lib/final-production'
 
+import { canEditGiftSong, giftSongAttention, isGiftCreation, scopedSongPath, type GiftSongAttention } from '@/lib/gift-song'
+import { proofEditRevision } from '@/lib/proof-edit-revision'
 import { PROOF_REVIEW_WAIT_MS } from '@/lib/proof-review-clock'
 
 const FINAL_JOB_SELECT = `
@@ -103,10 +105,40 @@ export async function GET(request: Request) {
     .from('jobs').select('job_id,input_snapshot').in('job_id', rows.map((row) => row.job_id))
   if (linkedJobsError) return jsonNoStore({ error: 'Failed to load Final production mode' }, { status: 500 })
   const modeByJobId = new Map((linkedJobs ?? []).map((job) => [job.job_id, getFrozenFinalProductionMode(job.input_snapshot)]))
+  const openGiftBooks = rows.filter(row => isGiftCreation(row.creations) && canEditGiftSong(row))
+  const songNotices = new Map<string, GiftSongAttention | null>()
+  if (openGiftBooks.length) {
+    // Each filter addresses one indexed (job, revision) pair per visible gift.
+    const revisionFilter = (id: string, revision: number) => `and(final_job_id.eq.${id},revision.eq.${revision})`
+    const released = openGiftBooks.filter(row => row.released_at)
+    const [candidates, releases] = await Promise.all([
+      supabaseAdmin.from('book_song_candidates').select('final_job_id,storage_path')
+        .or(openGiftBooks.map(row => revisionFilter(row.final_job_id, proofEditRevision(row))).join(',')),
+      released.length
+        ? supabaseAdmin.from('final_proof_releases').select('final_job_id,song_path:output_assets->>gift_song_path')
+          .or(released.map(row => revisionFilter(row.final_job_id, row.proof_revision)).join(','))
+        : Promise.resolve({ data: [], error: null }),
+    ])
+    if (candidates.error || releases.error) {
+      console.error('Could not read gift song queue state', candidates.error?.code ?? releases.error?.code)
+    } else {
+      const drafts = new Map((candidates.data ?? []).map(item => [item.final_job_id, item.storage_path]))
+      const published = new Map((releases.data ?? []).map(item => [item.final_job_id, item.song_path]))
+      for (const row of openGiftBooks) {
+        const id = row.final_job_id
+        songNotices.set(id, giftSongAttention({
+          editable: true,
+          current: scopedSongPath(drafts.get(id), row.order_id, id),
+          published: scopedSongPath(published.get(id), row.order_id, id),
+        }))
+      }
+    }
+  }
   const finalJobs = rows.map((row) => {
     const { creations, purchased_line, ...summary } = row
     return {
       ...summary,
+      gift_song_attention: songNotices.get(row.final_job_id) ?? null,
       purchased_edition: finalPurchasedEdition(row, purchased_line),
       production_mode: modeByJobId.get(row.job_id) ?? 'auto',
       display_title: resolveFinalJobDisplayTitle({ ...summary, creations }),

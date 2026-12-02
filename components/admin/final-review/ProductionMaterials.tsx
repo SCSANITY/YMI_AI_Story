@@ -53,7 +53,7 @@ export function ProductionTools({ tools = readyTools }: { tools?: readonly Produ
   )
 }
 
-function CopyButton({ label, onClick }: { label: string; onClick: () => void }) {
+export function CopyButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
     <button
       type="button"

@@ -1573,7 +1573,7 @@ export function FinalReviewPanel({
             )}
             {activeVersion === 'pdf' && activeDetail?.gift_song && <GiftSongControl
               key={[activeDetail.finalJob.final_job_id,activeDetail.finalJob.proof_draft_sequence,activeDetail.finalJob.proof_draft_open,activeDetail.finalJob.released_at].join(':')}
-              job={activeDetail.finalJob.final_job_id} />}
+              job={activeDetail.finalJob.final_job_id} onSaved={() => void loadJobs(true)} />}
             {activeVersion === 'pdf' ? (
               <PdfVersionReview
                 frozen={pdfReleased || !activeDetail || Boolean(activeDetail.shared_final && activeDetail.finalJob.proof_draft_open)}
