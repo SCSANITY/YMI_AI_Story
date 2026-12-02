@@ -2,6 +2,7 @@
 import type { Metadata } from 'next';
 import { Hero } from '@/components/Hero';
 import Link from 'next/link';
+import styles from './home.module.css';
 import { FaqList } from '@/components/FaqList';
 import { featuredFaqs } from '@/lib/book-faqs';
 import { Footer } from '@/components/Footer';
@@ -35,10 +36,11 @@ export default async function HomePage() {
       <LaunchOfferBanner rule={multiBookRule} />
       <Hero />
       <HomeBookCategories banners={banners} />
-      <section aria-labelledby="home-faq-title" className="mx-auto max-w-3xl px-6 py-14 sm:py-20">
-        <h2 id="home-faq-title" className="mb-5 font-title text-3xl sm:text-4xl">Questions from parents</h2>
-        <FaqList items={featuredFaqs} />
-        <Link href="/faqs" className="mt-6 inline-block font-medium text-amber-800 underline underline-offset-4">View all FAQs</Link>
+      <section aria-labelledby="home-faq-title" className={`${styles.featuredFaq} mx-auto max-w-2xl px-5 py-8 sm:px-6 sm:py-10`}>
+        <h2 id="home-faq-title" className="font-title text-2xl sm:text-[1.75rem]">Frequently Asked Questions</h2>
+        <p className="mb-3 mt-1 text-[13px] leading-5 text-neutral-900/65">Every special story begins with a little curiosity.</p>
+        <FaqList items={featuredFaqs} compact />
+        <Link href="/faqs" className="mt-3 inline-block py-1 text-sm font-medium text-amber-800 underline underline-offset-4">View all FAQs</Link>
       </section>
       <Footer />
     </>

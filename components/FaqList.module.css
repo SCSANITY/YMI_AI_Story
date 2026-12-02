@@ -1,0 +1,10 @@
+@font-face {
+  font-family: 'YMI Fredoka';
+  src: url('/gifts/christmas/Fredoka.ttf') format('truetype');
+  font-weight: 300 700;
+  font-display: swap;
+}
+
+.roundedType {
+  font-family: 'YMI Fredoka', ui-rounded, system-ui, sans-serif;
+}

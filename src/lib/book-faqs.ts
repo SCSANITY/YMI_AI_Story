@@ -5,23 +5,40 @@ export type FaqItem = {
 }
 
 type FaqSection = {
+  accentClassName: string
   title: string
   items: FaqItem[]
 }
 
+const featured = {
+  storybook: {
+    question: "What is a personalised children's storybook?",
+    answer: "Our personalised children's books bring your child's name and likeness into beautifully illustrated adventures. Each custom storybook inspires imagination, self-discovery and inner growth, with your child at the heart of the story.",
+  },
+  voice: {
+    question: "Can I record my own voice in a personalised storybook?",
+    answer: "Our Signature Voice Version is a recordable hardcover audio storybook with built-in audio buttons. Narrate each page, record personal messages and save your recordings for a meaningful, screen-free reading experience.",
+  },
+  photo: {
+    question: "How do I create a personalised book with a name and photo?",
+    answer: "Simply choose a story, enter a name and upload a photo. We'll turn your loved one into a beautifully illustrated storybook character, with a personalised preview before you order.",
+  },
+  development: {
+    question: "How do YMI Story books support children's emotional development?",
+    answer: "Our stories encourage social and emotional learning through meaningful adventures and parent-child discussion questions, nurturing courage, kindness and self-awareness while creating special moments of connection.",
+  },
+  gifts: {
+    question: "Are personalised storybooks good gifts for children and loved ones?",
+    answer: "Our personalised storybooks make meaningful gifts for birthdays, Christmas and special occasions. Choose from digital PDF, hardcover and Signature Voice editions, with selected stories for children, friends, partners and family.",
+  },
+} satisfies Record<string, FaqItem>
+
 export const featuredFaqs: FaqItem[] = [
-  {
-    question: 'How does my child become the star of the story?',
-    answer: 'Choose a story, enter your child’s name and upload a clear, front-facing photo. We use their name in the story and their photo to illustrate them as its main character.',
-  },
-  {
-    question: 'Can I see my personalised book before I order?',
-    answer: 'Yes. After you personalise a story, you can preview sample pages with your child in the illustrations before choosing an edition and checking out.',
-  },
-  {
-    question: 'Can my child hear the story in my voice?',
-    answer: 'Yes. Choose the optional Signature Voice edition (Hardcover + Voice). After purchase, record or upload a short voice sample so we can create narration for your book.',
-  },
+  featured.storybook,
+  featured.voice,
+  featured.photo,
+  featured.development,
+  featured.gifts,
 ]
 
 export const quickAnswers = [
@@ -33,9 +50,16 @@ export const quickAnswers = [
 export const faqSections: FaqSection[] = [
   {
     title: '1. About the Product',
+    accentClassName: 'bg-emerald-400',
 
     items: [
-      featuredFaqs[0],
+      featured.storybook,
+      featured.development,
+      featured.gifts,
+      {
+        question: 'How does my child become the star of the story?',
+        answer: 'Choose a story, enter your child’s name and upload a clear, front-facing photo. We use their name in the story and their photo to illustrate them as its main character.',
+      },
       {
         question: 'How is this different from a regular book?',
         answer:
@@ -51,13 +75,18 @@ export const faqSections: FaqSection[] = [
         answer:
           'YMI uses AI to generate visuals and story elements. Results may vary depending on your uploaded materials, including photo quality, lighting, and composition.',
       },
-      featuredFaqs[1],
+      {
+        question: 'Can I see my personalised book before I order?',
+        answer: 'Yes. After you personalise a story, you can preview sample pages with your child in the illustrations before choosing an edition and checking out.',
+      },
     ],
   },
   {
     title: '2. Photos, Voice & Personalisation',
+    accentClassName: 'bg-yellow-400',
 
     items: [
+      featured.photo,
       {
         question: 'What type of photos should I upload?',
         answer: 'For best results, upload clear and well-lit photos. Front-facing photos generally work best, and higher-quality inputs lead to better results.',
@@ -72,7 +101,11 @@ export const faqSections: FaqSection[] = [
         answer:
           'Low-quality images may affect the final result. This is not considered a defect, because the output depends on the input provided.',
       },
-      featuredFaqs[2],
+      featured.voice,
+      {
+        question: 'Can my child hear the story in my voice?',
+        answer: 'Yes. Choose the optional Signature Voice edition (Hardcover + Voice). After purchase, record or upload a short voice sample so we can create narration for your book.',
+      },
       {
         question: 'Can I upload any voice recording?',
         answer:
@@ -87,6 +120,7 @@ export const faqSections: FaqSection[] = [
   },
   {
     title: '3. Orders, Changes & Production',
+    accentClassName: 'bg-orange-400',
 
     items: [
       {
@@ -111,6 +145,7 @@ export const faqSections: FaqSection[] = [
   },
   {
     title: '4. Shipping & Delivery',
+    accentClassName: 'bg-sky-400',
 
     items: [
       {
@@ -145,6 +180,7 @@ export const faqSections: FaqSection[] = [
   },
   {
     title: '5. Refunds, Returns & Issues',
+    accentClassName: 'bg-rose-400',
 
     items: [
       {
@@ -170,6 +206,7 @@ export const faqSections: FaqSection[] = [
   },
   {
     title: '6. AI & Technology',
+    accentClassName: 'bg-violet-400',
 
     items: [
       {
@@ -193,6 +230,7 @@ export const faqSections: FaqSection[] = [
   },
   {
     title: '7. Privacy & Data Protection',
+    accentClassName: 'bg-slate-500',
 
     items: [
       {
@@ -216,6 +254,7 @@ export const faqSections: FaqSection[] = [
   },
   {
     title: '8. Children & Safety',
+    accentClassName: 'bg-amber-700',
 
     items: [
       {
@@ -234,6 +273,7 @@ export const faqSections: FaqSection[] = [
   },
   {
     title: '9. Legal & Usage',
+    accentClassName: 'bg-gray-500',
 
     items: [
       {
@@ -253,6 +293,7 @@ export const faqSections: FaqSection[] = [
   },
   {
     title: '10. Support',
+    accentClassName: 'bg-pink-200',
 
     items: [
       {

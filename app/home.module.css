@@ -1,0 +1,9 @@
+/* The navigation sits outside the page component. Scope its inherited type
+   to the English homepage while preserving the shared locale fallbacks. */
+:global(body):lang(en):has(.featuredFaq) {
+  font-family: 'YMI Fredoka', ui-rounded, system-ui, sans-serif;
+}
+
+.featuredFaq {
+  composes: roundedType from '../components/FaqList.module.css';
+}

@@ -227,7 +227,7 @@ export const Hero: React.FC = () => {
                 <Button
                   onClick={goToBooks}
                   size="lg"
-                  className="relative px-10 rounded-full bg-[#2a1a0d] hover:bg-[#3d2714] text-white font-bold shadow-[0_10px_36px_rgba(42,26,13,0.38)] border-0 overflow-hidden group"
+                  className="relative px-10 rounded-full bg-[#2a1a0d] hover:bg-[#3d2714] text-white font-semibold shadow-[0_10px_36px_rgba(42,26,13,0.38)] border-0 overflow-hidden group"
                 >
                   <span className="relative z-10 flex items-center justify-center gap-2.5">
                     {t('hero.cta')}
