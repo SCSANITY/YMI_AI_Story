@@ -430,7 +430,7 @@ html:lang(zh) :is(#personal .note,#personal .remember,#resumeGift .review-body,#
 }
 
 /* Reading paper above the active gift step. */
-dialog.gift-reader {position:fixed;inset:0 0 0 auto;margin:0;width:min(510px,94vw);height:100dvh;max-height:none;max-width:none;box-sizing:border-box;padding:0;background:#fffcf3;color:#304739;border:0;border-left:1px solid #c5b691;border-radius:18px 0 0 18px;box-shadow:-12px 0 52px #122a202b;}
+dialog.gift-reader {position:fixed;inset:0 max(3vw,16px) 0 auto;margin:auto 0;width:min(790px,94vw);height:fit-content;max-height:min(84dvh,900px);max-width:none;box-sizing:border-box;padding:0;background:#fffcf3;color:#304739;overflow:hidden;border:1px solid #c5b691;border-radius:32px;corner-shape:squircle;box-shadow:-12px 0 52px #122a202b;}
 .gift-reader[open] {display:flex;flex-direction:column;}
 .gift-reader::backdrop {background:#14282066;backdrop-filter:blur(2px);}
 .gift-reader header {position:static;display:flex;align-items:center;justify-content:space-between;gap:18px;padding:22px 26px;background:#f4eedb;border-bottom:1px solid #d9ceb1;}
@@ -448,7 +448,20 @@ dialog.gift-reader {position:fixed;inset:0 0 0 auto;margin:0;width:min(510px,94v
 .gift-reader summary,.gift-reader-source {display:list-item;padding:12px 0;}
 .gift-reader-source {display:inline-block;}
 @media(max-width:650px){
- dialog.gift-reader {inset:auto 0 0;width:100%;height:auto;max-height:83dvh;border:0;border-top:1px solid #c5b691;border-radius:20px 20px 0 0;}
+ dialog.gift-reader {inset:auto 0 max(14px,env(safe-area-inset-bottom)) 0;margin:0 auto;width:94vw;height:fit-content;max-height:80dvh;border-radius:26px;--reader-away:translateY(calc(100% + max(20px,env(safe-area-inset-bottom))));}
  .gift-reader header {padding:12px 18px;}
  .gift-reader-body {padding:14px 18px max(22px,env(safe-area-inset-bottom));}
+}
+.gift-reader {--reader-away:translateX(calc(100% + max(3vw,16px))); }
+.gift-reader header {margin:0;width:100%;flex-shrink:0;}
+.gift-reader[open] {transform:translate(0);transition:transform 320ms cubic-bezier(.22,.8,.22,1);}
+.gift-reader[open][data-closing] {transform:var(--reader-away);transition-duration:230ms;transition-timing-function:cubic-bezier(.45,0,.8,.4);}
+.gift-reader[open]::backdrop {opacity:1;transition:opacity 220ms ease;}
+.gift-reader[data-closing]::backdrop {opacity:0;}
+@starting-style {
+  .gift-reader[open] {transform:var(--reader-away);}
+  .gift-reader[open]::backdrop {opacity:0;}
+}
+@media(prefers-reduced-motion:reduce){
+ .gift-reader[open],.gift-reader[open]::backdrop {transition:none;}
 }

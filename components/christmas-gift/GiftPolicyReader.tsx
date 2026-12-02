@@ -50,19 +50,28 @@ export function GiftPolicyReader({ tray }: { tray:RefObject<HTMLDivElement | nul
     }).catch(() => { if (!controller.signal.aborted) setFailed(true) })
     return () => {controller.abort(); observer.disconnect()}
   },[entry,tray])
+  async function dismiss() {
+    const panel = dialog.current
+    if (!panel?.open || panel.dataset.closing) return
+    panel.dataset.closing = 'true'
+    // Keep the dialog modal until the return journey finishes, including rapid reversals.
+    await Promise.allSettled(panel.getAnimations().map(animation => animation.finished))
+    if (panel.open) panel.close()
+  }
   if (!entry) return null
   const copy = labels[entry.locale]
   const doc = entry.topic === 'impact' ? null : snapshot?.documents[entry.topic]
   const sections = doc?.sections ?? snapshot?.footerContent.impact ?? []
   const photo = entry.topic === 'privacy' ? sections.find(s => /photo/i.test(s.title ?? '')) : null
   return <dialog className="gift-reader" ref={dialog} aria-labelledby="gift-reader-title"
+    onCancel={event => {event.preventDefault();void dismiss()}}
     onClose={() => {setEntry(null);entry.link.focus({preventScroll:true})}}
     onClick={e => {if(e.target === dialog.current) {
       const box = e.currentTarget.getBoundingClientRect()
-      if(e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) dialog.current?.close()
+      if(e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) void dismiss()
     }}}>
     <header><h2 id="gift-reader-title">{entry.link.textContent}</h2>
-      <button type="button" aria-label={copy[0]} onClick={() => dialog.current?.close()} autoFocus>×</button></header>
+      <button type="button" aria-label={copy[0]} onClick={dismiss} autoFocus>×</button></header>
     <div className="gift-reader-body">
       {entry.topic === 'shipping' && freight && <aside><strong>{copy[2]}</strong><span>{freight}</span></aside>}
       {!snapshot && <p role="status">{failed ? copy[5] : copy[4]}</p>}
