@@ -11,7 +11,7 @@
 <button class="door right" aria-label="Open the Christmas gift box"><span class="print"></span><span class="grip"></span></button></div>
 <template id="face"><span class="cover"><canvas aria-hidden="true"></canvas><span class="inscription"><span class="brand"><span>YMI</span><span>STORY</span></span><span class="star">✦</span><strong>The Christmas<br><i>Gift Box</i></strong><span class="promise">A Personalised Christmas Book &amp; Song</span><span class="popfoil"><span>POP-UP</span><span>SHOP</span></span></span><span class="invite">PULL TO OPEN</span></span></template>
 <audio id="audio" preload="metadata" src="/gifts/christmas/christmas-song-55s.m4a"></audio>
-<dialog id="sheet" aria-label="Personalise your gift"><div class="bar"><span>YMI Story <i>/</i> Personalise your gift</span><button type="button" id="back" aria-label="Close and return to the box">×</button></div><form id="order" class="spread" novalidate><div class="gift-heading">
+<dialog id="sheet" aria-label="Personalise your gift"><div class="bar"><span>YMI Story <i>/</i> Personalise your gift</span><button type="button" id="back" class="gift-dismiss" aria-label="Close and return to the box"></button></div><form id="order" class="spread" novalidate><div class="gift-heading">
   <img id="sample" alt="Sample book cover">
   <h2 id="title" tabindex="-1"></h2>
   <ol class="steps" aria-label="Gift checkout">
@@ -66,7 +66,7 @@
 <div id="shippingTools"><div class="checkout-tools"><div class="money gift-picker" id="currencyPicker"><label id="currencyLabel" for="currencyTrigger">Currency</label><button type="button" id="currencyTrigger" class="gift-select-trigger" role="combobox" aria-labelledby="currencyLabel currencyName" aria-expanded="false" aria-controls="currencyList"><img id="currencyFlag" alt="" hidden><span id="currencyName"></span><i class="gift-chevron" aria-hidden="true"></i></button><span id="currencyList" role="listbox" aria-label="Currency" hidden></span><select id="currency" hidden aria-hidden="true" tabindex="-1"><option>USD</option><option>HKD</option><option>EUR</option><option>GBP</option><option>JPY</option><option>AUD</option><option>CAD</option><option>SGD</option><option>KRW</option><option>CNY</option></select></div></div></div>
 <span role="status" data-quote-status></span> <button type="button" data-retry-price hidden>Retry price</button><div class="step-actions"><button type="button" id="previousGift">Back to gift details</button><button type="submit" class="primary">Review my order</button></div>
 </section></form>
-<dialog id="review" aria-labelledby="reviewHeading"><div class="review-heading"><h2 id="reviewHeading">Review your gift</h2><button type="button" id="reviewClose" aria-label="Close gift review"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div><div class="review-body"><div class="proof gift-item">
+<dialog id="review" aria-labelledby="reviewHeading"><div class="review-heading"><h2 id="reviewHeading">Review your gift</h2><button type="button" id="reviewClose" class="gift-dismiss" aria-label="Close gift review"></button></div><div class="review-body"><div class="proof gift-item">
   <img id="reviewCover" alt="">
   <div class="gift-item-name"><strong id="reviewTitle"></strong><div class="gift-child"><img id="reviewPhoto" alt="Selected photo"><span><small>Personalised for</small> <span id="proofName"></span></span></div></div>
   <div class="gift-quantity" role="group" aria-labelledby="quantityLabel"><span id="quantityLabel">Quantity</span>
@@ -76,6 +76,6 @@
 <a class="giving-link" href="https://www.ymistory.com/impact" target="_blank" rel="noopener">1% for children in need</a><div class="actions"><button id="edit">Edit details</button><button class="primary" id="pay" disabled>Continue to payment</button></div></div></dialog>
 </dialog>
 
-<dialog id="resumeGift" aria-labelledby="resumeTitle"><div class="review-heading"><h2 id="resumeTitle">Review your gift</h2></div>
+<dialog id="resumeGift" aria-labelledby="resumeTitle"><div class="review-heading"><h2 id="resumeTitle">Review your gift</h2><button type="button" id="resumeDismiss" class="gift-dismiss" aria-label="Close and return to the box"></button></div>
 <div class="review-body"><p id="resumeReference" role="status"></p><dl class="price-list" id="resumeSummary"></dl>
 <div class="actions"><button type="button" id="resumeClose">Back to gift box</button><button type="button" class="primary" id="resumePay" disabled>Continue to payment</button></div></div></dialog>

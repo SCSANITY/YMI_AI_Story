@@ -71,7 +71,7 @@ export function GiftPolicyReader({ tray }: { tray:RefObject<HTMLDivElement | nul
       if(e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) void dismiss()
     }}}>
     <header><h2 id="gift-reader-title">{entry.link.textContent}</h2>
-      <button type="button" aria-label={copy[0]} onClick={dismiss} autoFocus>×</button></header>
+      <button type="button" className="gift-dismiss" aria-label={copy[0]} onClick={dismiss} autoFocus /></header>
     <div className="gift-reader-body">
       {entry.topic === 'shipping' && freight && <aside><strong>{copy[2]}</strong><span>{freight}</span></aside>}
       {!snapshot && <p role="status">{failed ? copy[5] : copy[4]}</p>}

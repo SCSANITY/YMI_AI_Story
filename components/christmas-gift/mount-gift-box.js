@@ -728,7 +728,7 @@ if (resumeId) {
   const endpoint = '/api/christmas-gift/resume?order=' + encodeURIComponent(resumeId);
   dialog.showModal();
   status.textContent=translate('Loading your gift order…');
-  byId('resumeClose').onclick=()=>dialog.close();
+  byId('resumeDismiss').onclick=byId('resumeClose').onclick=()=>dialog.close();
   dialog.onclose=()=>{
     const url=new URL(location.href);url.searchParams.delete('resume');history.replaceState(history.state,'',url);
   };
