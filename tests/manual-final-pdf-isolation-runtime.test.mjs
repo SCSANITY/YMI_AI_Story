@@ -494,7 +494,10 @@ for (const format of ['digital', 'basic', 'supreme']) {
 }
 
 test('Christmas gift payment replay creates one Final for any number of copies and requests no customer materials', async () => {
-  for (const [format, quantity] of [['softcover', 3], ['digital', 1]]) {
+  for (const [format, quantity, language, displayed] of [
+    ['softcover',3,'de','German'], ['digital',1,'fr','French'], ['softcover',1,'zh-Hans','Simplified Chinese'],
+    ['digital',1,'es','Spanish'], ['softcover',1,'zh-Hant','Traditional Chinese'], ['digital',1,'en','English'],
+  ]) {
     const h = makeHarness()
     h.rows.templates = [{ template_id: 'Christmasboy_story', default_config_path: 'synthetic' }]
     Object.assign(h.rows.orders[0], { order_status: 'unpaid', payment_id: randomUUID() })
@@ -503,7 +506,7 @@ test('Christmas gift payment replay creates one Final for any number of copies a
       product_type: format === 'digital' ? 'ebook' : 'physical', package_type: format,
       status: 'ordered', quantity, price_at_purchase: 10,
       creations: { template_id: 'Christmasboy_story', customize_snapshot: {
-        source: 'christmas-gift', bookType: format, storagePath: 'synthetic/child.png',
+        source: 'christmas-gift', bookType: format, storagePath: 'synthetic/child.png', textOverrides:{language},
       } },
     })
     const fulfill = h.load('src/lib/orderFulfillment.ts').finalizeOrderPayment
@@ -511,13 +514,15 @@ test('Christmas gift payment replay creates one Final for any number of copies a
     for (let attempt = 0; attempt < 2; attempt++) {
       const result = await fulfill({ orderId: h.orderId, customerId: 'customer', email: 'buyer@example.test',
         provider: 'stripe', amount: quantity * unit / 100, currency:'HKD',
-        shippingRateSnapshot:{bookLanguage:'en',songLanguage:'en',currency:'HKD',unit,quantity,shippingDueNow:0,total:unit*quantity} })
+        shippingRateSnapshot:{bookLanguage:language,currency:'HKD',unit,quantity,shippingDueNow:0,total:unit*quantity} })
       assert.equal(result.hasBookMaterials, false)
       assert.equal(result.status, 'paid')
       assert.equal(h.confirmations.at(-1).items[0].unitPrice,unit/100)
       assert.equal(h.confirmations.at(-1).total,quantity*unit/100)
     }
     assert.equal(h.rows.final_jobs.length, 1)
+    assert.equal(h.rows.jobs[0].story_language, displayed)
+    assert.equal(h.rows.jobs[0].input_snapshot.text_overrides.language, displayed)
     assert.equal(h.rows.final_jobs[0].pdf_only, format === 'digital')
     assert.equal(h.rows.final_job_pages.length, 31)
     assert.equal(h.rows.cart_items[0].quantity, quantity)

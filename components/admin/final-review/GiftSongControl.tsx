@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 
 type Song = {
-  brief: { song_style: string; song_ideas: string; song_language: string }
+  brief: { song_style: string; song_ideas: string }
   revision: number
   editable: boolean
   current: string | null
@@ -59,10 +59,7 @@ export function GiftSongControl({ job }: { job: string }) {
       <h3 className="font-semibold">Christmas song</h3>
       {song && (
         <>
-          <p className="text-sm">
-            {song.brief.song_style} ?{' '}
-            {song.brief.song_language === 'en' ? 'English' : song.brief.song_language}
-          </p>
+          <p className="text-sm">{song.brief.song_style}</p>
           {song.brief.song_ideas && <p className="whitespace-pre-wrap text-sm">{song.brief.song_ideas}</p>}
           <p className="text-sm">
             {song.current

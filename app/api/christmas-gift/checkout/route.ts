@@ -25,7 +25,6 @@ export async function POST(request: Request) {
     if (!isUuid(b.faceAssetId)) return invalid('photo')
     if (b.consentVersion !== 'gift-photo-v1') return invalid('consent')
     if (typeof b.child !== 'string' || !b.child.trim() || b.child.trim().length > 80) return invalid('child')
-    if (!Number.isSafeInteger(b.age) || b.age < 0 || b.age > 2147483647) return invalid('age')
     if (!styles.has(b.songStyle)) return invalid('songStyle')
     if (typeof b.songIdeas !== 'string') return invalid('songIdeas')
     if (typeof b.email !== 'string' || b.email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email.trim())) return invalid('email')
@@ -61,7 +60,8 @@ export async function POST(request: Request) {
       p_face: b.faceAssetId,
       p_consent: b.consentVersion,
       p_child: b.child.trim(),
-      p_age: b.age,
+      // Earlier tabs may replay an existing checkout. Its original request hash includes age.
+      p_age: Number.isInteger(b.age) && b.age >= 0 && b.age <= 2147483647 ? b.age : null,
       p_style: b.songStyle,
       p_ideas: ideas,
       p_email: b.email.trim().toLowerCase(),

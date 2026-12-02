@@ -1,14 +1,14 @@
 import { DEFAULT_EXCHANGE_RATES } from '@/lib/i18n-config'
 import { convertUsdToCurrency, fromMinorUnit, toMinorUnit, type CheckoutCurrency } from '@/lib/locale-pricing'
 
-export const GIFT_LANGUAGES = { bookLanguage: 'en', songLanguage: 'en' } as const
+import { giftLanguage } from '@/lib/christmas-gift-languages'
 
 // The checkout RPC saves this same minor-unit quote on the order and purchase receipt.
 export function readGiftOrderAmounts(snapshot: unknown, currency: CheckoutCurrency, quantity: number) {
   if (!snapshot || typeof snapshot !== 'object') return null
   const quote = snapshot as Record<string, unknown>
   const {unit, total, shippingDueNow} = quote
-  if (quote.bookLanguage !== 'en' || quote.songLanguage !== 'en' || quote.currency !== currency ||
+  if (!giftLanguage(quote.bookLanguage) || quote.currency !== currency ||
       quote.quantity !== quantity || typeof unit !== 'number' || !Number.isSafeInteger(unit) || unit <= 0 ||
       typeof shippingDueNow !== 'number' || !Number.isSafeInteger(shippingDueNow) || shippingDueNow < 0 ||
       typeof total !== 'number' || !Number.isSafeInteger(total) || (quote.voucher === 'gift-order-usd-one' ? currency !== 'USD' || total !== 100 : total !== unit * quantity + shippingDueNow)) return null

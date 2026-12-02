@@ -109,7 +109,7 @@ test('digital totals use rounded catalog units for both stories and all currenci
     const quote = await (await post(h, { ...input, currency, story: 'Christmasgirl_story', edition: 'PDF', destination: null })).json()
     assert.equal(quote.unit, prices.PDF)
     assert.equal(quote.bookLanguage, 'en')
-    assert.equal(quote.songLanguage, 'en')
+    assert.equal(quote.songLanguage, undefined)
     assert.equal(quote.total, 3 * prices.PDF)
     assert.equal(quote.shippingMode, 'digital')
   }
@@ -121,5 +121,18 @@ test('invalid selections and client price or coupon overrides cannot obtain a qu
     { edition: 'Hardcover' }, { currency: 'ZZZ' }, { discountCode: 'SERENDIPITY110' },
     { shippingAmountUsd: 0 }, { destination: {} }]) {
     assert.equal((await post(h, { ...input, ...patch })).status, 'discountCode' in patch ? 409 : 400)
+  }
+})
+
+test('gift book language survives quoting without assigning a song language or changing the price', async () => {
+  const h = shippingHarness()
+  for (const code of ['en','zh-Hant','zh-Hans','es','fr','de']) {
+    const result = await post(h, {...input, bookLanguage:code})
+    assert.equal(result.status, 200)
+    const quote = await result.json()
+    assert.deepEqual([quote.bookLanguage,quote.songLanguage,quote.total],[code,undefined,59700])
+  }
+  for (const invalid of [null, 'it', 'constructor']) {
+    assert.equal((await post(h, {...input, bookLanguage:invalid})).status,400)
   }
 })

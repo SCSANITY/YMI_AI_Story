@@ -1,3 +1,4 @@
+import { giftLanguageOptions as languageOptions, giftLanguage } from '@/lib/christmas-gift-languages'
 import { resolveCurrencyRegionOption } from '@/lib/currency-regions'
 import { bindGiftPicker } from './gift-picker'
 import { recipientAddressIssue } from '@/lib/shipping-address'
@@ -10,20 +11,15 @@ export function mountGiftBox(container) {
   const preparation = createPhotoPreparation(createBrowserPhotoWorker());
   const previousLanguage = document.documentElement.lang;
   let disposed = false;
-let language = 'en';
+let language = 'en', bookLanguage = 'en';
 try {
   const saved = localStorage.getItem('ymi-giftbox-ui');
-  if (['en','zh-Hant','zh-Hans'].includes(saved)) language = saved;
+  if (giftLanguage(saved)) language = saved;
 } catch {}
 function translate(key) {
   if (language === 'en' || !Object.hasOwn(translations,key)) return key;
-  return translations[key][language === 'zh-Hant' ? 0 : 1];
+  return translations[key][languageOptions.findIndex(option => option.value === language) - 1];
 }
-const languageOptions = [
-  {value:'en', label:'English', short:'EN'},
-  {value:'zh-Hant', label:'繁體中文', short:'繁中'},
-  {value:'zh-Hans', label:'简体中文', short:'简中'},
-];
 let selectLanguage;
 function initLanguages(){
  const renderers=[];
@@ -48,7 +44,8 @@ function initLanguages(){
    playing(!audio.paused);socialPrompt();updateCount();
    if(chosen)byId('title').textContent=translate(chosen);
    refreshFieldError();
-   byId('languageName').textContent = languageOptions.find(o => o.value === language).short;
+   byId('languageName').textContent = giftLanguage(language).short;
+   byId('bookLanguageName').textContent = giftLanguage(bookLanguage).label;
    const selectedRegion = giftCountryCode();
    const regions = new Intl.DisplayNames([language], {type:'region'});
    for (const option of byId('countryOptions').options) {
@@ -176,7 +173,11 @@ const cleanupPickers = [
   bindGiftPicker({root:byId('languagePicker'),trigger:byId('langSwitch'),list:byId('languageList'),
     options:() => languageOptions, current:() => language, choose:o => selectLanguage(o.value)}),
   bindGiftPicker({root:byId('bookPicker'),trigger:byId('bookLanguage'),list:byId('bookList'),
-    options:() => [{value:'en',label:translate('English')}],current:() => 'en',choose:() => {}}),
+    options:() => languageOptions,current:() => bookLanguage,choose:option => {
+      bookLanguage = option.value;
+      byId('bookLanguageName').textContent = option.label;
+      updateCheckout();
+    }}),
   bindGiftPicker({root:byId('countryPicker'),trigger:byId('country'),arrow:byId('countryArrow'),list:byId('countryList'),
     options:() => Array.from(byId('countryOptions').options,o => ({value:o.value,label:o.label,region:o.dataset.region})),
     current:() => Array.from(byId('countryOptions').options).find(o => o.dataset.region === giftCountryCode())?.value,
@@ -193,7 +194,7 @@ function quoteInput() {
   if (!catalog || !chosen || !form.edition.value) return null;
   const input = {
     story: document.querySelector('[data-book="' + chosen + '"]').dataset.story,
-    edition: form.edition.value, quantity, currency: byId('currency').value,
+    edition: form.edition.value, bookLanguage, quantity, currency: byId('currency').value,
   };
   if (activeCode) input.discountCode = activeCode;
   if (input.edition === 'PDF') return input;
@@ -397,7 +398,7 @@ function validationMessage(field) {
   if (field.id === 'country' && validity.customError) return translate('Select a listed destination.');
   if (validity.badInput || validity.rangeUnderflow || validity.stepMismatch) return translate('Enter a whole number of 0 or more.');
   if ((validity.typeMismatch || validity.patternMismatch) && field.type === 'email') return translate('Enter a valid email address.');
-  if (field.type === 'file') return translate(field.files.length ? photoMessage : 'Choose a photo of your child.');
+  if (field.type === 'file') return translate(field.files.length ? photoMessage : 'Please choose a photo.');
   if (field.id === 'photoConsent') return translate('Confirm permission to use this photo.');
   if (field.name === 'styleChoice') return translate('Choose a song style.');
   if (field.name === 'edition') return translate('Choose a book edition.');
@@ -585,7 +586,7 @@ form.onsubmit=e=>{e.preventDefault();if (!validateStep()) return;const edition=f
   }
   if (edition === 'Softcover' && !giftQuote) return;
   const summary=byId('summary');summary.replaceChildren();
-  for(const [label,value] of [['Edition',edition],['Book language',translate('English')],['Child',byId('kid').value+' · '+byId('age').value],['Song language',translate('English')],['Song style',form.elements.styleChoice.value],['Song ideas',byId('ideas').value],['Email',byId('email').value],['Phone number',edition==='Softcover'?byId('phone').value.trim():''],['Shipping',edition==='Softcover'?['recipient','lastName','company','addr','unit','line3','city','region','postcode','country'].map(id=>byId(id).value.trim()).filter(Boolean).join(', '):'']]){
+  for(const [label,value] of [['Edition',edition],['Book language',giftLanguage(bookLanguage).label],['Name',byId('kid').value],['Song style',form.elements.styleChoice.value],['Song ideas',byId('ideas').value],['Email',byId('email').value],['Phone number',edition==='Softcover'?byId('phone').value.trim():''],['Shipping',edition==='Softcover'?['recipient','lastName','company','addr','unit','line3','city','region','postcode','country'].map(id=>byId(id).value.trim()).filter(Boolean).join(', '):'']]){
     if(!value)continue;const term=document.createElement('dt'),detail=document.createElement('dd');term.textContent=translate(label);detail.textContent=['Story','Edition','Song style'].includes(label)?translate(value):value;summary.append(term,detail)
   }
   const extras = edition === 'Softcover' ? [['Recipient email (optional)',byId('recipientEmail').value],['VAT number',byId('vat').value],['EORI number',byId('eori').value],['IOSS number',byId('ioss').value]] : [];
@@ -615,7 +616,7 @@ byId('pay').onclick = async () => {
   const expectedTotalMinor = method ? giftQuote.methods.find(option => option.code === method)?.total : giftQuote.total;
   const value = id => byId(id).value.trim();
   const address = selection.edition === 'Softcover' ? readAddress() : {};
-  const details = { selection, method, expectedTotalMinor, address, child:value('kid'), age:Number(value('age')),
+  const details = { selection, method, expectedTotalMinor, address, child:value('kid'),
     songStyle:form.elements.styleChoice.value, songIdeas:value('ideas'), email:value('email'), consentVersion:'gift-photo-v1' };
   startingPayment = true;
   review.inert = true;

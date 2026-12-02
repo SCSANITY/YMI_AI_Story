@@ -1,5 +1,6 @@
 export function bindGiftPicker({root, trigger, list, arrow, options, current, choose, emptyText}) {
   const editable = trigger.tagName === 'INPUT';
+  const languagePicker = root.id === 'languagePicker' || root.id === 'bookPicker';
   const lifetime = new AbortController();
   const listen = (el, type, fn, capture = false) =>
     el.addEventListener(type, fn, {signal:lifetime.signal, capture});
@@ -15,11 +16,12 @@ export function bindGiftPicker({root, trigger, list, arrow, options, current, ch
     const left = viewport?.offsetLeft ?? 0;
     const width = viewport?.width ?? document.documentElement.clientWidth;
     const bottom = top + (viewport?.height ?? window.innerHeight);
-    const menuWidth = Math.min(width - 24, Math.max(anchor.width, 164));
+    const menuWidth = Math.min(width - 24, Math.max(anchor.width, root.id === 'languagePicker' ? 208 : 164));
     const below = bottom - anchor.bottom - 12, above = anchor.top - top - 12;
-    const up = below < Math.min(224, list.scrollHeight + 2) && above > below;
+    const menuHeight = languagePicker ? 286 : 246;
+    const up = below < Math.min(menuHeight, list.scrollHeight + 2) && above > below;
     list.style.width = menuWidth + 'px';
-    list.style.maxHeight = Math.min(246, Math.max(50, up ? above : below)) + 'px';
+    list.style.maxHeight = Math.min(menuHeight, Math.max(50, up ? above : below)) + 'px';
     list.style.left = Math.max(left + 8, Math.min(root.id === 'languagePicker' ? anchor.right - menuWidth : anchor.left, left + width - menuWidth - 8)) + 'px';
     list.style.top = (up ? anchor.top - list.offsetHeight - 5 : anchor.bottom + 5) + 'px';
   }
@@ -57,7 +59,7 @@ export function bindGiftPicker({root, trigger, list, arrow, options, current, ch
         const flag = document.createElement('img');
         flag.alt = ''; flag.src = '/flags/' + o.region.toLowerCase() + '.svg'; row.append(flag);
       }
-      if (root.id === 'languagePicker') row.lang = o.value;
+      if (languagePicker) row.lang = o.value;
       row.append(document.createTextNode(o.label));list.append(row);
     }
     if (!visible.length) list.textContent = emptyText();

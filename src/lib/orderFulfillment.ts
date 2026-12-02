@@ -4,6 +4,7 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { sendOrderConfirmationEmail } from '@/lib/email'
 import { mapBookTypeToDisplay } from '@/lib/bookType'
 import { hasBookMaterialFields } from '@/lib/order-materials'
+import { giftLanguage } from '@/lib/christmas-gift-languages'
 import { readGiftOrderAmounts } from '@/lib/christmas-gift-pricing'
 import { convertUsdToCurrency, normalizeCheckoutCurrency } from '@/lib/locale-pricing'
 import { normalizeOrderStatus, type OrderStatus } from '@/lib/order-status'
@@ -829,9 +830,11 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
           creation?.customize_snapshot?.textOverrides ??
           creation?.customize_snapshot?.text_overrides ??
           null
-        const finalTextOverrides = forceEnglishTextOverrides(
-          item.package_type ? { ...rawTextOverrides, book_type: item.package_type } : rawTextOverrides
-        )
+        const text = item.package_type ? { ...rawTextOverrides, book_type: item.package_type } : rawTextOverrides
+        const isGift = creation.customize_snapshot?.source === 'christmas-gift'
+        const giftLocale = isGift ? giftLanguage(rawTextOverrides?.language ?? 'en') : undefined
+        if (isGift && !giftLocale) throw new Error('Invalid gift book language')
+        const finalTextOverrides = giftLocale ? { ...text, language: giftLocale.production } : forceEnglishTextOverrides(text)
 
         jobsToInsert.push({
           owner_type: 'customer',
@@ -840,7 +843,7 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
           creation_id: item.creation_id,
           template_id: creation.template_id,
           job_type: 'final',
-          story_language: normalizeStoryLanguage(finalTextOverrides?.language),
+          story_language: giftLocale?.production ?? normalizeStoryLanguage(finalTextOverrides?.language),
           selected_book_type: mapBookTypeToDisplay(item.package_type ??
             creation?.customize_snapshot?.textOverrides?.book_type ??
               creation?.customize_snapshot?.text_overrides?.book_type ??
@@ -849,6 +852,7 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
           status: initialFinalProductionStatus(newFinalProductionMode!),
           ...(newFinalProductionMode === 'manual' ? { output_assets: resolvedConfig.finalOutputAssets } : {}),
           input_snapshot: {
+            ...(isGift ? { source: 'christmas-gift' } : {}),
             final_production_mode: newFinalProductionMode,
             face_source_path: storagePath ? `raw-private/${storagePath}` : null,
             config_url: resolvedConfig.configUrl,

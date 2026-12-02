@@ -8,6 +8,9 @@ import { ReadingSections } from '@/components/legal/ReadingSections'
 const topics = { '/privacy':'privacy', '/shipping-policy':'shipping', '/refund-policy':'refund', '/impact':'impact' } as const
 type Topic = typeof topics[keyof typeof topics]
 const labels = {
+  es: ['Cerrar','Abrir página completa','Este pedido','Leer la política completa','Cargando…','No se ha podido cargar el contenido.','Texto en inglés','En vigor desde','Versión'],
+  fr: ['Fermer','Ouvrir la page complète','Cette commande','Lire le texte intégral','Chargement…','Impossible de charger le contenu.','Texte en anglais','En vigueur depuis le','Version'],
+  de: ['Schließen','Ganze Seite öffnen','Diese Bestellung','Vollständige Richtlinie lesen','Wird geladen…','Der Inhalt konnte nicht geladen werden.','Englischer Originaltext','Gültig ab','Version'],
   en: ['Close', 'Open full page', 'This order', 'Read the full policy', 'Loading…', 'Content could not be loaded.', 'English', 'Effective', 'Version'],
   'zh-Hant': ['關閉','開啟完整頁面','這筆訂單','閱讀完整政策','載入中…','暫時無法載入內容。','英文正文','生效日期','版本'],
   'zh-Hans': ['关闭','打开完整页面','这笔订单','阅读完整政策','加载中…','暂时无法加载内容。','英文正文','生效日期','版本'],
@@ -31,7 +34,7 @@ export function GiftPolicyReader({ tray }: { tray:RefObject<HTMLDivElement | nul
       const lang = document.documentElement.lang
       setSnapshot(null)
       setFailed(false)
-      setEntry({topic,link,locale:lang === 'zh-Hans' || lang === 'zh-Hant' ? lang : 'en'})
+      setEntry({topic,link,locale:Object.hasOwn(labels,lang) ? lang as keyof typeof labels : 'en'})
     }
     root?.addEventListener('click',activate)
     return () => root?.removeEventListener('click',activate)

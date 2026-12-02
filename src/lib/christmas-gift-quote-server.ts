@@ -1,5 +1,6 @@
 import { CURRENCY_GROUP_ORDER } from '@/lib/currency-regions'
-import { GIFT_LANGUAGES, giftAmountMinor, giftCatalogPrices } from '@/lib/christmas-gift-pricing'
+import { giftLanguage } from '@/lib/christmas-gift-languages'
+import { giftAmountMinor, giftCatalogPrices } from '@/lib/christmas-gift-pricing'
 import { calculateShippingQuote } from '@/lib/shipping-quote-server'
 import { parseCartItemQuantity } from '@/lib/cart-quantity'
 import { DEFAULT_EXCHANGE_RATES } from '@/lib/i18n-config'
@@ -14,6 +15,7 @@ export class GiftCheckoutError extends Error {
   }
 }
 export type GiftSelection = {
+  bookLanguage?: string
   story: string
   edition: string
   quantity: number
@@ -25,9 +27,10 @@ export async function calculateGiftQuote(body: GiftSelection) {
     !body ||
     !['Christmasboy_story', 'Christmasgirl_story'].includes(body.story) ||
     !['Softcover', 'PDF'].includes(body.edition) ||
+    (body.bookLanguage !== undefined && !giftLanguage(body.bookLanguage)) ||
     !Number.isInteger(body.quantity) ||
     !CURRENCY_GROUP_ORDER.includes(body.currency) ||
-    Object.keys(body).some((key) => !['story', 'edition', 'quantity', 'currency', 'destination'].includes(key))
+    Object.keys(body).some((key) => !['story', 'edition', 'quantity', 'currency', 'destination', 'bookLanguage'].includes(key))
   ) {
     throw new GiftCheckoutError('invalid_selection', 400)
   }
@@ -39,7 +42,7 @@ export async function calculateGiftQuote(body: GiftSelection) {
   }
   const unit = giftCatalogPrices(body.currency)[body.edition as 'PDF' | 'Softcover']
   const subtotal = unit * quantity
-  const line = { ...GIFT_LANGUAGES, currency: body.currency, unit, quantity, subtotal }
+  const line = { bookLanguage: body.bookLanguage ?? 'en', currency: body.currency, unit, quantity, subtotal }
   if (body.edition === 'PDF') return { ...line, shippingMode: 'digital' as const, total: subtotal }
   const d = body.destination
   if (

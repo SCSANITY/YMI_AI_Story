@@ -91,7 +91,7 @@ export interface Book {
   magicAttributes?: MagicAttribute[];
 }
 
-export type StoryLanguage = 'English' | 'Simplified Chinese' | 'Traditional Chinese' | 'Spanish';
+export type StoryLanguage = 'English' | 'Simplified Chinese' | 'Traditional Chinese' | 'Spanish' | 'French' | 'German';
 
 export interface PersonalizationData {
   childName: string;

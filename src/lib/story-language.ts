@@ -8,7 +8,7 @@ export function normalizeStoryLanguage(value: unknown): StoryLanguage {
     raw === 'simplified chinese' ||
     raw === 'chinese simplified' ||
     raw === 'cn_s' ||
-    raw === 'zh-cn' ||
+    raw === 'zh-cn' || raw === 'zh-hans' ||
     raw === 'simplified'
   ) {
     return 'Simplified Chinese'
@@ -17,7 +17,7 @@ export function normalizeStoryLanguage(value: unknown): StoryLanguage {
     raw === 'traditional chinese' ||
     raw === 'chinese' ||
     raw === 'cn_t' ||
-    raw === 'zh-hk' ||
+    raw === 'zh-hk' || raw === 'zh-hant' ||
     raw === 'traditional'
   ) {
     return 'Traditional Chinese'
@@ -25,6 +25,8 @@ export function normalizeStoryLanguage(value: unknown): StoryLanguage {
   if (raw === 'spanish' || raw === 'es') {
     return 'Spanish'
   }
+  if (raw === 'fr' || raw === 'french') return 'French'
+  if (raw === 'de' || raw === 'german') return 'German'
   return DEFAULT_STORY_LANGUAGE
 }
 

@@ -19,7 +19,7 @@ async function songState(job: string) {
   if (!book || !isGiftCreation(book.creations)) return null
   const purchase = await supabaseAdmin
     .from('book_song_purchases')
-    .select('song_style,song_ideas,song_language')
+    .select('song_style,song_ideas')
     .eq('cart_item_id', book.cart_item_id)
     .eq('order_id', book.order_id)
     .maybeSingle()
