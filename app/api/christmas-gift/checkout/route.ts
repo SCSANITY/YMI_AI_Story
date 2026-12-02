@@ -49,6 +49,9 @@ export async function POST(request: Request) {
     const {quote, code} = await quoteGiftSelection(selection)
     const q = selectedGiftQuote(quote, b.method)
     if (q.total !== b.expectedTotalMinor) return reply({ error: 'quote_changed' }, 409)
+    // Old open tabs must reproduce the age and English song key in their original request hash.
+    const legacyAge = selection.bookLanguage === undefined && Number.isInteger(b.age) && b.age >= 0 && b.age <= 2147483647 ? b.age : null
+    const frozenQuote = legacyAge === null ? q : { ...q, songLanguage: 'en' }
     const { data: orderId, error } = await supabaseAdmin.rpc(code ? 'submit_book_song_order' : 'start_book_song_order', {
       ...(code ? { p_use_voucher: true } : {}),
       p_attempt: b.attemptId,
@@ -60,13 +63,12 @@ export async function POST(request: Request) {
       p_face: b.faceAssetId,
       p_consent: b.consentVersion,
       p_child: b.child.trim(),
-      // Earlier tabs may replay an existing checkout. Its original request hash includes age.
-      p_age: Number.isInteger(b.age) && b.age >= 0 && b.age <= 2147483647 ? b.age : null,
+      p_age: legacyAge,
       p_style: b.songStyle,
       p_ideas: ideas,
       p_email: b.email.trim().toLowerCase(),
       p_address: address,
-      p_quote: code ? {...q, _code:code} : q,
+      p_quote: code ? {...frozenQuote, _code:code} : frozenQuote,
     })
     if (error) {
       if (error.code === 'PGR05') return reply({ error: 'voucher_unavailable' }, 409)

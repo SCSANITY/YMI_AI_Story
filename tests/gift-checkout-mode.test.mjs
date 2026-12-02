@@ -73,3 +73,35 @@ for (const checkoutMode of ['test','live']) test(checkoutMode+' checkout creates
   await assert.rejects(start(),/mismatch/)
   assert.equal(creates,1)
 })
+
+test('old gift tabs reproduce their stored RPC quote on replay; current tabs omit age and song language', async () => {
+  const id = 'da04215e-cdb5-40c3-8323-b1702078f3c8'
+  const origin = 'https://example.invalid'
+  const calls = []
+  const { POST } = loadUi('app/api/christmas-gift/checkout/route.ts', {
+    '@/lib/christmas-gift-mode': { giftCheckoutMode: () => 'test' },
+    '@/lib/checkout-owner': { resolveCheckoutOwner: async () => ({ownerType:'anon',anonSessionId:id}) },
+    '@/lib/christmas-gift-session': { startGiftSession: async () => ({orderId:id}) },
+    '@/lib/shipping-address': {}, '@/lib/validators': { isUuid: value => value === id },
+    '@/lib/gift-acceptance-voucher': { quoteGiftSelection: async s => ({
+      quote:{bookLanguage:s.bookLanguage ?? 'en',total:100,quantity:1},code:s.discountCode,
+    }) },
+    '@/lib/christmas-gift-quote-server': {selectedGiftQuote: q => q},
+    '@/lib/supabaseAdmin': {supabaseAdmin:{rpc:async (name,args) => { calls.push({name,args});return {data:id} }}},
+  }, {URL})
+  for (const code of [undefined,'FIXTURE']) {
+    for (const legacy of [true,false]) {
+      const selection = {edition:'PDF',story:'Christmasboy_story',discountCode:code}
+      if (!legacy) selection.bookLanguage = 'de'
+      const body = {selection,attemptId:id,faceAssetId:id,consentVersion:'gift-photo-v1',child:'Robin',
+        age:0,songStyle:'Festive pop',songIdeas:'Snow',email:'fixture@example.invalid',expectedTotalMinor:100}
+      const result = await POST(new Request(origin+'/checkout',{method:'POST',headers:{origin},body:JSON.stringify(body)}))
+      assert.equal(result.status,200)
+      const {name,args} = calls.at(-1)
+      assert.equal(name,code ? 'submit_book_song_order' : 'start_book_song_order')
+      assert.equal(args.p_age,legacy ? 0 : null)
+      assert.deepEqual({...args.p_quote},{bookLanguage:legacy ? 'en' : 'de',total:100,quantity:1,
+        ...(legacy ? {songLanguage:'en'} : {}),...(code ? {_code:code} : {})})
+    }
+  }
+})
