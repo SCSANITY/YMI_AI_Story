@@ -87,7 +87,7 @@ test('the new comparison owns one lazy slot between editions and ending, with th
     react: hooks, 'react/jsx-runtime': { jsx, jsxs: jsx },
     'next/dynamic': { default: loader => loader.toString().match(/\.\/(\w+)/)[1] },
     'next/font/google': { Playfair_Display: () => ({ variable: 'font-italic' }) },
-    './ProductSections.module.css': { default: css }, './ProductSectionBoundary': { ProductSectionBoundary: boundary },
+    './VoiceTransitions.module.css': { default: css }, './ProductSections.module.css': { default: css }, './ProductSectionBoundary': { ProductSectionBoundary: boundary },
   }, { IntersectionObserver }, '\nmodule.exports.NearViewport = NearViewport;')
   const tree = Sections({ pricing: {}, currency: 'USD', onStart() {} })
   const slots = nodeList(tree).filter(n => n.type === NearViewport)

@@ -1,7 +1,7 @@
 'use client'
 
 import dynamic from 'next/dynamic'
-import transitions from '@/components/personalize/product/ProductSections.module.css'
+import transitions from '@/components/personalize/product/VoiceTransitions.module.css'
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 import { Loader2 } from 'lucide-react'
@@ -150,7 +150,7 @@ export function HomeBookCategories({ banners }: HomeBookCategoriesProps) {
 
                 {category.sectionId === 'brand_new' && (
                   <div className="relative left-1/2 mt-10 w-screen -translate-x-1/2 [container-type:inline-size] md:mt-14">
-                    <div aria-hidden="true" className={transitions.dusk} />
+                    <div aria-hidden="true" className={`${transitions.dawn} ${transitions.homeEntry}`} />
                     <SignatureVoiceDemo deferArtwork />
                     <div aria-hidden="true" className={transitions.dawn} />
                   </div>

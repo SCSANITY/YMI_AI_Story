@@ -335,55 +335,6 @@
       calc(var(--step) * 0.15s) both;
   }
 }
-.dusk,
-.dawn {
-  position: relative;
-  height: 168px;
-  background: linear-gradient(
-    180deg,
-    #fbdcbc,
-    #f4c6a8 18%,
-    #e6ae9e 34%,
-    #c2939f 50%,
-    #6f5a88 72%,
-    #2e2749 90%,
-    #221d3d
-  );
-}
-.dawn {
-  height: 156px;
-  background: linear-gradient(
-    180deg,
-    #221d3d,
-    #2e2749 9%,
-    #6f5a88 28%,
-    #c79a9f 48%,
-    #f1c9ad 66%,
-    #fcead6 84%,
-    #fffaf4
-  );
-}
-.dusk::before,
-.dawn::before {
-  content: "";
-  position: absolute;
-  width: 1px;
-  left: 50%;
-  top: 8px;
-  bottom: 8px;
-  border-left: 2px dotted rgba(224, 165, 72, 0.65);
-}
-.dusk::after,
-.dawn::after {
-  content: "✦";
-  position: absolute;
-  left: 50%;
-  bottom: 14px;
-  translate: -50% 0;
-  color: #f5b544;
-  text-shadow: 0 0 16px #ffce74;
-  font-size: 26px;
-}
 .voiceSlot {
   min-block-size: 1014px;
   container-type: inline-size;
@@ -678,12 +629,6 @@
   .eyebrow::before,
   .eyebrow::after {
     width: 25px;
-  }
-  .dusk {
-    height: 116px;
-  }
-  .dawn {
-    height: 108px;
   }
   .voiceSlot {
     min-block-size: calc(403px + 50vw);

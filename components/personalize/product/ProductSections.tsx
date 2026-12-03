@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { Playfair_Display } from "next/font/google";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import transitions from "./VoiceTransitions.module.css";
 import styles from "./ProductSections.module.css";
 import { ProductSectionBoundary } from "./ProductSectionBoundary";
 import type { BookPackagePricing, DisplayCurrency } from "@/types";
@@ -67,13 +68,13 @@ export default function ProductSections({
       <NearViewport className={styles.howSlot}>
         <HowItWorks />
       </NearViewport>
-      <div className={styles.dusk} aria-hidden="true" />
+      <div className={transitions.dusk} aria-hidden="true" />
       <div id="customize-signature-voice">
         <NearViewport className={styles.voiceSlot}>
           <SignatureVoiceDemo />
         </NearViewport>
       </div>
-      <div className={styles.dawn} aria-hidden="true" />
+      <div className={transitions.dawn} aria-hidden="true" />
       <NearViewport className={styles.editionsSlot}>
         <EditionCards pricing={pricing} currency={currency} />
       </NearViewport>

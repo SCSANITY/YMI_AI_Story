@@ -9,10 +9,10 @@ import { useVoiceDemoPlayback, useVoiceDemoTip } from "./useVoiceDemoPlayback";
 import styles from "./SignatureVoiceDemo.module.css";
 
 const clock = (second: number) => `${Math.floor(second / 60)}:${String(second % 60).padStart(2, "0")}`;
-const WaveBars = memo(function WaveBars({ voiceIndex, count, filled }: { voiceIndex: number; count: 40 | 64; filled: number }) {
+const WaveBars = memo(function WaveBars({ voiceIndex, count, filled, ready }: { ready: boolean; voiceIndex: number; count: 40 | 64; filled: number }) {
   const bars = DEMO_VOICES[voiceIndex].bars;
   return <div className={`${styles.bars} ${count === 64 ? styles.bars64 : styles.bars40}`}>
-    {Array.from({ length: count }, (_, index) => <i key={index} className={styles.bar}
+    {ready && Array.from({ length: count }, (_, index) => <i key={index} className={styles.bar}
       style={{ "--h": bars[Math.floor(index * bars.length / count)] } as CSSProperties} data-on={index < filled || undefined} />)}
   </div>;
 });
@@ -80,8 +80,8 @@ export default function SignatureVoiceDemo({ deferArtwork = false }: { deferArtw
         </div>
         <div className={styles.wave} aria-hidden="true">
           <span className={styles.el}>{clock(progress.second)}</span>
-          <WaveBars voiceIndex={voiceIndex} count={64} filled={progress.filled64} />
-          <WaveBars voiceIndex={voiceIndex} count={40} filled={progress.filled40} />
+          <WaveBars ready={showArtwork} voiceIndex={voiceIndex} count={64} filled={progress.filled64} />
+          <WaveBars ready={showArtwork} voiceIndex={voiceIndex} count={40} filled={progress.filled40} />
           <span className={styles.tot}>{clock(Math.round(DEMO_VOICES[voiceIndex].durationMs / 1000))}</span>
         </div>
       </div>
