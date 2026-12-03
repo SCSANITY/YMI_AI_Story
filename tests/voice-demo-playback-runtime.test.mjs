@@ -53,10 +53,13 @@ test('actual B markup carries the accessible contracts,one silent-until-press au
  for(const playing of [false,true]){
   const starts=[],toggle=()=>{}
   const Demo=loadUi('components/personalize/product/SignatureVoiceDemo.tsx',{
-   react:{memo:fn=>fn,useId:()=> 'volume-tip',Fragment:'fragment'},
+   react:{memo:fn=>fn,useId:()=> 'volume-tip',useState:value=>[value,()=>{}],useEffect:()=>{},Fragment:'fragment'},
    './useVoiceDemoPlayback':{useVoiceDemoTip:()=>({open:playing,toggle}),useVoiceDemoPlayback:()=>({audioRef:{current:null},sectionRef:{current:null},voiceIndex:0,playing,progress:{second:0,filled64:0,filled40:0},start:i=>starts.push(i),stop:toggle,toggle})},
   }).default
-  const nodes=uiNodes(Demo()),buttons=nodes.filter(n=>n.type==='button'),play=buttons.find(n=>n.props['aria-label']==='Play / Stop the sample narration'),volume=buttons.find(n=>n.props['aria-label']==='Volume button')
+  const pendingImages=uiNodes(Demo({deferArtwork:true})).filter(n=>n.type==='img')
+  assert.equal(pendingImages.length,3)
+  assert.ok(pendingImages.every(n=>n.props.src===undefined && n.props.srcSet===undefined))
+  const nodes=uiNodes(Demo({})),buttons=nodes.filter(n=>n.type==='button'),play=buttons.find(n=>n.props['aria-label']==='Play / Stop the sample narration'),volume=buttons.find(n=>n.props['aria-label']==='Volume button')
   assert.equal(play.props['aria-pressed'],playing);assert.equal(volume.props['aria-expanded'],playing);assert.equal(volume.props['aria-controls'],'volume-tip')
   const tip=nodes.find(n=>n.props?.id==='volume-tip');assert.equal(tip.props.role,'status');assert.equal(tip.props['aria-hidden'],!playing)
   const audio=nodes.filter(n=>n.type==='audio');assert.equal(audio.length,1);assert.equal(audio[0].props.preload,'none');assert.equal(audio[0].props.src,undefined)

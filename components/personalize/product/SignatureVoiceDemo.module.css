@@ -143,3 +143,4 @@
 .sec{line-height:normal}
 .chip{box-sizing:border-box}
 .ico{box-sizing:content-box}
+.sec[data-artwork-pending] .board{background-image:none}

@@ -151,7 +151,7 @@ export function HomeBookCategories({ banners }: HomeBookCategoriesProps) {
                 {category.sectionId === 'brand_new' && (
                   <div className="relative left-1/2 mt-10 w-screen -translate-x-1/2 [container-type:inline-size] md:mt-14">
                     <div aria-hidden="true" className={transitions.dusk} />
-                    <SignatureVoiceDemo />
+                    <SignatureVoiceDemo deferArtwork />
                     <div aria-hidden="true" className={transitions.dawn} />
                   </div>
                 )}

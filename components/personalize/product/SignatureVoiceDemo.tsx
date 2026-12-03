@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, memo, useId, type CSSProperties } from "react";
+import { Fragment, memo, useEffect, useId, useState, type CSSProperties } from "react";
 import { Mic, Volume2, BookOpen, AudioLines } from "lucide-react";
 import { getUiMessage as t } from "@/lib/i18n-messages";
 import { BOOK_MATERIAL_STYLE } from "@/components/book/book-material";
@@ -17,12 +17,25 @@ const WaveBars = memo(function WaveBars({ voiceIndex, count, filled }: { voiceIn
   </div>;
 });
 
-export default function SignatureVoiceDemo() {
+export default function SignatureVoiceDemo({ deferArtwork = false }: { deferArtwork?: boolean }) {
   const { audioRef, sectionRef, voiceIndex, playing, progress, start, stop, toggle } = useVoiceDemoPlayback();
+  const [nearViewport, setNearViewport] = useState(false);
+  const showArtwork = !deferArtwork || nearViewport;
+  useEffect(() => {
+    const section = sectionRef.current;
+    if (!deferArtwork || !section) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      setNearViewport(true);
+      observer.disconnect();
+    }, { rootMargin: "300px 0px" });
+    observer.observe(section);
+    return () => observer.disconnect();
+  }, [deferArtwork, sectionRef]);
   const tip = useVoiceDemoTip();
   const tipId = useId();
   return <section ref={sectionRef} className={styles.sec} style={BOOK_MATERIAL_STYLE}
-    aria-labelledby="customize-voice-title" data-product-section="voice">
+    aria-labelledby="customize-voice-title" data-product-section="voice" data-artwork-pending={!showArtwork || undefined}>
     <div className={styles.row}>
       <div className={styles.stage}>
         <div className={styles.book}>
@@ -32,8 +45,8 @@ export default function SignatureVoiceDemo() {
           {(["left", "right"] as const).map(side => <div key={side} className={`${styles.page} ${side === "left" ? styles.pageL : styles.pageR}`}>
             {/* Pre-sized immutable WebPs: bypassing the optimizer avoids a redundant first-request transform. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img className={styles.art} src={`/customize-product/v3/s1-${side}-640.webp`}
-              srcSet={`/customize-product/v3/s1-${side}-640.webp 640w, /customize-product/v3/s1-${side}-1200.webp 1200w`}
+            <img className={styles.art} src={showArtwork ? `/customize-product/v3/s1-${side}-640.webp` : undefined}
+              srcSet={showArtwork ? `/customize-product/v3/s1-${side}-640.webp 640w, /customize-product/v3/s1-${side}-1200.webp 1200w` : undefined}
               sizes="(max-width:767px) 50vw, (orientation:landscape) and (max-height:520px) 290px, 440px"
               width={1200} height={1200} loading="lazy" decoding="async" alt={t(`product.demoPage${side === "left" ? "Left" : "Right"}Alt`)} />
           </div>)}
@@ -49,7 +62,7 @@ export default function SignatureVoiceDemo() {
               <span className={styles.ring} aria-hidden="true" /><span className={`${styles.ring} ${styles.ring2}`} aria-hidden="true" />
               {/* Reuse the already-published immutable button; no duplicate v3 image. */}
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/customize-product/v1/b-play-button.png" width={256} height={256} alt="" loading="lazy" decoding="async" />
+              <img src={showArtwork ? "/customize-product/v1/b-play-button.png" : undefined} width={256} height={256} alt="" loading="lazy" decoding="async" />
             </button>
           </div>
         </div>
