@@ -1,0 +1,8 @@
+﻿export const storySteps = [
+  { label: 'Choose Your Story', title: 'Choose a Story to Make Your Own', text: 'Find a story that speaks to you, choose your preferred edition and share your personalisation details. Every unique story begins with someone special.' },
+  { label: 'Make It Yours', title: 'Bringing Your Story to Life', text: "We bring your loved one's likeness into beautifully crafted illustrations and personalise the story with their name. For our Signature Voice Version, we also prepare the narration to bring each page to life through sound." },
+  { label: 'Reviewed with Care', title: 'Every Detail, Thoughtfully Reviewed', text: 'Our team carefully reviews every illustration, word and page layout. For the Signature Voice Version, we also listen to each audio segment, checking pronunciation and ensuring the narration matches every page.' },
+  { label: '48-Hour Preview', title: 'A First Look at Your Special Story', text: "Receive a full PDF preview of your personalised storybook. You’ll have 48 hours to explore every page and request any changes before we prepare your book for printing." },
+  { label: 'Crafted into a Book', title: 'From Story to Keepsake', text: 'Once the review period ends and any requested changes are complete, we carefully prepare your final book for printing, bringing your personalised story from the digital page into a beautiful physical keepsake.' },
+  { label: 'Delivered with Care', title: 'Packed with Care, Delivered to You', text: 'Your book is carefully assembled according to your chosen edition, securely packed and delivered to your door, ready to be opened, enjoyed and treasured.' },
+]

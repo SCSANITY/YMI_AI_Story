@@ -1,5 +1,6 @@
 
 import type { Metadata } from 'next';
+import { HomeStoryProcess } from '@/components/HomeStoryProcess';
 import { Hero } from '@/components/Hero';
 import Link from 'next/link';
 import styles from './home.module.css';
@@ -36,6 +37,7 @@ export default async function HomePage() {
       <LaunchOfferBanner rule={multiBookRule} />
       <Hero />
       <HomeBookCategories banners={banners} />
+      <HomeStoryProcess />
       <section aria-labelledby="home-faq-title" className={`${styles.featuredFaq} mx-auto max-w-2xl px-5 py-8 sm:px-6 sm:py-10`}>
         <h2 id="home-faq-title" className="font-title text-2xl sm:text-[1.75rem]">Frequently Asked Questions</h2>
         <p className="mb-3 mt-1 text-[13px] leading-5 text-neutral-900/65">Every special story begins with a little curiosity.</p>

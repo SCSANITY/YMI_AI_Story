@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
-import { Facebook, Instagram, Mail, Music2, X } from 'lucide-react'
+import { Facebook, Instagram, Mail, MapPin, Music2, X } from 'lucide-react'
 import type { LegalSection, LegalTextItem } from '@/lib/footer-legal-content'
 import { openCookieSettings } from '@/lib/cookie-consent'
 import { fetchPublishedLegalContentSnapshot } from '@/lib/published-legal-content-client'
@@ -209,6 +209,12 @@ export const Footer: React.FC = () => {
                   </Link>
                 </li>
               </ul>
+              <address id="brand-address" className="flex max-w-56 items-start gap-2 border-t border-stone-200 pt-4 text-xs not-italic leading-relaxed text-stone-600">
+                <MapPin size={15} aria-hidden="true" className="mt-0.5 shrink-0 text-amber-800" />
+                <span><strong className="mb-1 block font-medium text-stone-800">A Hong Kong-based brand</strong>
+                  16/F, Nathan Centre<br />508 Nathan Road<br />Kowloon, Hong Kong
+                </span>
+              </address>
             </div>
 
             <div className="space-y-4 text-sm">
