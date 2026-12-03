@@ -1,5 +1,6 @@
 'use client'
 
+import dynamic from 'next/dynamic'
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 import { Loader2 } from 'lucide-react'
@@ -15,6 +16,8 @@ import { useI18n } from '@/lib/useI18n'
 import { useBookCatalog } from '@/components/useBookCatalog'
 import { useCustomizeNavigation } from '@/components/useCustomizeNavigation'
 import { buildPersonalizeIntroHref } from '@/lib/personalize-entry'
+
+const SignatureVoiceDemo = dynamic(() => import('@/components/personalize/product/SignatureVoiceDemo'))
 
 type HomeBookCategory = {
   titleKey: string
@@ -143,6 +146,12 @@ export function HomeBookCategories({ banners }: HomeBookCategoriesProps) {
                     />
                   ))}
                 </div>
+
+                {category.sectionId === 'brand_new' && (
+                  <div className="mt-10 overflow-hidden rounded-3xl [container-type:inline-size] md:mt-14">
+                    <SignatureVoiceDemo />
+                  </div>
+                )}
 
                 {categoryBanner ? (
                   <div className="relative left-1/2 mt-10 mb-0 w-screen -translate-x-1/2 md:mt-14">

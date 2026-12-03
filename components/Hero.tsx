@@ -212,8 +212,8 @@ export const Hero: React.FC = () => {
               </motion.span>
             </h1>
 
-            <p className="mb-4 max-w-sm text-sm leading-5 text-slate-700 sm:max-w-none">
-              Add your voice with the optional Signature Voice edition.
+            <p className="mb-4 max-w-sm text-sm leading-5 text-slate-700 sm:max-w-2xl">
+              Personalized hardcover storybooks starring your child. Choose our Signature Voice Version to let them hear your voice as they turn the pages.
             </p>
 
             {/* CTA */}

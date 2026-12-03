@@ -13,11 +13,11 @@ type FaqSection = {
 const featured = {
   storybook: {
     question: "What is a personalised children's storybook?",
-    answer: "Our personalised children's books bring your child's name and likeness into beautifully illustrated adventures. Each custom storybook inspires imagination, self-discovery and inner growth, with your child at the heart of the story.",
+    answer: "Your child becomes the main character. We use their name in the story and their photo to create a character that looks like them.",
   },
   voice: {
     question: "Can I record my own voice in a personalised storybook?",
-    answer: "Our Signature Voice Version is a recordable hardcover audio storybook with built-in audio buttons. Narrate each page, record personal messages and save your recordings for a meaningful, screen-free reading experience.",
+    answer: "Yes. Choose the Signature Voice edition and send us a short voice sample after you order. Your child can then press the buttons in the hardcover book to hear the story in your voice.",
   },
   photo: {
     question: "How do I create a personalised book with a name and photo?",
@@ -25,7 +25,7 @@ const featured = {
   },
   development: {
     question: "How do YMI Story books support children's emotional development?",
-    answer: "Our stories encourage social and emotional learning through meaningful adventures and parent-child discussion questions, nurturing courage, kindness and self-awareness while creating special moments of connection.",
+    answer: "The stories explore feelings like fear and joy, and choices like when to be brave or kind. Questions in the book give you and your child a way to talk about the story together.",
   },
   gifts: {
     question: "Are personalised storybooks good gifts for children and loved ones?",
