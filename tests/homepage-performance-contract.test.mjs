@@ -96,7 +96,7 @@ test('Home starts its catalogue with Brand New, without a collections intro or r
   const categories = await read('components/HomeBookCategories.tsx')
   const messages = await read('src/lib/i18n-messages.ts')
 
-  assert.match(page, /<Hero \/>\s*<HomeBookCategories banners=\{banners\} \/>/)
+  assert.match(page, /<Hero \/>\s*<HomeBookCategories boysBanner=\{banners\.after_for_boys\} \/>/)
   assert.doesNotMatch(categories, /homeBooks\.(eyebrow|heading|subheading)|max-w-4xl text-center/)
   assert.doesNotMatch(messages, /'homeBooks\.(eyebrow|heading|subheading)'/)
   assert.match(categories, /const HOME_BOOK_CATEGORIES[^=]*=\s*\[\s*\{\s*titleKey: 'homeBooks\.category\.brandNew'/)
@@ -107,8 +107,9 @@ test('Home starts its catalogue with Brand New, without a collections intro or r
   assert.match(categories, /onClick=\{\(\) => handlePersonalize\(book\.bookID\)\}/)
   assert.match(categories, /onPrefetch=\{\(\) => prefetchCustomizeHref/)
   assert.match(categories, /toggleFavorite\(book\)/)
-  assert.match(categories, /banners\.after_for_boys/)
-  assert.match(categories, /banners\.after_in_discount/)
+  assert.match(categories, /category\.sectionId === 'for_boys' && boysBanner/)
+  assert.doesNotMatch(categories, /after_in_discount/)
+  assert.match(page, /View all FAQs<\/Link>\s*<\/section>\s*<HomePosterBanner banner=\{banners\.after_in_discount\} \/>\s*<Footer \/>/)
 })
 
 test('the shared shell derives route shape from layout segments and server-renders consent deterministically', async () => {

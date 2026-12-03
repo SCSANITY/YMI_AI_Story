@@ -1,5 +1,6 @@
 
 import type { Metadata } from 'next';
+import { HomePosterBanner } from '@/components/HomePosterBanner';
 import { HomeStoryProcess } from '@/components/HomeStoryProcess';
 import { Hero } from '@/components/Hero';
 import Link from 'next/link';
@@ -36,7 +37,7 @@ export default async function HomePage() {
       <HomeBooksHashRedirect />
       <LaunchOfferBanner rule={multiBookRule} />
       <Hero />
-      <HomeBookCategories banners={banners} />
+      <HomeBookCategories boysBanner={banners.after_for_boys} />
       <HomeStoryProcess />
       <section aria-labelledby="home-faq-title" className={`${styles.featuredFaq} mx-auto max-w-2xl px-5 py-8 sm:px-6 sm:py-10`}>
         <h2 id="home-faq-title" className="font-title text-2xl sm:text-[1.75rem]">Frequently Asked Questions</h2>
@@ -44,6 +45,7 @@ export default async function HomePage() {
         <FaqList items={featuredFaqs} compact />
         <Link href="/faqs" className="mt-3 inline-block py-1 text-sm font-medium text-amber-800 underline underline-offset-4">View all FAQs</Link>
       </section>
+      <HomePosterBanner banner={banners.after_in_discount} />
       <Footer />
     </>
   );

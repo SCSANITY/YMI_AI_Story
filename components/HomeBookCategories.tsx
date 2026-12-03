@@ -10,7 +10,6 @@ import { BookCard } from '@/components/BookCard'
 import { HomePosterBanner } from '@/components/HomePosterBanner'
 import { useGlobalContext } from '@/contexts/GlobalContext'
 import type {
-  HomepageBannerSlotKey,
   PublishedHomepageBanner,
 } from '@/lib/homepage-banners-core'
 import { useI18n } from '@/lib/useI18n'
@@ -28,7 +27,7 @@ type HomeBookCategory = {
 }
 
 type HomeBookCategoriesProps = {
-  banners: Partial<Record<HomepageBannerSlotKey, PublishedHomepageBanner>>
+  boysBanner?: PublishedHomepageBanner
 }
 
 const HOME_BOOK_CATEGORIES: HomeBookCategory[] = [
@@ -67,7 +66,7 @@ function getCategoryBooks(allBooks: Book[], category: HomeBookCategory): Book[] 
     .slice(0, 4)
 }
 
-export function HomeBookCategories({ banners }: HomeBookCategoriesProps) {
+export function HomeBookCategories({ boysBanner }: HomeBookCategoriesProps) {
   const router = useRouter()
   const { t } = useI18n()
   const { favorites, toggleFavorite } = useGlobalContext()
@@ -99,12 +98,6 @@ export function HomeBookCategories({ banners }: HomeBookCategoriesProps) {
         <div className="space-y-14 md:space-y-20">
           {HOME_BOOK_CATEGORIES.map((category) => {
             const books = getCategoryBooks(catalogBooks, category)
-            const categoryBanner = category.sectionId === 'for_boys'
-              ? banners.after_for_boys
-              : category.sectionId === 'in_discount'
-                ? banners.after_in_discount
-                : undefined
-
             return (
               <div key={category.titleKey}>
                 <div className="mb-7 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between md:mb-9">
@@ -156,9 +149,9 @@ export function HomeBookCategories({ banners }: HomeBookCategoriesProps) {
                   </div>
                 )}
 
-                {categoryBanner ? (
+                {category.sectionId === 'for_boys' && boysBanner ? (
                   <div className="relative left-1/2 mt-10 mb-0 w-screen -translate-x-1/2 md:mt-14">
-                    <HomePosterBanner banner={categoryBanner} />
+                    <HomePosterBanner banner={boysBanner} />
                   </div>
                 ) : null}
               </div>

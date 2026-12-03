@@ -33,7 +33,7 @@ type Viewport = 'desktop' | 'mobile'
 
 const SLOT_LABELS: Record<HomepageBannerSlotKey, string> = {
   after_for_boys: 'After For Boys',
-  after_in_discount: 'After In Discount',
+  after_in_discount: 'Between FAQs and footer',
 }
 
 function isAdminBannerSlot(value: unknown): value is AdminHomepageBannerSlot {
