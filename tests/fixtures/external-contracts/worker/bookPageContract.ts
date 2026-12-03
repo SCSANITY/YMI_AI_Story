@@ -389,10 +389,52 @@ export function hasSinglePageTemplateMarker(config: unknown): boolean {
   )
 }
 
+function validateSubtitleCoverage(document: unknown, images: ReadonlySet<string>, issues: string[]) {
+  const subtitleTemplate = isRecord(document) ? document : null
+  const subtitlePages = subtitleTemplate && Array.isArray(subtitleTemplate.pages)
+    ? subtitleTemplate.pages
+    : []
+  if (!subtitleTemplate || !Array.isArray(subtitleTemplate.pages)) {
+    issues.push('subtitle template must contain a pages array')
+  }
+  const subtitleImages = new Set<string>()
+  subtitlePages.forEach((raw, position) => {
+    if (!isRecord(raw) || typeof raw.image !== 'string' || !raw.image.trim()) {
+      issues.push(`subtitle pages[${position}] must include image`)
+      return
+    }
+    const image = raw.image.trim()
+    if (subtitleImages.has(image)) issues.push(`duplicate subtitle entry for ${image}`)
+    subtitleImages.add(image)
+    if (!Array.isArray(raw.texts)) issues.push(`subtitle entry ${image} must define texts as an array`)
+  })
+
+  for (const image of images) {
+    if (!subtitleImages.has(image)) issues.push(`missing subtitle entry for ${image}`)
+  }
+  for (const image of subtitleImages) {
+    if (!images.has(image)) issues.push(`orphan subtitle entry for ${image}`)
+  }
+}
+
+export function buildPurchasedPreviewArtworkManifest(config: unknown) {
+  const { final } = validateSinglePageLayout({ config })
+  return final.map(page => ({
+    ...page,
+    source: page.role === 'final_front_cover'
+      ? 'purchased_preview_cover' as const
+      : page.enable_face_swap ? 'face_edit' as const : 'original_artwork' as const,
+  }))
+}
+
 export function validateSinglePageTemplateContract(args: {
   config: unknown
   subtitleTemplate: unknown
 }): ValidatedSinglePageContract {
+  return validateSinglePageLayout({ config: args.config, subtitleTemplate: args.subtitleTemplate })
+}
+
+function validateSinglePageLayout(args: { config: unknown; subtitleTemplate?: unknown }): ValidatedSinglePageContract {
   const issues: string[] = []
   const config = isRecord(args.config) ? args.config : null
 
@@ -471,30 +513,8 @@ export function validateSinglePageTemplateContract(args: {
     }
   }
 
-  const subtitleTemplate = isRecord(args.subtitleTemplate) ? args.subtitleTemplate : null
-  const subtitlePages = subtitleTemplate && Array.isArray(subtitleTemplate.pages)
-    ? subtitleTemplate.pages
-    : []
-  if (!subtitleTemplate || !Array.isArray(subtitleTemplate.pages)) {
-    issues.push('subtitle template must contain a pages array')
-  }
-  const subtitleImages = new Set<string>()
-  subtitlePages.forEach((raw, position) => {
-    if (!isRecord(raw) || typeof raw.image !== 'string' || !raw.image.trim()) {
-      issues.push(`subtitle pages[${position}] must include image`)
-      return
-    }
-    const image = raw.image.trim()
-    if (subtitleImages.has(image)) issues.push(`duplicate subtitle entry for ${image}`)
-    subtitleImages.add(image)
-    if (!Array.isArray(raw.texts)) issues.push(`subtitle entry ${image} must define texts as an array`)
-  })
-
-  for (const image of pageByImage.keys()) {
-    if (!subtitleImages.has(image)) issues.push(`missing subtitle entry for ${image}`)
-  }
-  for (const image of subtitleImages) {
-    if (!pageByImage.has(image)) issues.push(`orphan subtitle entry for ${image}`)
+  if ('subtitleTemplate' in args) {
+    validateSubtitleCoverage(args.subtitleTemplate, new Set(pageByImage.keys()), issues)
   }
 
   if (issues.length > 0) throw new BookPageContractError(issues)
