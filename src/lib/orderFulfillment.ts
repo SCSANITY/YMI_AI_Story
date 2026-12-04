@@ -746,6 +746,8 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
   // The only environment mode decision: after payment, at new Final creation.
   const newFinalProductionMode = missingJobItems.length > 0
     ? resolveNewFinalProductionMode(process.env.FINAL_PRODUCTION_MODE) : null
+  const localArtwork = process.env.FINAL_ARTWORK_LOCAL_PURCHASE === '1' &&
+    ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || 'about:blank').hostname)
 
   if (cartItems.length > 0) {
     const templateIds = Array.from(
@@ -815,6 +817,9 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
         const text = item.package_type ? { ...rawTextOverrides, book_type: item.package_type } : rawTextOverrides
         const isGift = creation.customize_snapshot?.source === 'christmas-gift'
         const purchased = purchasedPreviewSource(item)
+        const prepareArtwork = localArtwork && newFinalProductionMode === 'manual' &&
+          purchased?.preview_job_id && purchased.cover_path && purchased.face_source_path &&
+          (isPersonalisedPdfLine(item) || (item.product_type === 'physical' && (item.package_type === 'basic' || item.package_type === 'supreme')))
         const giftLocale = isGift ? giftLanguage(rawTextOverrides?.language ?? 'en') : undefined
         if (isGift && !giftLocale) throw new Error('Invalid gift book language')
         const finalTextOverrides = giftLocale ? { ...text, language: giftLocale.production } : forceEnglishTextOverrides(text)
@@ -833,10 +838,12 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
               creation?.customize_snapshot?.bookType
           ),
           status: initialFinalProductionStatus(newFinalProductionMode!),
+          ...(prepareArtwork ? { claim_attempts: 0 } : {}),
           ...(newFinalProductionMode === 'manual' ? { output_assets: resolvedConfig.finalOutputAssets } : {}),
           input_snapshot: {
             ...(isGift ? { source: 'christmas-gift' } : {}),
             final_production_mode: newFinalProductionMode,
+            ...(prepareArtwork ? { final_artwork_mode: 'purchased_preview_v1' } : {}),
             face_source_path: purchased?.face_source_path ?? (storagePath ? `raw-private/${storagePath}` : null),
             ...(purchased ? { purchased_preview: {
               job_id: purchased.preview_job_id, bucket: 'raw-private', cover_path: purchased.cover_path,
@@ -1001,6 +1008,14 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
         if (pagesError) {
           throw new Error(`Failed to create final review pages: ${pagesError.message}`)
         }
+      }
+      // The Worker must see the purchased binding and all review slots on its first claim.
+      // A completed run returns to manual_pending with a positive claim count.
+      if (localArtwork && frozenJob?.input_snapshot?.final_artwork_mode === 'purchased_preview_v1' &&
+          frozenJob.cart_item_id === item.cart_item_id) {
+        const { error } = await supabaseAdmin.from('jobs').update({ status: 'queued' })
+          .eq('job_id', jobId).eq('status', 'manual_pending').eq('claim_attempts', 0)
+        if (error) throw new Error(`Failed to queue purchased artwork: ${error.message}`)
       }
     }
   }

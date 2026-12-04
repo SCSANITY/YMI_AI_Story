@@ -607,6 +607,66 @@ test('paid personalised PDF and physical lines sharing a Creation get format-cor
 })
 
 
+test('local purchased artwork waits for the review slots and survives payment replay', async t => {
+  const keys = ['FINAL_ARTWORK_LOCAL_PURCHASE', 'SUPABASE_URL', 'FINAL_PRODUCTION_MODE']
+  const original = keys.map(key => process.env[key])
+  t.after(() => keys.forEach((key, i) => {
+    if (original[i] === undefined) delete process.env[key]
+    else process.env[key] = original[i]
+  }))
+  process.env.FINAL_ARTWORK_LOCAL_PURCHASE = '1'
+  process.env.FINAL_PRODUCTION_MODE = 'manual'
+  for (const [format, host, eligible] of [
+    ['basic','localhost',true], ['digital','127.0.0.1',true],
+    ['supreme','localhost',true], ['basic','example.test',false],
+  ]) {
+    process.env.SUPABASE_URL = 'https://' + host
+    const h = makeHarness()
+    const id = randomUUID()
+    const purchased = { creation_id:id, template_id:'story', preview_job_id:randomUUID(),
+      face_source_path:'raw-private/synthetic/portrait.png', cover_path:'synthetic/cover.png' }
+    h.rows.templates = [{template_id:'story', default_config_path:'synthetic'}]
+    Object.assign(h.rows.orders[0], {order_status:'unpaid', payment_id:randomUUID()})
+    h.rows.cart_items.push({cart_item_id:randomUUID(), order_id:h.orderId, creation_id:id, final_job_id:null,
+      status:'ordered', product_type:format==='digital'?'ebook':'physical', package_type:format, quantity:1,
+      price_at_purchase:10, creations:{template_id:'story', customize_snapshot:{bookType:format}},
+      final_preview_purchase_sources:purchased})
+    const from = h.supabaseAdmin.from.bind(h.supabaseAdmin)
+    let interrupt = true
+    h.supabaseAdmin.from = table => {
+      const query = from(table)
+      if (table==='final_job_pages' && interrupt) query.upsert = async () => {
+        interrupt = false
+        return {error:{message:'interrupted fixture'}}
+      }
+      return query
+    }
+    const pay = () => h.load('src/lib/orderFulfillment.ts').finalizeOrderPayment({
+      orderId:h.orderId, customerId:'customer', email:'buyer@example.test', provider:'stripe', amount:10,
+    })
+    await assert.rejects(pay, /interrupted fixture/)
+    const job = h.rows.jobs[0]
+    assert.equal(job.status,'manual_pending')
+    assert.equal(h.rows.final_job_pages.length,0)
+    await pay()
+    assert.equal(job.input_snapshot.final_artwork_mode,eligible?'purchased_preview_v1':undefined)
+    assert.equal(job.status,eligible?'queued':'manual_pending')
+    assert.equal(job.input_snapshot.face_source_path,purchased.face_source_path)
+    assert.equal(job.input_snapshot.purchased_preview.cover_path,purchased.cover_path)
+    assert.equal(job.output_assets.pages.length,31)
+    assert.equal(h.rows.final_job_pages.length,31)
+    assert(h.rows.final_job_pages.every(page => page.status==='manual_pending'))
+    await pay()
+    if (eligible) Object.assign(job,{status:'manual_pending',claim_attempts:1})
+    await pay()
+    assert.equal(job.status,'manual_pending')
+    assert.equal(h.rows.jobs.length,1)
+    assert.equal(h.rows.final_jobs.length,1)
+    assert.equal(h.rows.cart_items[0].final_job_id,job.job_id)
+    assert.equal(h.writes.filter(write => write.table==='jobs' && write.patch.status==='queued').length,eligible?1:0)
+  }
+})
+
 test('a physical repeat purchase uses only its own frozen production source and keeps its binding on replay', async () => {
   const h = makeHarness()
   const creationId = randomUUID()
