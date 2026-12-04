@@ -48,6 +48,7 @@ export function FinalArtworkPanel({job, selected, onSelect}: {job: string; selec
     try {
       const handle = wholeBook ? await requestApprovedSourceZipDestination(archiveName) : null
       const fresh = await loadPages(job, controller.signal)
+      setPages(fresh)
       const chosen = wholeBook ? fresh : fresh.filter(p => p.page_index === current.page_index)
       if (chosen.length !== (wholeBook ? 31 : 1) || chosen.some(p => !p.url)) throw new Error('Artwork is not ready for this download.')
       async function* images() {
