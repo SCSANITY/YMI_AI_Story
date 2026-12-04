@@ -649,7 +649,7 @@ test('actual Preview route also suppresses a secret marker carried by a valid bu
   assert.equal(env.calls.rpc.length, 0)
 })
 
-test('Change Photo preserves the inherited immutable locator and owned Job responses never contain config bodies', async () => {
+test('Change Photo inherits the source locator for Worker catalog resolution and owned Job responses never contain config bodies', async () => {
   const [forkRoute, ownedRoute, fulfillment] = await Promise.all([
     readFile(new URL('../app/api/creations/[creationId]/preview-versions/route.ts', import.meta.url), 'utf8'),
     readFile(new URL('../app/api/jobs/[jobId]/route.ts', import.meta.url), 'utf8'),
@@ -669,10 +669,10 @@ test('external Worker fixture pins the exact reviewed private-config and key-mig
     readFile(new URL('./fixtures/external-contracts/SHA256SUMS', import.meta.url), 'utf8'),
     readFile(new URL('./fixtures/external-contracts/README.md', import.meta.url), 'utf8'),
   ])
-  const expected = '083FCB536C466F5E2D9C745AB984C36CBD4B6DE8E63EC533715705DDC392355A'
+  const expected = '49B83B3B3195C8F3A865973E792E1D7276E7699D1BD2D903F642CD1910BA0938'
   assert.equal(sha256(fixture).toUpperCase(), expected)
   assert.match(manifest, new RegExp(`^${expected}  worker/index\\.ts$`, 'm'))
-  assert.match(fixtureReadme, /cfe057e318b54ddd7711e78b780ccca4e29fcd8e/)
+  assert.match(fixtureReadme, /844ce0d8ec9c68cd3cae81af443abe66b26c9c8b/)
   assert.match(fixture.toString('utf8'), /privateImageEditSnapshot = await loadPrivateImageEditConfig\(/)
   assert.match(fixture.toString('utf8'), /assertPrivateImageEditProviderAuthority\(/)
 })
