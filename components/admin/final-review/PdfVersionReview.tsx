@@ -29,10 +29,12 @@ import {
 import { isEmptyFinalPageSlot, PageFileLinks, pagePreviewUrl, statusClass } from './reviewUi'
 import type { ReviewPendingState, UploadErrorState, UploadPendingState } from './types'
 
+import { FinalArtworkPanel } from './FinalArtworkPanel'
 import { ProductionMaterialsPanel } from './ProductionMaterials'
 import type { LineSelector } from '@/lib/admin-production-materials'
 
 type Props = {
+  faceSwapOnly?: boolean
   frozen: boolean
   materialLine?: LineSelector
   pages: FinalJobPageRow[]
@@ -79,6 +81,7 @@ export function PdfVersionReview(props: Props) {
     () => buildFinalReviewWorkspace({ pages, pageContract }),
     [pageContract, pages]
   )
+  const [pane, setPane] = useState<'artwork' | 'review'>('artwork')
   const [selectedPageId, setSelectedPageId] = useState<string | null>(null)
   const [exportSelection, setExportSelection] = useState<number[]>([])
   const [exportBusy, setExportBusy] = useState<'single' | 'zip' | null>(null)
@@ -127,6 +130,17 @@ export function PdfVersionReview(props: Props) {
 
   return (
     <>
+      {props.faceSwapOnly && <div role="group" aria-label="Review workspace" className="mb-4 inline-flex rounded-xl border border-[var(--admin-card-line)] bg-[var(--admin-panel-2)] p-1">
+        {(['artwork','review'] as const).map(value => <button key={value} type="button" aria-pressed={pane === value}
+          className="min-h-10 rounded-lg px-4 text-sm font-semibold text-[var(--admin-muted)] aria-pressed:bg-[var(--admin-ink)] aria-pressed:text-white focus-visible:outline-2"
+          onClick={() => { if (selectedItem) setSelectedPageId(selectedItem.page.final_job_page_id); setPane(value) }}>
+          {value === 'artwork' ? 'Face swap only' : 'Official review'}
+        </button>)}
+      </div>}
+      {props.faceSwapOnly && pane === 'artwork' && selectedJob ? <FinalArtworkPanel
+        job={selectedJob.final_job_id} selected={selectedItem?.page.page_index}
+        onSelect={index => { const item = workspace.items.find(i => i.page.page_index === index); if (item) setSelectedPageId(item.page.final_job_page_id) }} />
+        : <>
       {!props.frozen && <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center">
         <input
           value={reviewNote}
@@ -221,6 +235,7 @@ export function PdfVersionReview(props: Props) {
           {selectedJob ? 'This job does not have any rendered pages yet.' : 'Select a job from the queue to inspect pages.'}
         </EmptyState>
       )}
+    </>}
     </>
   )
 }

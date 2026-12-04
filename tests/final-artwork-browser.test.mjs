@@ -1,0 +1,31 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { build } from 'esbuild'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+import { existsSync } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import {fileURLToPath} from 'node:url'
+
+const chrome=process.env.CHROME_BIN || [process.env.ProgramFiles && path.join(process.env.ProgramFiles,'Google/Chrome/Application/chrome.exe'),'/usr/bin/chromium','/usr/bin/google-chrome'].find(p=>p&&existsSync(p))
+test('Final artwork and official review share a page and scope their controls', {skip:!chrome},async()=>{
+  const {outputFiles}=await build({entryPoints:[fileURLToPath(new URL('./final-artwork-browser.jsx',import.meta.url))],plugins:[{name:'local-client',setup(b){b.onResolve({filter:/^@\/lib\/supabase$/},()=>({path:'fake',namespace:'fixture'}));b.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:'export const supabase = {}'}))}}],outfile:'fixture.js',bundle:true,write:false,jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'}})
+  const done=Promise.withResolvers()
+  const server=createServer((req,res)=>{
+    if(req.url==='/wait') { void done.promise.then(()=>res.writeHead(204).end()); return }
+    if(req.url==='/done'){done.resolve();res.end();return}
+    if(req.url==='/fixture.js'){res.end(outputFiles[0].contents);return}
+    if(req.url==='/page.png'){res.writeHead(200,{'content-type':'image/png'}).end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jzr8AAAAASUVORK5CYII=','base64'));return}
+    res.setHeader('content-type','text/html');res.end('<!doctype html><meta charset=utf-8><div id=root></div><output></output><script src=/fixture.js></script><img hidden src=/wait>')
+  })
+  const dir=await mkdtemp(path.join(tmpdir(),'ymi-artwork-ui-'))
+  try{
+    server.listen(0,'127.0.0.1');await once(server,'listening')
+    const {stdout}=await promisify(execFile)(chrome,['--headless=new','--disable-background-networking','--user-data-dir='+dir,'--dump-dom','http://127.0.0.1:'+server.address().port],{windowsHide:true,timeout:40000,maxBuffer:2097152})
+    assert.equal(stdout.match(/<output>(.*?)<\/output>/s)?.[1],'PASS',stdout.slice(0,2000))
+  }finally{done.resolve();server.closeAllConnections();server.close();await rm(dir,{recursive:true,force:true,maxRetries:5})}
+})

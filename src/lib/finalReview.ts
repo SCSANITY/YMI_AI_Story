@@ -113,6 +113,7 @@ export type StandardNarrationChoice = {
 
 export type FinalJobDetail = {
   gift_song?: boolean
+  face_swap_only?: boolean
   original_artwork?: boolean
   standard_narration?: StandardNarrationChoice | null
   shared_final?: boolean

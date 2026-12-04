@@ -208,6 +208,7 @@ export async function GET(
   return jsonNoStore({
     finalJob: finalJobSummary,
     gift_song: giftSong,
+    face_swap_only: !giftSong && linkedJob.input_snapshot?.final_artwork_mode === 'purchased_preview_v1',
     original_artwork: Boolean(linkedJob.input_snapshot?.original_source_version),
     shared_final: sharedFinal,
     purchased_edition: purchasedEdition,

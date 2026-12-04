@@ -1576,6 +1576,7 @@ export function FinalReviewPanel({
               job={activeDetail.finalJob.final_job_id} onSaved={() => void loadJobs(true)} />}
             {activeVersion === 'pdf' ? (
               <PdfVersionReview
+                faceSwapOnly={activeDetail?.face_swap_only}
                 frozen={pdfReleased || !activeDetail || Boolean(activeDetail.shared_final && activeDetail.finalJob.proof_draft_open)}
                 key={selectedJobId ?? 'no-final-job'}
                 materialLine={materialLine}
