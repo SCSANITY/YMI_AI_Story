@@ -207,7 +207,7 @@ async function listSourceFiles(directory) {
 
 const legacyPublicUrl = (path) => `${currentOrigin}/storage/v1/object/public/app-templates/${path}`
 
-test('address resolver accepts only the exact legacy path or digest-addressed private path', async () => {
+test('address resolver accepts the exact legacy, immutable private and current private paths', async () => {
   const { module } = await loadBundled('src/lib/story-config-server.ts')
   const bytes = Buffer.from(JSON.stringify(validConfig()))
   assert.deepEqual(
@@ -238,7 +238,20 @@ test('address resolver accepts only the exact legacy path or digest-addressed pr
     }
   )
 
+  const stablePath = `story-configs/image-edit/v1/${templateId}/config.json`
+  const stable = module.resolveStoryConfigAddress({
+    templateId, rawConfigPath: stablePath, supabaseOrigin: currentOrigin, resolveLegacyPublicUrl: legacyPublicUrl,
+  })
+  assert.equal(stable.kind, 'private')
+  assert.equal(stable.contentSha256, null)
+  for (const version of ['first', 'second']) {
+    const config = validConfig()
+    config.pages[0].image_edit.prompt = version
+    const parsed = module.parsePrivateStoryConfig({ body: Buffer.from(JSON.stringify(config)), address: stable, templateId })
+    assert.equal(parsed.config.pages[0].image_edit.prompt, version)
+  }
   for (const rawConfigPath of [
+    stablePath.replace(templateId, 'another-story'),
     `https://foreign.test/storage/v1/object/story-config-private/${privatePath(bytes)}`,
     `story-config-private/${privatePath(bytes)}`,
     privatePath(bytes).replace(templateId, 'other-story'),
