@@ -544,6 +544,14 @@ test('paid personalised PDF and physical lines sharing a Creation get format-cor
     creations:{template_id:'story',customize_snapshot:{bookType:'basic',storagePath:'synthetic/face.png'}},
   })
   // Carry the exact checkout line identities and charged total into fulfillment.
+  const purchasedPreview = randomUUID()
+  const frozenCover = 'synthetic/purchased-cover.png'
+  for (const line of h.rows.cart_items) {
+    line.final_preview_purchase_sources = {
+      creation_id: creation, template_id: 'story', preview_job_id: purchasedPreview,
+      face_source_path: 'raw-private/synthetic/purchased-face.png', cover_path: frozenCover,
+    }
+  }
   const checkout = shippingHarness({ pdfOffers: 'story@17' })
   checkout.order.order_id = h.orderId
   checkout.tables.cart_items.splice(0, checkout.tables.cart_items.length, ...h.rows.cart_items.map(line => ({
@@ -560,6 +568,7 @@ test('paid personalised PDF and physical lines sharing a Creation get format-cor
     orderId:h.orderId,customerId:'customer',email:'buyer@example.test',provider:'stripe',amount:charged.amount_total / 100,
   })
   await pay()
+  for (const line of h.rows.cart_items) line.final_preview_purchase_sources = null
   await pay()
   assert.equal(h.rows.jobs.length,3)
   assert.equal(h.rows.final_jobs.length,3)
@@ -567,7 +576,10 @@ test('paid personalised PDF and physical lines sharing a Creation get format-cor
     const job=h.rows.jobs.find(j=>j.job_id===item.final_job_id)
     assert.equal(job.cart_item_id,item.cart_item_id)
     assert.equal(job.selected_book_type,index===0?'Cloud Explorer':'Classic')
-    assert.equal(job.input_snapshot.face_source_path,'raw-private/synthetic/face.png')
+    assert.equal(job.input_snapshot.face_source_path,'raw-private/synthetic/purchased-face.png')
+    assert.deepEqual(job.input_snapshot.purchased_preview, {
+      job_id: purchasedPreview, bucket: 'raw-private', cover_path: frozenCover,
+    })
     assert.equal(job.input_snapshot.text_overrides.book_type,item.package_type)
     const review=h.rows.final_jobs.find(f=>f.job_id===job.job_id)
     assert.equal(review.pdf_only,index===0)

@@ -95,6 +95,13 @@ type FinalizeOrderResult = {
 }
 
 type CartItemForFinal = {
+  final_preview_purchase_sources?: {
+    creation_id: string
+    template_id: string
+    preview_job_id: string
+    face_source_path: string
+    cover_path: string | null
+  } | null
   product_type: string | null
   package_type: string | null
   cart_item_id: string
@@ -306,6 +313,7 @@ async function loadOrderItemsForFinal(orderId: string, cartItemIds?: string[]): 
         package_type,
         price_at_purchase,
         quantity,
+        final_preview_purchase_sources (creation_id, template_id, preview_job_id, face_source_path, cover_path),
         creations:creations (
           template_id,
           customize_snapshot,
@@ -832,6 +840,9 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
           null
         const text = item.package_type ? { ...rawTextOverrides, book_type: item.package_type } : rawTextOverrides
         const isGift = creation.customize_snapshot?.source === 'christmas-gift'
+        const source = item.final_preview_purchase_sources
+        const purchased = !isGift && source && source.creation_id === item.creation_id
+          && source.template_id === creation.template_id ? source : null
         const giftLocale = isGift ? giftLanguage(rawTextOverrides?.language ?? 'en') : undefined
         if (isGift && !giftLocale) throw new Error('Invalid gift book language')
         const finalTextOverrides = giftLocale ? { ...text, language: giftLocale.production } : forceEnglishTextOverrides(text)
@@ -854,7 +865,10 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
           input_snapshot: {
             ...(isGift ? { source: 'christmas-gift' } : {}),
             final_production_mode: newFinalProductionMode,
-            face_source_path: storagePath ? `raw-private/${storagePath}` : null,
+            face_source_path: purchased?.face_source_path ?? (storagePath ? `raw-private/${storagePath}` : null),
+            ...(purchased ? { purchased_preview: {
+              job_id: purchased.preview_job_id, bucket: 'raw-private', cover_path: purchased.cover_path,
+            } } : {}),
             config_url: resolvedConfig.configUrl,
             text_overrides: finalTextOverrides,
             params: creation?.customize_snapshot?.params ?? null,
