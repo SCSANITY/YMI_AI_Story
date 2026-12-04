@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import https from 'node:https'
 import type { IncomingMessage } from 'node:http'
 import { buildManualFinalOutputAssets } from '@/lib/final-production'
@@ -51,7 +51,7 @@ type PrivateStoryConfigAddress = Readonly<{
   kind: 'private'
   configUrl: string
   configPath: string
-  contentSha256: string
+  contentSha256: string | null
 }>
 
 type StoryConfigAddress = LegacyStoryConfigAddress | PrivateStoryConfigAddress
@@ -159,11 +159,11 @@ export function resolveStoryConfigAddress(args: {
   }
 
   const match = configPath.match(new RegExp(
-    `^${PRIVATE_STORY_CONFIG_PREFIX}/${escapeRegExp(templateId)}/config-([a-f0-9]{64})\\.json$`
+    `^${PRIVATE_STORY_CONFIG_PREFIX}/${escapeRegExp(templateId)}/config(?:-([a-f0-9]{64}))?\\.json$`
   ))
   if (!match) throw new StoryConfigError('story_config_path_invalid')
 
-  const contentSha256 = match[1]
+  const contentSha256 = match[1] ?? null
   return Object.freeze({
     kind: 'private',
     configUrl: `${origin}/storage/v1/object/${PRIVATE_STORY_CONFIG_BUCKET}/${configPath}`,
@@ -359,7 +359,7 @@ export function parsePrivateStoryConfig(args: {
     throw new StoryConfigError('story_config_size_exceeded')
   }
   const digest = createHash('sha256').update(args.body).digest('hex')
-  if (digest !== args.address.contentSha256) {
+  if (args.address.contentSha256 !== null && digest !== args.address.contentSha256) {
     throw new StoryConfigError('story_config_digest_mismatch')
   }
   try {
@@ -470,7 +470,9 @@ async function readPrivateStoryConfig(args: {
   let response: PrivateStoryConfigResponse
   try {
     response = await args.transport({
-      url: args.address.configUrl,
+      url: args.address.contentSha256 === null
+        ? `${args.address.configUrl}?read=${randomUUID()}`
+        : args.address.configUrl,
       serviceCredential: args.serviceCredential,
       signal: controller.signal,
       timeoutMs: PRIVATE_STORY_CONFIG_TIMEOUT_MS,

@@ -1,5 +1,5 @@
 import { validateRuntimeProfile, type ImageEditRuntimeProfile } from './imageEditRuntime'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import {
   privateConfigCredentialHeaders,
   type SupabaseServiceCredential,
@@ -51,7 +51,7 @@ export type PrivateConfigLocator = Readonly<{
   source_origin: string
   trusted_transport_url: string
   object_key: string
-  content_sha256: string
+  content_sha256: string | null
   used_historical_origin_alias: boolean
 }>
 
@@ -221,12 +221,12 @@ export function resolvePrivateConfigLocator(args: {
   }
 
   const match = parsed.pathname.match(new RegExp(
-    `^/storage/v1/object/${PRIVATE_CONFIG_BUCKET}/${PRIVATE_CONFIG_PREFIX}/${escapeRegExp(templateId)}/config-([a-f0-9]{64})\\.json$`
+    `^/storage/v1/object/${PRIVATE_CONFIG_BUCKET}/${PRIVATE_CONFIG_PREFIX}/${escapeRegExp(templateId)}/(config(?:-([a-f0-9]{64}))?\\.json)$`
   ))
   if (!match) throw new PrivateConfigError('config_locator_invalid')
 
-  const contentSha256 = match[1]
-  const objectKey = `${PRIVATE_CONFIG_PREFIX}/${templateId}/config-${contentSha256}.json`
+  const contentSha256 = match[2] ?? null
+  const objectKey = `${PRIVATE_CONFIG_PREFIX}/${templateId}/${match[1]}`
   const canonicalSource = `${sourceOrigin}/storage/v1/object/${PRIVATE_CONFIG_BUCKET}/${objectKey}`
   if (args.locator !== canonicalSource) throw new PrivateConfigError('config_locator_invalid')
 
@@ -242,6 +242,29 @@ export function resolvePrivateConfigLocator(args: {
 
 function sha256(value: Buffer): string {
   return createHash('sha256').update(value).digest('hex')
+}
+
+// A photo change can inherit an older locator. Only a claimed Preview needs
+// to resolve it. Opening the original artwork never passes through this path.
+export async function currentPreviewConfigUrl(args: {
+  locator: string
+  templateId: string
+  currentOrigin: string
+  historicalOrigins?: readonly string[]
+  readCatalogPath: () => Promise<string>
+}): Promise<string> {
+  const id = assertTemplateId(args.templateId)
+  if (isPrivateConfigLocatorCandidate(args.locator)) resolvePrivateConfigLocator(args)
+  const path = await args.readCatalogPath()
+  const origin = parseOrigin(args.currentOrigin)
+  if (path === `${id}/config.json`) {
+    return `${origin}/storage/v1/object/public/app-templates/${path}`
+  }
+  return resolvePrivateConfigLocator({
+    templateId: id,
+    currentOrigin: origin,
+    locator: `${origin}/storage/v1/object/${PRIVATE_CONFIG_BUCKET}/${path}`,
+  }).trusted_transport_url
 }
 
 export function assertNoDuplicateJsonKeys(text: string): void {
@@ -365,7 +388,9 @@ export async function loadPrivateImageEditConfig(args: {
   let response: PrivateConfigTransportResponse
   try {
     const request: PrivateConfigTransportRequest = Object.freeze({
-      url: locator.trusted_transport_url,
+      url: locator.content_sha256 === null
+        ? `${locator.trusted_transport_url}?read=${randomUUID()}`
+        : locator.trusted_transport_url,
       timeoutMs: PRIVATE_CONFIG_TIMEOUT_MS,
       maxBytes: PRIVATE_CONFIG_MAX_BYTES,
       maxRedirects: 0 as const,
@@ -392,7 +417,7 @@ export async function loadPrivateImageEditConfig(args: {
     throw new PrivateConfigError('config_size_exceeded')
   }
   const rawSha256 = sha256(response.body)
-  if (rawSha256 !== locator.content_sha256) {
+  if (locator.content_sha256 !== null && rawSha256 !== locator.content_sha256) {
     throw new PrivateConfigError('config_digest_mismatch')
   }
 
@@ -404,6 +429,13 @@ export async function loadPrivateImageEditConfig(args: {
     assertNoDuplicateJsonKeys(text)
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('invalid_json_root')
     config = parsed as Record<string, unknown>
+    if (locator.content_sha256 === null) {
+      const subtitles = config.subtitle_render as { template_path?: unknown; template_variants?: unknown[] } | undefined
+      if (config.template_id !== args.templateId || config.base_path !== `app-templates/${args.templateId}`
+        || subtitles?.template_path !== 'subtitle-template.json' || subtitles.template_variants?.length) {
+        throw new Error('invalid_stable_story_config')
+      }
+    }
     validated = (args.validateContract ?? validateImageEditContract)(config)
   } catch {
     throw new PrivateConfigError('config_contract_invalid')

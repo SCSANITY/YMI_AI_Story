@@ -3,6 +3,7 @@ import { executePreparedOpenAIPreviewPage, composeOpenAIPreviewPage, selectSubti
 import { createClient, type RealtimeChannel } from '@supabase/supabase-js'
 import dotenv from 'dotenv'
 import http from 'http'
+import { randomUUID } from 'node:crypto'
 import { PDFDocument } from 'pdf-lib'
 import axios from 'axios'
 import { resolveWorkerExecutionMode } from './executionMode'
@@ -110,6 +111,7 @@ import {
 import {
   PrivateConfigError,
   assertPrivateImageEditProviderAuthority,
+  currentPreviewConfigUrl,
   decideConfigReadRecovery,
   hasDurableProviderAttemptHistory,
   isPrivateConfigLocatorCandidate,
@@ -1056,7 +1058,8 @@ async function loadSubtitleContext(args: {
   }
 
   const templateStoragePath = joinPath(args.basePath, templateRelativePath)
-  const rawTemplateBuffer = await downloadBuffer(APP_TEMPLATES_BUCKET, templateStoragePath)
+  const rawTemplateBuffer = await downloadBuffer(APP_TEMPLATES_BUCKET, templateStoragePath,
+    templateRelativePath === 'subtitle-template.json' ? { cacheNonce: randomUUID() } : undefined)
   const rawTemplate = rawTemplateBuffer.toString('utf-8')
 
   const fontsRelativePath = subtitleConfig.fonts_path?.trim()
@@ -1151,9 +1154,9 @@ async function uploadBuffer(bucket: string, path: string, buffer: Buffer, conten
   }
 }
 
-async function downloadBuffer(bucket: string, path: string): Promise<Buffer> {
+async function downloadBuffer(bucket: string, path: string, options?: { cacheNonce: string }): Promise<Buffer> {
   const normalizedPath = path.replace(/^raw-private\//, '').replace(/^\/+/, '')
-  const { data, error } = await supabase.storage.from(bucket).download(normalizedPath)
+  const { data, error } = await supabase.storage.from(bucket).download(normalizedPath, options)
   if (error || !data) {
     throw error ?? new Error(`Failed to download ${normalizedPath}`)
   }
@@ -1980,7 +1983,33 @@ async function processJob(job: JobRow): Promise<void> {
     return
   }
 
-  const configUrl = String(input.config_url)
+  let configUrl = String(input.config_url)
+  if (job.job_type === 'preview') {
+    try {
+      configUrl = await currentPreviewConfigUrl({
+        locator: configUrl,
+        templateId: job.template_id,
+        currentOrigin: VERIFIED_SUPABASE_URL,
+        historicalOrigins: PRIVATE_CONFIG_HISTORICAL_ORIGINS,
+        readCatalogPath: async () => {
+          const { data, error } = await supabase.from('templates').select('default_config_path')
+            .eq('template_id', job.template_id).single()
+          if (error || !data?.default_config_path) throw new PrivateConfigError('config_read_unavailable', true)
+          return data.default_config_path
+        },
+      })
+    } catch (error) {
+      if (!(error instanceof PrivateConfigError)) throw error
+      await handlePrivateConfigReadFailure(job, error)
+      return
+    }
+    if (configUrl !== input.config_url) {
+      const snapshot = { ...job.input_snapshot, config_url: configUrl }
+      await updateOwnedJob(job.job_id, { input_snapshot: snapshot, updated_at: new Date().toISOString() })
+      job.input_snapshot = snapshot
+      input.config_url = configUrl
+    }
+  }
   const privateConfigCandidate = isPrivateConfigLocatorCandidate(configUrl)
   if (privateConfigCandidate && job.job_type !== 'preview') {
     throw new ImageEditContractError(

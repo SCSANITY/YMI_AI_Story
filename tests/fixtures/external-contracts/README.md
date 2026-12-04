@@ -154,3 +154,5 @@ review provenance, not the current upstream fixture identity.
 - Issue28 S1 B1 return (2026-10-29): canonical date/job/attempt/page output paths and cancel_requested active-work protection; Web application code unchanged. Source review and synthetic tests do not prove live path shape or production cleanup execution.
 
 - WEB-UIUX-001/28 S3 adds `20261029_160000_web_uiux_028_draft_dedication.sql` from private Database e2879cd. The exact CPU-repaired body loses only its related-order/active-Checkout guard; ownership/content/CAS/PT409 stay. OFFLINE / NOT APPLIED; delivery requires combined review, live preflight and owner GO.
+
+STORY-CONFIG-001 refreshes worker/index.ts and worker/privateConfig.ts from 844ce0d8ec9c68cd3cae81af443abe66b26c9c8b for current-catalog Preview reads. Both are offline test snapshots.
