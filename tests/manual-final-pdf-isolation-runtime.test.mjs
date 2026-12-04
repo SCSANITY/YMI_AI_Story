@@ -36,7 +36,7 @@ function makeHarness() {
   const supabaseAdmin = {
     async rpc(name, args) {
       if (name === 'set_order_book_progress') {
-        assert.equal(args.p_order_id, orderId)
+        assert.ok(rows.orders.some(order => order.order_id === args.p_order_id))
         return ok('confirmed')
       }
       assert.equal(name, 'publish_final_proof')
@@ -604,4 +604,80 @@ test('paid personalised PDF and physical lines sharing a Creation get format-cor
   assert.equal((await PDFDocument.load(h.objects.get(result.body.pdfPath))).getPageCount(),16)
   assert.equal((await h.route('release',id)).body.alreadyReleased,true)
   assert.deepEqual(h.mail.map(m=>[m.finalJobId,m.bookFormat]),[[id,'digital']])
+})
+
+
+test('a physical repeat purchase uses only its own frozen production source and keeps its binding on replay', async () => {
+  const h = makeHarness()
+  const creationId = randomUUID()
+  h.rows.templates = [{ template_id: 'story', default_config_path: 'synthetic' }]
+  const original = {
+    creation_id: creationId, template_id: 'story', preview_job_id: randomUUID(),
+    face_source_path: 'raw-private/synthetic/portrait.png', cover_path: 'synthetic/cover.png',
+  }
+  function addLine(orderId, source) {
+    const line = {
+      cart_item_id: randomUUID(), order_id: orderId, creation_id: creationId, final_job_id: null,
+      status: 'ordered', product_type: 'physical', package_type: 'basic', quantity: 1, price_at_purchase: 10,
+      creations: { template_id: 'story', customize_snapshot: { bookType: 'basic', storagePath: 'later-photo.png' } },
+      final_preview_purchase_sources: source,
+    }
+    h.rows.cart_items.push(line)
+    return line
+  }
+  function addOrder() {
+    const order = { ...h.rows.orders[0], order_id: randomUUID(), order_status: 'unpaid', payment_id: randomUUID() }
+    h.rows.orders.push(order)
+    return order.order_id
+  }
+  const pay = orderId => h.load('src/lib/orderFulfillment.ts').finalizeOrderPayment({
+    orderId, customerId: 'customer', email: 'buyer@example.test', provider: 'stripe', amount: 10,
+  })
+
+  Object.assign(h.rows.orders[0], { order_status: 'unpaid', payment_id: randomUUID() })
+  const first = addLine(h.orderId, original)
+  await pay(h.orderId)
+  const firstReview = h.rows.final_jobs[0]
+  firstReview.review_status = 'released'
+  const differentFace = { ...original, face_source_path: 'raw-private/synthetic/new-face.png' }
+  const nextOrder = addOrder()
+  const same = addLine(nextOrder, original)
+  const changed = [
+    addLine(nextOrder, differentFace),
+    addLine(nextOrder, { ...original, cover_path: 'synthetic/new-cover.png' }),
+    addLine(nextOrder, { ...original, preview_job_id: randomUUID() }),
+    addLine(nextOrder, { ...original, cover_path: null }),
+    addLine(nextOrder, null),
+  ]
+  await pay(nextOrder)
+  assert.equal(same.final_job_id, first.final_job_id)
+  const changedIds = changed.map(line => line.final_job_id)
+  assert.ok(changedIds.every(id => id && id !== first.final_job_id))
+  assert.equal(new Set(changedIds).size, changed.length)
+  assert.equal(firstReview.order_id, first.order_id)
+  for (const line of [same, ...changed]) line.final_preview_purchase_sources = null
+  await pay(nextOrder)
+  assert.equal(same.final_job_id, first.final_job_id)
+  assert.deepEqual(changed.map(line => line.final_job_id), changedIds)
+  assert.equal(h.rows.jobs.length, 1 + changed.length)
+
+  // Recover an interrupted first payment whose worker job exists before the review.
+  const interrupted = changed[0]
+  h.rows.final_jobs = h.rows.final_jobs.filter(review => review.job_id !== interrupted.final_job_id)
+  const thirdOrder = addOrder()
+  const third = addLine(thirdOrder, differentFace)
+  await pay(thirdOrder)
+  assert.equal(third.final_job_id, interrupted.final_job_id)
+  const recovered = h.rows.final_jobs.find(review => review.job_id === third.final_job_id)
+  assert.equal(recovered.order_id, nextOrder)
+  assert.equal(recovered.cart_item_id, interrupted.cart_item_id)
+
+  // A released historical job with no frozen Preview is never proof of a match.
+  const oldJob = h.rows.jobs.find(job => job.job_id === first.final_job_id)
+  delete oldJob.input_snapshot.purchased_preview
+  const fourthOrder = addOrder()
+  const fourth = addLine(fourthOrder, original)
+  await pay(fourthOrder)
+  assert.notEqual(fourth.final_job_id, first.final_job_id)
+  assert.equal(h.rows.jobs.length, 2 + changed.length)
 })

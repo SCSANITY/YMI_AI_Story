@@ -55,16 +55,16 @@ test('released Reader returns signed pages and never exposes private storage pat
 test('Buy Again links the new cart item to the existing creation job before queueing work', async () => {
   const fulfillment = await read('src/lib/orderFulfillment.ts')
 
-  const reusableLookup = fulfillment.indexOf('loadReusableFinalJobIdsByCreation')
+  const reusableLookup = fulfillment.indexOf('loadReusableFinalJobs')
   const reusableSelection = fulfillment.indexOf(
-    'const reusableJobIdByCreation = await loadReusableFinalJobIdsByCreation'
+    'const reusableJobs = await loadReusableFinalJobs'
   )
   const missingJobs = fulfillment.indexOf('const missingJobItems = cartItems.filter', reusableSelection)
   const insertJobs = fulfillment.indexOf('.insert(jobsToInsert)', missingJobs)
 
   assert.ok(reusableLookup >= 0)
-  assert.ok(reusableSelection < missingJobs && missingJobs < insertJobs)
-  assert.match(fulfillment, /rowReleased\s*=\s*isFinalJobReleased\(row\)/)
+  assert.ok(reusableSelection >= 0 && reusableSelection < missingJobs && missingJobs < insertJobs)
+  assert.match(fulfillment, /isFinalJobReleased\(row\)/)
   assert.match(
     fulfillment,
     /update\(\{ final_job_id: jobId,[\s\S]*?\.is\(['"]final_job_id['"], null\)/

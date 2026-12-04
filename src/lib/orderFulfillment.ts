@@ -188,12 +188,13 @@ async function loadFinalJobIdsByCartItem(cartItemIds: string[]) {
   const result = new Map<string, string>()
   if (cartItemIds.length === 0) return result
 
-  const { data: jobs } = await supabaseAdmin
+  const { data: jobs, error } = await supabaseAdmin
     .from('jobs')
     .select('job_id, cart_item_id')
     .eq('job_type', 'final')
     .in('cart_item_id', cartItemIds)
 
+  if (error) throw new Error(`Failed to recover existing Final jobs: ${error.message}`)
   for (const job of jobs ?? []) {
     if (job.cart_item_id && job.job_id) {
       result.set(job.cart_item_id, job.job_id)
@@ -207,76 +208,67 @@ function isPersonalisedPdfLine(item: CartItemForFinal) {
   return item.product_type === 'ebook' && item.package_type === 'digital'
 }
 
-type ReusableFinalJobRow = {
-  pdf_only?: boolean
-  job_id: string | null
-  creation_id: string | null
-  review_status?: string | null
-  released_at?: string | null
-  created_at: string | null
+function purchasedPreviewSource(item: CartItemForFinal) {
+  const source = item.final_preview_purchase_sources
+  if (item.creations?.customize_snapshot?.source === 'christmas-gift') return null
+  return source && source.creation_id === item.creation_id && source.template_id === item.creations?.template_id
+    ? source : null
 }
 
-async function loadReusableFinalJobIdsByCreation(creationIds: string[]) {
+type FinalWorkerSource = {
+  job_id: string
+  creation_id: string
+  template_id: string
+  created_at: string
+  selected_book_type: string | null
+  input_snapshot: {
+    source?: string
+    purchased_preview?: { job_id?: string; bucket?: string; cover_path?: string } | null
+    face_source_path?: string
+  } | null
+}
+
+function matchesPurchase(item: CartItemForFinal, job: FinalWorkerSource) {
+  if (job.creation_id !== item.creation_id || job.template_id !== item.creations?.template_id) return false
+  if (item.creations?.customize_snapshot?.source === 'christmas-gift') {
+    return job.input_snapshot?.source === 'christmas-gift'
+  }
+  const source = purchasedPreviewSource(item)
+  const preview = job.input_snapshot?.purchased_preview
+  return !!(source?.cover_path && source.preview_job_id && source.face_source_path && preview
+    && preview.bucket === 'raw-private' && preview.job_id === source.preview_job_id
+    && preview.cover_path === source.cover_path && job.input_snapshot?.face_source_path === source.face_source_path)
+}
+
+async function loadReusableFinalJobs(items: CartItemForFinal[]) {
   const result = new Map<string, string>()
-  const chosenRows = new Map<string, ReusableFinalJobRow>()
-  const uniqueCreationIds = Array.from(new Set(creationIds.filter(Boolean)))
-  if (!uniqueCreationIds.length) return result
+  const creationIds = Array.from(new Set(items.flatMap(item => item.creation_id ? [item.creation_id] : [])))
+  if (!creationIds.length) return result
 
-  const { data: finalJobs, error: finalJobsError } = await supabaseAdmin
-    .from('final_jobs')
-    .select('job_id, creation_id, review_status, released_at, created_at, pdf_only')
-    .in('creation_id', uniqueCreationIds)
-
-  if (finalJobsError) {
-    throw new Error(`Failed to check reusable final jobs: ${finalJobsError.message}`)
+  const [worker, review] = await Promise.all([
+    supabaseAdmin.from('jobs')
+      .select('job_id, creation_id, template_id, selected_book_type, created_at, input_snapshot')
+      .eq('job_type', 'final').in('creation_id', creationIds),
+    supabaseAdmin.from('final_jobs')
+      .select('job_id, pdf_only, review_status, released_at, created_at')
+      .in('creation_id', creationIds),
+  ])
+  if (worker.error || review.error) {
+    throw new Error(`Failed to check reusable Finals: ${(worker.error ?? review.error)?.message}`)
   }
+  const reviewByJob = new Map((review.data ?? []).map(row => [row.job_id, row]))
+  // Prefer released work, then an existing review, then an in-flight worker job.
+  const candidates = ((worker.data ?? []) as FinalWorkerSource[]).flatMap(job => {
+    const row = reviewByJob.get(job.job_id)
+    if (job.selected_book_type === 'Cloud Explorer' || row?.pdf_only) return []
+    const rank = isFinalJobReleased(row) ? 2 : row ? 1 : 0
+    return [{ job, rank, timestamp: Date.parse(row?.created_at ?? job.created_at) || 0 }]
+  }).sort((a, b) => b.rank - a.rank || b.timestamp - a.timestamp || a.job.job_id.localeCompare(b.job.job_id))
 
-  const digitalJobIds = new Set<string>()
-  for (const row of (finalJobs ?? []) as ReusableFinalJobRow[]) {
-    if (row.pdf_only && row.job_id) {
-      digitalJobIds.add(row.job_id)
-      continue
-    }
-    const creationId = String(row.creation_id || '')
-    const jobId = String(row.job_id || '')
-    if (!creationId || !jobId) continue
-
-    const current = chosenRows.get(creationId)
-    const rowReleased = isFinalJobReleased(row)
-    const currentReleased = isFinalJobReleased(current)
-    const rowCreatedAt = Date.parse(String(row.created_at || '')) || 0
-    const currentCreatedAt = Date.parse(String(current?.created_at || '')) || 0
-    if (!current || (rowReleased && !currentReleased) || (rowReleased === currentReleased && rowCreatedAt > currentCreatedAt)) {
-      chosenRows.set(creationId, row)
-      result.set(creationId, jobId)
-    }
+  for (const item of items) {
+    const match = candidates.find(({ job }) => matchesPurchase(item, job))
+    if (match) result.set(item.cart_item_id, match.job.job_id)
   }
-
-  const unresolvedCreationIds = uniqueCreationIds.filter((creationId) => !result.has(creationId))
-  if (!unresolvedCreationIds.length) return result
-
-  // A finalize call may have created the worker job but not its review row yet.
-  // Reuse that in-flight job as well so recovery never queues a second render.
-  const { data: jobs, error: jobsError } = await supabaseAdmin
-    .from('jobs')
-    .select('job_id, creation_id, created_at, selected_book_type')
-    .eq('job_type', 'final')
-    .in('creation_id', unresolvedCreationIds)
-    .order('created_at', { ascending: false })
-
-  if (jobsError) {
-    throw new Error(`Failed to check reusable final worker jobs: ${jobsError.message}`)
-  }
-
-  for (const row of jobs ?? []) {
-    const creationId = String(row.creation_id || '')
-    const jobId = String(row.job_id || '')
-    if (row.selected_book_type === 'Cloud Explorer' || digitalJobIds.has(jobId)) continue
-    if (creationId && jobId && !result.has(creationId)) {
-      result.set(creationId, jobId)
-    }
-  }
-
   return result
 }
 
@@ -739,22 +731,14 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
   if (cartItems.length > 0) {
     const existingJobsByCartItem = await loadFinalJobIdsByCartItem(cartItems.map(item => item.cart_item_id))
     for (const [cartItemId, jobId] of existingJobsByCartItem.entries()) {
-      jobIdByCartItem.set(cartItemId, jobId)
+      if (!jobIdByCartItem.has(cartItemId)) jobIdByCartItem.set(cartItemId, jobId)
     }
   }
 
-  const unresolvedCreationIds = cartItems
-    .filter((item) => !isPersonalisedPdfLine(item) && !jobIdByCartItem.has(item.cart_item_id))
-    .map((item) => item.creation_id)
-    .filter((creationId): creationId is string => Boolean(creationId))
-  const reusableJobIdByCreation = await loadReusableFinalJobIdsByCreation(unresolvedCreationIds)
-  for (const item of cartItems) {
-    if (jobIdByCartItem.has(item.cart_item_id) || !item.creation_id || isPersonalisedPdfLine(item)) continue
-    const reusableJobId = reusableJobIdByCreation.get(item.creation_id)
-    if (reusableJobId) {
-      jobIdByCartItem.set(item.cart_item_id, reusableJobId)
-    }
-  }
+  const unresolvedPhysicalItems = cartItems.filter(item =>
+    !isPersonalisedPdfLine(item) && !jobIdByCartItem.has(item.cart_item_id))
+  const reusableJobs = await loadReusableFinalJobs(unresolvedPhysicalItems)
+  for (const [cartItemId, jobId] of reusableJobs) jobIdByCartItem.set(cartItemId, jobId)
 
   const missingJobItems = cartItems.filter(
     (item) => !jobIdByCartItem.has(item.cart_item_id)
@@ -762,16 +746,6 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
   // The only environment mode decision: after payment, at new Final creation.
   const newFinalProductionMode = missingJobItems.length > 0
     ? resolveNewFinalProductionMode(process.env.FINAL_PRODUCTION_MODE) : null
-
-  if (jobIdByCartItem.size > 0) {
-    for (const [cartItemId, jobId] of jobIdByCartItem.entries()) {
-      await supabaseAdmin
-        .from('cart_items')
-        .update({ final_job_id: jobId, updated_at: new Date().toISOString() })
-        .eq('cart_item_id', cartItemId)
-        .is('final_job_id', null)
-    }
-  }
 
   if (cartItems.length > 0) {
     const templateIds = Array.from(
@@ -840,9 +814,7 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
           null
         const text = item.package_type ? { ...rawTextOverrides, book_type: item.package_type } : rawTextOverrides
         const isGift = creation.customize_snapshot?.source === 'christmas-gift'
-        const source = item.final_preview_purchase_sources
-        const purchased = !isGift && source && source.creation_id === item.creation_id
-          && source.template_id === creation.template_id ? source : null
+        const purchased = purchasedPreviewSource(item)
         const giftLocale = isGift ? giftLanguage(rawTextOverrides?.language ?? 'en') : undefined
         if (isGift && !giftLocale) throw new Error('Invalid gift book language')
         const finalTextOverrides = giftLocale ? { ...text, language: giftLocale.production } : forceEnglishTextOverrides(text)
@@ -897,22 +869,31 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
         }
       }
 
-      for (const item of missingJobItems) {
-        const jobId = jobIdByCartItem.get(item.cart_item_id)
-        if (!jobId) {
-          throw new Error(`Failed to resolve final job for cart item ${item.cart_item_id}`)
-        }
-        await supabaseAdmin
-          .from('cart_items')
-          .update({ final_job_id: jobId, updated_at: new Date().toISOString() })
-          .eq('cart_item_id', item.cart_item_id)
+    }
+
+    // A concurrent callback may already have selected a different valid job.
+    // The first persisted binding owns the line on every retry.
+    for (const item of cartItems) {
+      if (item.final_job_id) continue
+      const jobId = jobIdByCartItem.get(item.cart_item_id)
+      if (!jobId) throw new Error(`Failed to resolve final job for cart item ${item.cart_item_id}`)
+      const bound = await supabaseAdmin.from('cart_items')
+        .update({ final_job_id: jobId, updated_at: new Date().toISOString() })
+        .eq('cart_item_id', item.cart_item_id).is('final_job_id', null)
+        .select('final_job_id').maybeSingle()
+      if (bound.error) throw new Error(`Failed to bind Final: ${bound.error.message}`)
+      if (!bound.data) {
+        const winner = await supabaseAdmin.from('cart_items').select('final_job_id')
+          .eq('cart_item_id', item.cart_item_id).single()
+        if (winner.error || !winner.data?.final_job_id) throw new Error('Final binding could not be confirmed')
+        jobIdByCartItem.set(item.cart_item_id, winner.data.final_job_id)
       }
     }
 
     const allJobIds = Array.from(jobIdByCartItem.values()).filter(Boolean)
     const { data: frozenJobs, error: frozenJobsError } = await supabaseAdmin
       .from('jobs')
-      .select('job_id, input_snapshot, output_assets')
+      .select('job_id, cart_item_id, input_snapshot, output_assets')
       .in('job_id', allJobIds)
     if (frozenJobsError) throw new Error('Failed to read frozen Final production')
     const frozenJobById = new Map((frozenJobs ?? []).map((row) => [row.job_id, row]))
@@ -943,12 +924,21 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
 
       let finalJobId = existingFinalJobsByJobId.get(jobId)?.final_job_id ?? null
       if (!finalJobId) {
+        // Recovery of a shared in-flight job must keep its original review owner.
+        const ownerItemId = frozenJob?.cart_item_id ?? item.cart_item_id
+        let ownerOrderId = orderId
+        if (ownerItemId !== item.cart_item_id) {
+          const owner = await supabaseAdmin.from('cart_items').select('order_id')
+            .eq('cart_item_id', ownerItemId).single()
+          if (owner.error || !owner.data?.order_id) throw new Error('Final review owner could not be resolved')
+          ownerOrderId = owner.data.order_id
+        }
         const { data: finalJob, error: finalJobError } = await supabaseAdmin
           .from('final_jobs')
           .insert({
             job_id: jobId,
-            order_id: orderId,
-            cart_item_id: item.cart_item_id,
+            order_id: ownerOrderId,
+            cart_item_id: ownerItemId,
             creation_id: item.creation_id,
             template_id: creation.template_id,
             status: initialFinalProductionStatus(productionMode),
