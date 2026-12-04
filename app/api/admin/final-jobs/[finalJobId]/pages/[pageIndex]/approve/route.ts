@@ -56,14 +56,15 @@ export async function POST(
     return NextResponse.json({ error: `Page cannot be approved from status ${page.status}` }, { status: 409 })
   }
 
+  let mutationPlan
   let storagePageNumber: number
   try {
-    const plan = await loadFinalReviewMutationPlan({
+    mutationPlan = await loadFinalReviewMutationPlan({
       finalJobId,
       jobId: finalJob.job_id,
       totalPages: Number(finalJob.total_pages),
     })
-    storagePageNumber = resolveFinalReviewMutationPage(plan, pageIndex).storage_page_number
+    storagePageNumber = resolveFinalReviewMutationPage(mutationPlan, pageIndex).storage_page_number
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : 'Failed to resolve Final page contract' },
@@ -79,7 +80,7 @@ export async function POST(
 
   const scope = { orderId: finalJob.order_id, finalJobId, jobId: finalJob.job_id, cartItemId: finalJob.cart_item_id }
   try {
-    await assertFinalApprovalSources(scope, [{ sourcePath, approvedSource }])
+    await assertFinalApprovalSources(scope, [{ pageIndex, sourcePath, approvedSource }], mutationPlan.purchasedCover)
   } catch (error) {
     if (!(error instanceof FinalArtifactConflict)) throw error
     return NextResponse.json({ error: error.message }, { status: 409 })

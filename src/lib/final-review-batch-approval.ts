@@ -4,6 +4,7 @@ import {
   isScopedFinalApprovedPage,
   type FinalArtifactScope,
 } from '@/lib/final-review-artifact-paths'
+import type { FinalReviewMutationPlan } from '@/lib/final-review-mutation-contract'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 
 export async function hasSingleFinalOrderLine(orderId: string, cartItemId: string) {
@@ -17,11 +18,13 @@ export async function hasSingleFinalOrderLine(orderId: string, cartItemId: strin
 
 export async function assertFinalApprovalSources(
   scope: FinalArtifactScope & { jobId: string; cartItemId: string },
-  tasks: ReadonlyArray<{ sourcePath: string; approvedSource: 'ai' | 'manual' }>
+  tasks: ReadonlyArray<{ pageIndex: number; sourcePath: string; approvedSource: 'ai' | 'manual' }>,
+  purchasedCover: FinalReviewMutationPlan['purchasedCover']
 ) {
   const errorMessage = 'Source page may be shared with another book. Upload the correct replacement page before approving.'
   let needsSingleLineProof = false
-  for (const { sourcePath, approvedSource } of tasks) {
+  for (const { pageIndex, sourcePath, approvedSource } of tasks) {
+    if (approvedSource === 'ai' && purchasedCover?.pageIndex === pageIndex && purchasedCover.path === sourcePath) continue
     if (isScopedFinalApprovedPage(scope, sourcePath)) continue
     if (approvedSource === 'manual' && isLegacyFinalManualPage(scope.orderId, sourcePath)) continue
     const parts = sourcePath.split('/')

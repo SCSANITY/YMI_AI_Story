@@ -15,6 +15,7 @@ export type FinalReviewMutationPlan = {
   schema_version: 3
   asset_layout: 'single-page'
   pages: FinalReviewMutationPage[]
+  purchasedCover?: { pageIndex: number; path: string }
 }
 
 export class FinalReviewMutationContractError extends Error {
@@ -44,6 +45,9 @@ export function getFinalReplacementClaimablePageStatuses(finalJobStatus: string)
 }
 
 export function buildFinalReviewMutationPlan(args: {
+  jobId?: string
+  artworkMode?: unknown
+  purchasedPreview?: unknown
   outputAssets: unknown
   totalPages: number
   reviewPageIndices: number[]
@@ -77,11 +81,23 @@ export function buildFinalReviewMutationPlan(args: {
     role: page.role,
   }))
 
-  return {
+  const plan: FinalReviewMutationPlan = {
     schema_version: contract.schemaVersion,
     asset_layout: contract.assetLayout,
     pages,
   }
+  if (args.artworkMode === 'purchased_preview_v1' && args.jobId &&
+      args.purchasedPreview && typeof args.purchasedPreview === 'object') {
+    const preview = args.purchasedPreview as Record<string, unknown>
+    const match = typeof preview.cover_path === 'string' && preview.cover_path.match(
+      /^jobs\/\d{4}\/\d{2}\/\d{2}\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/attempt_\d{3,}\/output\/page_\d{2,6}(?:_full)?\.(png|webp|jpe?g)$/
+    )
+    const cover = pages.find(page => page.role === 'final_front_cover')
+    if (cover?.output_order === 0 && preview.bucket === 'raw-private' && match && match[1] === preview.job_id) {
+      plan.purchasedCover = { pageIndex: cover.page_index, path: `jobs/${args.jobId}/artwork/page_${cover.page_index}/source.${match[2]}` }
+    }
+  }
+  return plan
 }
 
 export function resolveFinalReviewMutationPage(

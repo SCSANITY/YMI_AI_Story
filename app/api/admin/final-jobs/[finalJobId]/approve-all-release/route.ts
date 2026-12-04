@@ -105,7 +105,7 @@ export async function POST(
   }
 
   try {
-    await assertFinalApprovalSources(scope, tasks)
+    await assertFinalApprovalSources(scope, tasks, mutationPlan.purchasedCover)
   } catch (error) {
     if (!(error instanceof FinalArtifactConflict)) throw error
     return NextResponse.json({ error: error.message }, { status: 409 })

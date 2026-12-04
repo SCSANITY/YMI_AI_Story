@@ -19,7 +19,7 @@ export async function loadFinalReviewMutationPlan(args: {
           .eq('final_job_id', args.finalJobId),
     supabaseAdmin
       .from('jobs')
-      .select('output_assets')
+      .select('output_assets,artwork_mode:input_snapshot->>final_artwork_mode,purchased_preview:input_snapshot->purchased_preview')
       .eq('job_id', args.jobId)
       .maybeSingle(),
   ])
@@ -33,6 +33,9 @@ export async function loadFinalReviewMutationPlan(args: {
 
   return buildFinalReviewMutationPlan({
     outputAssets: linkedJobResult.data.output_assets,
+    jobId: args.jobId,
+    artworkMode: linkedJobResult.data.artwork_mode,
+    purchasedPreview: linkedJobResult.data.purchased_preview,
     totalPages: args.totalPages,
     reviewPageIndices: pageIndicesResult.data.map((page) => Number(page.page_index)),
   })
