@@ -158,3 +158,5 @@ review provenance, not the current upstream fixture identity.
 STORY-CONFIG-001 refreshes worker/index.ts and worker/privateConfig.ts from 844ce0d8ec9c68cd3cae81af443abe66b26c9c8b for current-catalog Preview reads. Both are offline test snapshots.
 
 - BL-038 B2 pins the gift and purchased-preview Final claim contract from Worker `f782e46` for the paid-order integration.
+
+- BL-038 pins the edition-specific Final interior claim from Worker 794dc2b.

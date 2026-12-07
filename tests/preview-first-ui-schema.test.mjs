@@ -16,7 +16,8 @@ async function component(entry, name) {
     external: ['react', 'react/jsx-runtime', 'lucide-react'] })
   const loaded = { exports: {} }
   runInNewContext(result.outputFiles[0].text, { module: loaded, exports: loaded.exports, require,
-    console, URL, URLSearchParams, fetch: () => assert.fail('UI proof fetched data'), setTimeout, clearTimeout })
+    console, URL, URLSearchParams, Blob, TextEncoder, TextDecoder,
+    fetch: () => assert.fail('UI proof fetched data'), setTimeout, clearTimeout })
   return loaded.exports[name]
 }
 
@@ -58,6 +59,8 @@ test('Queue editions follow the purchased physical line and use distinct borderl
   const line = { ...job, final_job_id: 'job', product_type: 'physical', status: 'ordered', package_type: 'supreme' }
   const render = (value) => renderToStaticMarkup(React.createElement(badges, { mode: 'manual', edition: value }))
   assert.match(render(edition(job, line)), /bg-violet-100[^>]*>Hardcover \+ Voice/)
+  assert.match(render(edition(job, line)), /Use interiors with sound buttons/)
+  assert.doesNotMatch(render('basic'), /sound buttons/)
   assert.match(render(edition(job, [{ ...line, package_type: 'basic' }])), /bg-amber-100[^>]*>Hardcover</)
   for (const delta of [{ final_job_id: 'sibling' }, { order_id: 'other' }, { creation_id: null },
     { product_type: 'digital' }, { package_type: 'unknown' }, { status: 'in_cart' }]) {

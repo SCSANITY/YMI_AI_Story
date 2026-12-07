@@ -19,7 +19,10 @@ export function FinalBookBadges({ mode, edition }: {
       ) : edition === 'basic' ? (
         <span className={pill + ' bg-amber-100 text-amber-900'}>Hardcover</span>
       ) : edition === 'supreme' ? (
-        <span className={pill + ' bg-violet-100 text-violet-900'}>Hardcover + Voice</span>
+        <>
+          <span className={pill + ' bg-violet-100 text-violet-900'}>Hardcover + Voice</span>
+          <span className="text-xs text-[var(--admin-muted)]">Use interiors with sound buttons.</span>
+        </>
       ) : edition === null ? (
         <span className={pill + ' bg-[var(--admin-panel-2)] text-[var(--admin-muted)]'}>Edition unverified</span>
       ) : null}

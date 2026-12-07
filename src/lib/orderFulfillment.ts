@@ -215,6 +215,12 @@ function purchasedPreviewSource(item: CartItemForFinal) {
     ? source : null
 }
 
+function purchasedBookType(item: CartItemForFinal) {
+  const snapshot = item.creations?.customize_snapshot
+  return mapBookTypeToDisplay(item.package_type ?? snapshot?.textOverrides?.book_type ??
+    snapshot?.text_overrides?.book_type ?? snapshot?.bookType)
+}
+
 type FinalWorkerSource = {
   job_id: string
   creation_id: string
@@ -222,6 +228,7 @@ type FinalWorkerSource = {
   created_at: string
   selected_book_type: string | null
   input_snapshot: {
+    interior_artwork?: 'final' | 'voice-final'
     source?: string
     purchased_preview?: { job_id?: string; bucket?: string; cover_path?: string } | null
     face_source_path?: string
@@ -230,6 +237,10 @@ type FinalWorkerSource = {
 
 function matchesPurchase(item: CartItemForFinal, job: FinalWorkerSource) {
   if (job.creation_id !== item.creation_id || job.template_id !== item.creations?.template_id) return false
+  const edition = purchasedBookType(item)
+  if (job.selected_book_type !== edition) return false
+  const interiors = edition === 'Signature Voice' ? 'voice-final' : 'final'
+  if ((job.input_snapshot?.interior_artwork ?? 'final') !== interiors) return false
   const source = purchasedPreviewSource(item)
   const preview = job.input_snapshot?.purchased_preview
   return !!(source?.cover_path && source.preview_job_id && source.face_source_path && preview
@@ -829,6 +840,7 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
         if (isGift && !giftLocale) throw new Error('Invalid gift book language')
         const finalTextOverrides = giftLocale ? { ...text, language: giftLocale.production } : forceEnglishTextOverrides(text)
 
+        const edition = purchasedBookType(item)
         jobsToInsert.push({
           owner_type: 'customer',
           customer_id: customerId,
@@ -837,16 +849,13 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
           template_id: creation.template_id,
           job_type: 'final',
           story_language: giftLocale?.production ?? normalizeStoryLanguage(finalTextOverrides?.language),
-          selected_book_type: mapBookTypeToDisplay(item.package_type ??
-            creation?.customize_snapshot?.textOverrides?.book_type ??
-              creation?.customize_snapshot?.text_overrides?.book_type ??
-              creation?.customize_snapshot?.bookType
-          ),
+          selected_book_type: edition,
           status: initialFinalProductionStatus(newFinalProductionMode!),
           ...(prepareArtwork || giftArtwork ? { claim_attempts: 0 } : {}),
           ...(newFinalProductionMode === 'manual' ? { output_assets: resolvedConfig.finalOutputAssets } : {}),
           input_snapshot: {
             ...(isGift ? { source: 'christmas-gift' } : {}),
+            interior_artwork: !isGift && edition === 'Signature Voice' ? 'voice-final' : 'final',
             final_production_mode: newFinalProductionMode,
             ...(prepareArtwork ? { final_artwork_mode: 'purchased_preview_v1' } : {}),
             ...(giftArtwork ? { final_artwork_mode: 'book_song_v1', gift_purchase: {

@@ -678,6 +678,7 @@ test('new purchases honour the artwork switch and replays finish the frozen work
     process.env.FINAL_ARTWORK_PURCHASE_ENABLED = enabled === '1' ? '0' : '1'
     await pay()
     assert.equal(job.input_snapshot.final_artwork_mode,eligible?'purchased_preview_v1':undefined)
+    assert.equal(job.input_snapshot.interior_artwork,format==='supreme'?'voice-final':'final')
     assert.equal(job.status,eligible?'queued':'manual_pending')
     assert.equal(job.input_snapshot.face_source_path,purchased.face_source_path)
     assert.equal(job.input_snapshot.purchased_preview.cover_path,purchased.cover_path)
@@ -760,6 +761,23 @@ test('a physical repeat purchase uses only its own frozen production source and 
   assert.equal(recovered.order_id, nextOrder)
   assert.equal(recovered.cart_item_id, interrupted.cart_item_id)
 
+  // Identical portraits and covers across editions must never share their finished PDF.
+  const newVoice = async () => {
+    const id = addOrder()
+    const line = addLine(id, original)
+    line.package_type = 'supreme'
+    await pay(id)
+    return line
+  }
+  const voice = await newVoice()
+  assert.notEqual(voice.final_job_id, first.final_job_id)
+  assert.equal((await newVoice()).final_job_id, voice.final_job_id)
+  const legacyVoice = h.rows.jobs.find(job => job.job_id === voice.final_job_id)
+  delete legacyVoice.input_snapshot.interior_artwork
+  await pay(voice.order_id)
+  assert.equal(voice.final_job_id, legacyVoice.job_id)
+  assert.notEqual((await newVoice()).final_job_id, legacyVoice.job_id)
+
   // A released historical job with no frozen Preview is never proof of a match.
   const oldJob = h.rows.jobs.find(job => job.job_id === first.final_job_id)
   delete oldJob.input_snapshot.purchased_preview
@@ -767,5 +785,5 @@ test('a physical repeat purchase uses only its own frozen production source and 
   const fourth = addLine(fourthOrder, original)
   await pay(fourthOrder)
   assert.notEqual(fourth.final_job_id, first.final_job_id)
-  assert.equal(h.rows.jobs.length, 2 + changed.length)
+  assert.equal(h.rows.jobs.length, 4 + changed.length)
 })

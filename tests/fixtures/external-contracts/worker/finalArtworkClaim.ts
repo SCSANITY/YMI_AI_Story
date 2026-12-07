@@ -15,7 +15,9 @@ export interface PurchasedArtworkJob {
   claim_attempts?: number | null
   status: string
   template_id: string
+  selected_book_type?: string | null
   input_snapshot: {
+    interior_artwork?: 'final' | 'voice-final'
     source?: string; final_artwork_mode?: string; config_url?: string
     face_source_path?: string; purchased_preview?: Source['purchased_preview']
     gift_purchase?: Source['gift_purchase']
@@ -37,6 +39,11 @@ export async function runPurchasedArtworkClaim(job: PurchasedArtworkJob, workerI
 }) {
   const input = job.input_snapshot
   const isGift = input?.final_artwork_mode === 'book_song_v1'
+  // Older jobs predate variant-aware production and must finish with their original materials.
+  const interiors = input?.interior_artwork
+  if (interiors !== undefined && interiors !== (!isGift && job.selected_book_type === 'Signature Voice' ? 'voice-final' : 'final')) {
+    throw new Error('Final interior artwork does not match the purchased edition')
+  }
   if (job.job_type !== 'final' || job.status !== 'running' || job.claimed_by !== workerId ||
       typeof job.claim_attempts !== 'number' || !Number.isInteger(job.claim_attempts) || job.claim_attempts < 1 || !workerId ||
       !input || !isPurchasedArtworkMode(input.final_artwork_mode) || !input.config_url || !input.face_source_path ||
@@ -63,6 +70,7 @@ export async function runPurchasedArtworkClaim(job: PurchasedArtworkJob, workerI
     }
   }
   const io = ports.openStorage({ jobId: job.job_id, templateId: job.template_id,
+    interiors,
     face_source_path: input.face_source_path, ...(isGift
       ? { gift_purchase: input.gift_purchase! } : { purchased_preview: input.purchased_preview! }) })
   const claim = { jobId: job.job_id, workerId, claimAttempts: job.claim_attempts }
