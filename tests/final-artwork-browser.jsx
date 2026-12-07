@@ -51,19 +51,32 @@ async function run(){
   await until(()=>document.querySelector('h4')?.textContent==='Page 7')
   document.querySelector('[aria-label="Previous page"]').click()
   await until(()=>!button('Download page').disabled)
-  button('Download page').click()
-  await until(()=>downloaded==='06-page03_R_A.png')
+  const enabled = label => button(label)?.disabled === false
+  for (let attempt=0; attempt<2; attempt++) {
+    downloaded=null
+    button('Download page').click()
+    await until(()=>downloaded==='page03_R_A.png' && enabled('Download page'))
+    if (!document.querySelector('[role=status]')?.textContent.includes('Page ready')) throw Error('Missing page receipt')
+  }
   fresh=true
   document.querySelector('[aria-label="Refresh artwork"]').click()
-  await until(()=>!button('Download ZIP').disabled)
-  button('Download ZIP').click()
-  await until(()=>[...document.querySelectorAll('button:disabled')].some(b=>b.textContent.startsWith('Downloading')))
-  await until(()=>downloaded==='zip')
-  const archive = new TextDecoder().decode(await new Blob(chunks).arrayBuffer())
-  for (const name of ['00-page00_R_A.png','01-page01_L_B.png','06-page03_R_A.png','30-page15_R_A.png']) {
-    if(!archive.includes(name)) throw Error('Archive missing '+name)
+  await until(()=>enabled('Download ZIP'))
+  for (let attempt=0; attempt<2; attempt++) {
+    downloaded=null
+    chunks=[]
+    button('Download ZIP').click()
+    await until(()=>[...document.querySelectorAll('button:disabled')].some(b=>b.textContent.startsWith('Downloading')))
+    await until(()=>downloaded==='zip' && enabled('Download ZIP') && enabled('Download page'))
+    if (!document.querySelector('[role=status]')?.textContent.includes('ZIP saved')) throw Error('Missing ZIP receipt')
+    const archive = new TextDecoder().decode(await new Blob(chunks).arrayBuffer())
+    // Each filename appears in the local file header and again in the central directory.
+    const names = archive.match(/[A-Za-z0-9_-]+\.png/g) ?? []
+    const expected = ['page00_R_A.png', ...Array.from({length:15}, (_,i)=>{
+      const base='page'+String(i+1).padStart(2,'0')
+      return [base+'_L_B.png',base+'_R_A.png']
+    }).flat()].sort()
+    if (names.join()!==[...expected,...expected].join()) throw Error('Unexpected archive names or order')
   }
-  await until(()=>document.querySelector('[role=status]')?.textContent.includes('ZIP saved'))
   show(false)
   await until(()=>!button('Face swap only') && document.querySelector('input[placeholder="Review note (optional)"]'))
 }

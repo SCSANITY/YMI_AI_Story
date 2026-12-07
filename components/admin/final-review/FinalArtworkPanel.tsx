@@ -70,7 +70,7 @@ export function FinalArtworkPanel({job, reviewPages, selected, onSelect}: {job: 
             const spread = String(slot.spread_index).padStart(2, '0')
             base = 'page' + spread + '_' + (slot.side === 'left' ? 'L' : 'R') + '_' + (p.source === 'face' ? 'A' : 'B')
           }
-          yield {name: String(p.output_order).padStart(2, '0') + '-' + base + '.' + ext, input:res}
+          yield {name: base + '.' + ext, input:res}
           if (!controller.signal.aborted) setCompleted(n => n + 1)
         }
       }
