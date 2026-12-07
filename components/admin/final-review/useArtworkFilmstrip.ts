@@ -20,7 +20,6 @@ export function useArtworkFilmstrip(pages: ArtworkPage[], selectedOrder?: number
   }, [])
   useEffect(() => {
     const root = strip.current
-    if (!root) return
     const controller = new AbortController()
     const cache = previews.current
     const keys = new Set(pages.filter(page => page.url).map(imageKey))
@@ -30,6 +29,7 @@ export function useArtworkFilmstrip(pages: ArtworkPage[], selectedOrder?: number
         cache.delete(key)
       }
     }
+    if (!root) return
     const visible = new Set<number>()
     const attempted = new Set<number>()
     let working = false

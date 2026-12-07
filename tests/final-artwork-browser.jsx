@@ -7,9 +7,9 @@ const pages=Array.from({length:31},(_,i)=>({page_index:i+11,output_order:i,final
   side:i?(i%2?'left':'right'):null,status:'manual_pending',has_approved_output:false}))
 const artwork=pages.map((p,i)=>({...p,source:i?(i%2?'original':'face'):'cover',state:i===7?'needs_review':'ready',url:i===7?null:'/page.png'}))
 const network=window.fetch.bind(window)
-let fresh=false, downloaded, reads=0, chunks=[]
+let fresh=false, downloaded, reads=0, chunks=[], denied=0
 window.fetch=async (input,options)=>{
-  if (String(input).endsWith('/artwork')) { reads++; return Response.json({pages:fresh?artwork.map(p=>({...p,state:'ready',url:'/page.png'})):artwork}) }
+  if (String(input).endsWith('/artwork')) { reads++; if(denied) return new Response(null,{status:denied}); return Response.json({pages:fresh?artwork.map(p=>({...p,state:'ready',url:'/page.png'})):artwork}) }
   if (String(input)==='/page.png' && options?.cache==='no-store') await new Promise(r=>setTimeout(r,15))
   if (String(input).startsWith('/api/')) return Response.json({})
   return network(input,options)
@@ -76,6 +76,18 @@ async function run(){
       return [base+'_L_B.png',base+'_R_A.png']
     }).flat()].sort()
     if (names.join()!==[...expected,...expected].join()) throw Error('Unexpected archive names or order')
+  }
+  for (const [status, action] of [[403, 'refresh'], [404, 'download']]) {
+    await until(()=>tile(0)?.querySelector('img')?.complete || tile(6)?.querySelector('img')?.complete)
+    const priorThumb = document.querySelector('nav img').src
+    denied=status
+    if(action==='refresh') document.querySelector('[aria-label="Refresh artwork"]').click()
+    else button('Download ZIP').click()
+    await until(()=>!document.querySelector('nav[aria-label="Select artwork page"]') && button('Download page').disabled && button('Download ZIP').disabled)
+    if(await network(priorThumb).then(()=>true,()=>false)) throw Error('Thumbnail was retained on access refusal')
+    denied=0
+    document.querySelector('[aria-label="Refresh artwork"]').click()
+    await until(()=>enabled('Download ZIP'))
   }
   show(false)
   await until(()=>!button('Face swap only') && document.querySelector('input[placeholder="Review note (optional)"]'))

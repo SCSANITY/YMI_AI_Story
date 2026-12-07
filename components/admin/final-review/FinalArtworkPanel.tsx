@@ -13,14 +13,18 @@ const pageName = (order: number) => order === 0 ? 'Front cover' : 'Page ' + orde
 const sourceName = {cover: 'Purchased Preview cover', face: 'Face edit', original: 'Original artwork'}
 const stateName = {ready: 'Ready', pending: 'Awaiting artwork', needs_review: 'Needs attention', rejected: 'Face edit rejected', unavailable: 'Image unavailable'}
 
+class ArtworkUnavailable extends Error {}
+
 async function loadPages(job: string, signal: AbortSignal): Promise<ArtworkPage[]> {
   const res = await fetch('/api/admin/final-jobs/' + job + '/artwork', {cache: 'no-store', signal})
+  if ([401, 403, 404].includes(res.status)) throw new ArtworkUnavailable('Artwork is unavailable. Check your access and refresh.')
   if (!res.ok) throw new Error('Could not load artwork. Refresh to try again.')
   return (await res.json()).pages
 }
 
 export function FinalArtworkPanel({job, reviewPages, selected, onSelect}: {job: string; reviewPages: FinalJobPageRow[]; selected?: number; onSelect: (index: number) => void}) {
   const [pages, setPages] = useState<ArtworkPage[]>([])
+  const [refreshing, setRefreshing] = useState(true)
   const [revision, setRevision] = useState(0)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState<'page' | 'zip' | null>(null)
@@ -32,9 +36,15 @@ export function FinalArtworkPanel({job, reviewPages, selected, onSelect}: {job: 
   useEffect(() => {
     const controller = new AbortController()
     setError('')
+    setReceipt('')
     setBrokenUrl('')
     loadPages(job, controller.signal).then(result => { if (!controller.signal.aborted) setPages(result) })
-      .catch(e => { if (!controller.signal.aborted) setError(e.message) })
+      .catch(e => {
+        if (controller.signal.aborted) return
+        if (e instanceof ArtworkUnavailable) setPages([])
+        setError(e.message)
+      })
+      .finally(() => { if (!controller.signal.aborted) setRefreshing(false) })
     return () => controller.abort()
   }, [job, revision])
 
@@ -43,7 +53,7 @@ export function FinalArtworkPanel({job, reviewPages, selected, onSelect}: {job: 
   const count = pages.filter(p => p.url).length
   const gaps = pages.filter(p => p.state !== 'ready' && p.state !== 'pending')
   async function save(wholeBook: boolean) {
-    if (!current || download.current) return
+    if (!current || refreshing || download.current) return
     const controller = new AbortController()
     download.current = controller
     setBusy(wholeBook ? 'zip' : 'page')
@@ -85,6 +95,7 @@ export function FinalArtworkPanel({job, reviewPages, selected, onSelect}: {job: 
         ? (handle ? 'ZIP saved - 31 pages' : 'ZIP ready - sent to your browser')
         : 'Page ready - sent to your browser')
     } catch (e) {
+      if (!controller.signal.aborted && e instanceof ArtworkUnavailable) setPages([])
       if (!controller.signal.aborted && !(e instanceof Error && e.name === 'AbortError')) setError(e instanceof Error ? e.message : 'Download failed.')
     } finally {
       download.current = null
@@ -96,9 +107,9 @@ export function FinalArtworkPanel({job, reviewPages, selected, onSelect}: {job: 
       <div><h3 className="font-bold">Book artwork {pages.length > 0 && <small className="ml-2 font-medium text-[var(--admin-muted)]">{count} / 31 ready</small>}</h3>
         <p className="text-sm text-[var(--admin-muted)]">A pages are face-swapped. B pages use the original artwork.</p></div>
       <div className="flex flex-col gap-1 sm:items-end"><div className="flex flex-wrap gap-2">
-        <button type="button" className={button} aria-label="Refresh artwork" disabled={!!busy} onClick={() => setRevision(n => n+1)}><RefreshCw size={15}/></button>
-        <button type="button" className={button} disabled={!!busy || !current?.url} onClick={() => void save(false)}><Download size={15}/>{busy === 'page' ? 'Downloading...' : 'Download page'}</button>
-        <button type="button" className={button} disabled={!!busy || count !== 31} onClick={() => void save(true)}>{busy === 'zip' ? 'Downloading... ' + completed + ' / 31' : 'Download ZIP'}</button>
+        <button type="button" className={button} aria-label="Refresh artwork" disabled={!!busy || refreshing} onClick={() => { setRefreshing(true); setRevision(n => n+1) }}><RefreshCw size={15}/></button>
+        <button type="button" className={button} disabled={!!busy || refreshing || !current?.url} onClick={() => void save(false)}><Download size={15}/>{busy === 'page' ? 'Downloading...' : 'Download page'}</button>
+        <button type="button" className={button} disabled={!!busy || refreshing || count !== 31} onClick={() => void save(true)}>{busy === 'zip' ? 'Downloading... ' + completed + ' / 31' : 'Download ZIP'}</button>
       </div><span role="status" className="empty:hidden text-xs text-[var(--admin-muted)]">{receipt}</span></div>
     </header>
     {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
