@@ -156,3 +156,5 @@ review provenance, not the current upstream fixture identity.
 - WEB-UIUX-001/28 S3 adds `20261029_160000_web_uiux_028_draft_dedication.sql` from private Database e2879cd. The exact CPU-repaired body loses only its related-order/active-Checkout guard; ownership/content/CAS/PT409 stay. OFFLINE / NOT APPLIED; delivery requires combined review, live preflight and owner GO.
 
 STORY-CONFIG-001 refreshes worker/index.ts and worker/privateConfig.ts from 844ce0d8ec9c68cd3cae81af443abe66b26c9c8b for current-catalog Preview reads. Both are offline test snapshots.
+
+- BL-038 B2 pins the gift and purchased-preview Final claim contract from Worker `f782e46` for the paid-order integration.

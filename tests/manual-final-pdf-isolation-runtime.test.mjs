@@ -493,7 +493,10 @@ for (const format of ['digital', 'basic', 'supreme']) {
   })
 }
 
-test('Christmas gift payment replay creates one Final for any number of copies and requests no customer materials', async () => {
+test('Christmas gift payment replay creates one Final for any number of copies and requests no customer materials', async t => {
+  const previous = process.env.FINAL_ARTWORK_GIFT_ENABLED
+  t.after(() => { if (previous === undefined) delete process.env.FINAL_ARTWORK_GIFT_ENABLED
+    else process.env.FINAL_ARTWORK_GIFT_ENABLED = previous })
   for (const [format, quantity, language, displayed] of [
     ['softcover',3,'de','German'], ['digital',1,'fr','French'], ['softcover',1,'zh-Hans','Simplified Chinese'],
     ['digital',1,'es','Spanish'], ['softcover',1,'zh-Hant','Traditional Chinese'], ['digital',1,'en','English'],
@@ -510,6 +513,19 @@ test('Christmas gift payment replay creates one Final for any number of copies a
       } },
     })
     const fulfill = h.load('src/lib/orderFulfillment.ts').finalizeOrderPayment
+    const source = { attempt_id: randomUUID(), face_asset_id: randomUUID(), face_source_path: 'raw-private/synthetic/bound.png' }
+    const eligible = language === 'de' || language === 'fr'
+    const lookup = eligible || language === 'es'
+    process.env.FINAL_ARTWORK_GIFT_ENABLED = lookup ? '1' : '0'
+    const rpc = h.supabaseAdmin.rpc.bind(h.supabaseAdmin)
+    let lookups = 0
+    h.supabaseAdmin.rpc = async (name,args) => {
+      if(name !== 'paid_gift_artwork_source') return rpc(name,args)
+      const item = h.rows.cart_items[0]
+      assert.deepEqual(args,{p_order:h.orderId,p_line:item.cart_item_id,p_creation:item.creation_id,p_template:'Christmasboy_story'})
+      lookups++
+      return { data: eligible ? source : null, error: null }
+    }
     const unit=format==='softcover'?19900:7500
     for (let attempt = 0; attempt < 2; attempt++) {
       const result = await fulfill({ orderId: h.orderId, customerId: 'customer', email: 'buyer@example.test',
@@ -526,6 +542,16 @@ test('Christmas gift payment replay creates one Final for any number of copies a
     assert.equal(h.rows.final_jobs[0].pdf_only, format === 'digital')
     assert.equal(h.rows.final_job_pages.length, 31)
     assert.equal(h.rows.cart_items[0].quantity, quantity)
+    assert.equal(lookups,lookup ? 1 : 0)
+    assert.equal(h.rows.jobs.length,1)
+    assert.equal(h.rows.jobs[0].status,eligible ? 'queued' : 'manual_pending')
+    const snapshot=h.rows.jobs[0].input_snapshot
+    assert.equal(snapshot.final_artwork_mode,eligible ? 'book_song_v1' : undefined)
+    assert.equal(snapshot.purchased_preview,undefined)
+    if(eligible) {
+      assert.deepEqual(snapshot.gift_purchase,{attempt_id:source.attempt_id,face_asset_id:source.face_asset_id})
+      assert.equal(snapshot.face_source_path,source.face_source_path)
+    }
   }
 })
 

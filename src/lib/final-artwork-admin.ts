@@ -1,7 +1,7 @@
 export type ArtworkPage = {
   page_index: number
   output_order: number
-  source: 'cover' | 'face' | 'original'
+  source: 'cover' | 'gift_cover' | 'face' | 'original'
   state: 'ready' | 'needs_review' | 'rejected' | 'pending' | 'unavailable'
   url: string | null
 }

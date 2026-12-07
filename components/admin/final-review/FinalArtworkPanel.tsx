@@ -10,7 +10,7 @@ import { clickBlobDownload, requestApprovedSourceZipDestination } from '@/lib/ad
 
 const button = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-[var(--admin-card-line)] bg-white px-3 text-sm font-semibold disabled:opacity-45 focus-visible:outline-2'
 const pageName = (order: number) => order === 0 ? 'Front cover' : 'Page ' + order
-const sourceName = {cover: 'Purchased Preview cover', face: 'Face edit', original: 'Original artwork'}
+const sourceName = {cover: 'Purchased Preview cover', gift_cover: 'Face-edited cover', face: 'Face edit', original: 'Original artwork'}
 const stateName = {ready: 'Ready', pending: 'Awaiting artwork', needs_review: 'Needs attention', rejected: 'Face edit rejected', unavailable: 'Image unavailable'}
 
 class ArtworkUnavailable extends Error {}
@@ -75,7 +75,7 @@ export function FinalArtworkPanel({job, reviewPages, selected, onSelect}: {job: 
           if (!res.ok || !ext) throw new Error('Could not download ' + pageName(p.output_order) + '. Refresh and try again.')
           const slot = reviewPages.find(item => item.page_index === p.page_index)
           let base = 'page00_R_A'
-          if (p.source !== 'cover') {
+          if (p.source !== 'cover' && p.source !== 'gift_cover') {
             if (!slot?.spread_index || !slot.side) throw new Error('Missing page layout for ' + pageName(p.output_order))
             const spread = String(slot.spread_index).padStart(2, '0')
             base = 'page' + spread + '_' + (slot.side === 'left' ? 'L' : 'R') + '_' + (p.source === 'face' ? 'A' : 'B')

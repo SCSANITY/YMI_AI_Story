@@ -5,7 +5,8 @@ import { PdfVersionReview } from '../components/admin/final-review/PdfVersionRev
 const pages=Array.from({length:31},(_,i)=>({page_index:i+11,output_order:i,final_job_page_id:'p'+i,
   role:i?'final_interior':'final_front_cover',page_number:i||null,spread_index:Math.ceil(i/2),
   side:i?(i%2?'left':'right'):null,status:'manual_pending',has_approved_output:false}))
-const artwork=pages.map((p,i)=>({...p,source:i?(i%2?'original':'face'):'cover',state:i===7?'needs_review':'ready',url:i===7?null:'/page.png'}))
+const cover = new URLSearchParams(location.search).get('cover') || 'cover'
+const artwork=pages.map((p,i)=>({...p,source:i?(i%2?'original':'face'):cover,state:i===7?'needs_review':'ready',url:i===7?null:'/page.png'}))
 const network=window.fetch.bind(window)
 let fresh=false, downloaded, reads=0, chunks=[], denied=0
 window.fetch=async (input,options)=>{

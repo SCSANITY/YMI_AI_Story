@@ -230,9 +230,6 @@ type FinalWorkerSource = {
 
 function matchesPurchase(item: CartItemForFinal, job: FinalWorkerSource) {
   if (job.creation_id !== item.creation_id || job.template_id !== item.creations?.template_id) return false
-  if (item.creations?.customize_snapshot?.source === 'christmas-gift') {
-    return job.input_snapshot?.source === 'christmas-gift'
-  }
   const source = purchasedPreviewSource(item)
   const preview = job.input_snapshot?.purchased_preview
   return !!(source?.cover_path && source.preview_job_id && source.face_source_path && preview
@@ -736,7 +733,8 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
   }
 
   const unresolvedPhysicalItems = cartItems.filter(item =>
-    !isPersonalisedPdfLine(item) && !jobIdByCartItem.has(item.cart_item_id))
+    !isPersonalisedPdfLine(item) && item.creations?.customize_snapshot?.source !== 'christmas-gift' &&
+    !jobIdByCartItem.has(item.cart_item_id))
   const reusableJobs = await loadReusableFinalJobs(unresolvedPhysicalItems)
   for (const [cartItemId, jobId] of reusableJobs) jobIdByCartItem.set(cartItemId, jobId)
 
@@ -816,6 +814,14 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
         const text = item.package_type ? { ...rawTextOverrides, book_type: item.package_type } : rawTextOverrides
         const isGift = creation.customize_snapshot?.source === 'christmas-gift'
         const purchased = purchasedPreviewSource(item)
+        let giftArtwork: { attempt_id: string; face_asset_id: string; face_source_path: string } | null = null
+        if (isGift && newFinalProductionMode === 'manual' && process.env.FINAL_ARTWORK_GIFT_ENABLED === '1') {
+          const { data, error } = await supabaseAdmin.rpc('paid_gift_artwork_source', {
+            p_order: orderId, p_line: item.cart_item_id, p_creation: item.creation_id, p_template: creation.template_id,
+          })
+          if (error) throw new Error('Could not resolve paid gift artwork source: ' + error.message)
+          giftArtwork = data
+        }
         const prepareArtwork = prepareNewArtwork && newFinalProductionMode === 'manual' &&
           purchased?.preview_job_id && purchased.face_source_path &&
           (isPersonalisedPdfLine(item) || (item.product_type === 'physical' && (item.package_type === 'basic' || item.package_type === 'supreme')))
@@ -837,13 +843,16 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
               creation?.customize_snapshot?.bookType
           ),
           status: initialFinalProductionStatus(newFinalProductionMode!),
-          ...(prepareArtwork ? { claim_attempts: 0 } : {}),
+          ...(prepareArtwork || giftArtwork ? { claim_attempts: 0 } : {}),
           ...(newFinalProductionMode === 'manual' ? { output_assets: resolvedConfig.finalOutputAssets } : {}),
           input_snapshot: {
             ...(isGift ? { source: 'christmas-gift' } : {}),
             final_production_mode: newFinalProductionMode,
             ...(prepareArtwork ? { final_artwork_mode: 'purchased_preview_v1' } : {}),
-            face_source_path: purchased?.face_source_path ?? (storagePath ? `raw-private/${storagePath}` : null),
+            ...(giftArtwork ? { final_artwork_mode: 'book_song_v1', gift_purchase: {
+              attempt_id: giftArtwork.attempt_id, face_asset_id: giftArtwork.face_asset_id,
+            } } : {}),
+            face_source_path: giftArtwork?.face_source_path ?? purchased?.face_source_path ?? (storagePath ? `raw-private/${storagePath}` : null),
             ...(purchased ? { purchased_preview: {
               job_id: purchased.preview_job_id, bucket: 'raw-private', cover_path: purchased.cover_path,
             } } : {}),
@@ -1010,8 +1019,9 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
       }
       // The Worker must see the purchased binding and all review slots on its first claim.
       // A completed run returns to manual_pending with a positive claim count.
-      if (frozenJob?.input_snapshot?.final_artwork_mode === 'purchased_preview_v1' &&
-          frozenJob.cart_item_id === item.cart_item_id) {
+      const artworkMode = frozenJob?.input_snapshot?.final_artwork_mode
+      if ((artworkMode === 'purchased_preview_v1' || artworkMode === 'book_song_v1') &&
+          frozenJob?.cart_item_id === item.cart_item_id) {
         const { error } = await supabaseAdmin.from('jobs').update({ status: 'queued' })
           .eq('job_id', jobId).eq('status', 'manual_pending').eq('claim_attempts', 0)
         if (error) throw new Error(`Failed to queue purchased artwork: ${error.message}`)
