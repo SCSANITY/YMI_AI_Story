@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Download, RefreshCw } from 'lucide-react'
 import { downloadZip } from 'client-zip'
+import { useArtworkFilmstrip } from './useArtworkFilmstrip'
+import type { FinalJobPageRow } from '@/lib/finalReview'
 import type { ArtworkPage } from '@/lib/final-artwork-admin'
 import { clickBlobDownload, requestApprovedSourceZipDestination } from '@/lib/admin-approved-source-export-client'
 
@@ -17,11 +19,13 @@ async function loadPages(job: string, signal: AbortSignal): Promise<ArtworkPage[
   return (await res.json()).pages
 }
 
-export function FinalArtworkPanel({job, selected, onSelect}: {job: string; selected?: number; onSelect: (index: number) => void}) {
+export function FinalArtworkPanel({job, reviewPages, selected, onSelect}: {job: string; reviewPages: FinalJobPageRow[]; selected?: number; onSelect: (index: number) => void}) {
   const [pages, setPages] = useState<ArtworkPage[]>([])
   const [revision, setRevision] = useState(0)
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<'page' | 'zip' | null>(null)
+  const [completed, setCompleted] = useState(0)
+  const [receipt, setReceipt] = useState('')
   const [brokenUrl, setBrokenUrl] = useState('')
   const download = useRef<AbortController | null>(null)
   useEffect(() => () => download.current?.abort(), [job])
@@ -29,26 +33,29 @@ export function FinalArtworkPanel({job, selected, onSelect}: {job: string; selec
     const controller = new AbortController()
     setError('')
     setBrokenUrl('')
-    setPages([])
     loadPages(job, controller.signal).then(result => { if (!controller.signal.aborted) setPages(result) })
       .catch(e => { if (!controller.signal.aborted) setError(e.message) })
     return () => controller.abort()
   }, [job, revision])
 
   const current = pages.find(p => p.page_index === selected) ?? pages[0]
+  const { strip, thumbnail } = useArtworkFilmstrip(pages, current?.output_order)
   const count = pages.filter(p => p.url).length
   const gaps = pages.filter(p => p.state !== 'ready' && p.state !== 'pending')
   async function save(wholeBook: boolean) {
     if (!current || download.current) return
     const controller = new AbortController()
     download.current = controller
-    setBusy(true)
+    setBusy(wholeBook ? 'zip' : 'page')
+    setCompleted(0)
+    setReceipt('')
     setError('')
     const archiveName = job + '-face-swap-only.zip'
     try {
       const handle = wholeBook ? await requestApprovedSourceZipDestination(archiveName) : null
       const fresh = await loadPages(job, controller.signal)
-      setPages(fresh)
+      if (fresh.some((page, i) => page.state !== pages[i]?.state ||
+          page.url?.split('?')[0] !== pages[i]?.url?.split('?')[0])) setPages(fresh)
       const chosen = wholeBook ? fresh : fresh.filter(p => p.page_index === current.page_index)
       if (chosen.length !== (wholeBook ? 31 : 1) || chosen.some(p => !p.url)) throw new Error('Artwork is not ready for this download.')
       async function* images() {
@@ -56,7 +63,15 @@ export function FinalArtworkPanel({job, selected, onSelect}: {job: string; selec
           const res = await fetch(p.url!, {credentials:'omit', cache:'no-store', signal:controller.signal})
           const ext = ({'image/jpeg':'jpg','image/png':'png','image/webp':'webp'} as Record<string,string>)[res.headers.get('content-type')?.split(';')[0] ?? '']
           if (!res.ok || !ext) throw new Error('Could not download ' + pageName(p.output_order) + '. Refresh and try again.')
-          yield {name: String(p.output_order).padStart(2,'0') + '-' + p.source + '.' + ext, input:res}
+          const slot = reviewPages.find(item => item.page_index === p.page_index)
+          let base = 'page00_R_A'
+          if (p.source !== 'cover') {
+            if (!slot?.spread_index || !slot.side) throw new Error('Missing page layout for ' + pageName(p.output_order))
+            const spread = String(slot.spread_index).padStart(2, '0')
+            base = 'page' + spread + '_' + (slot.side === 'left' ? 'L' : 'R') + '_' + (p.source === 'face' ? 'A' : 'B')
+          }
+          yield {name: String(p.output_order).padStart(2, '0') + '-' + base + '.' + ext, input:res}
+          if (!controller.signal.aborted) setCompleted(n => n + 1)
         }
       }
       if (wholeBook) {
@@ -66,25 +81,27 @@ export function FinalArtworkPanel({job, selected, onSelect}: {job: string; selec
       } else {
         for await (const image of images()) clickBlobDownload(await image.input.blob(), image.name)
       }
+      if (!controller.signal.aborted) setReceipt(wholeBook
+        ? (handle ? 'ZIP saved - 31 pages' : 'ZIP ready - sent to your browser')
+        : 'Page ready - sent to your browser')
     } catch (e) {
       if (!controller.signal.aborted && !(e instanceof Error && e.name === 'AbortError')) setError(e instanceof Error ? e.message : 'Download failed.')
     } finally {
       download.current = null
-      if (!controller.signal.aborted) setBusy(false)
+      if (!controller.signal.aborted) setBusy(null)
     }
   }
   return <section aria-label="Book artwork" className="space-y-3 text-[var(--admin-ink)]">
     <header className="flex flex-wrap items-center justify-between gap-3">
       <div><h3 className="font-bold">Book artwork {pages.length > 0 && <small className="ml-2 font-medium text-[var(--admin-muted)]">{count} / 31 ready</small>}</h3>
         <p className="text-sm text-[var(--admin-muted)]">A pages are face-swapped. B pages use the original artwork.</p></div>
-      <div className="flex flex-wrap gap-2">
-        <button type="button" className={button} aria-label="Refresh artwork" onClick={() => setRevision(n => n+1)}><RefreshCw size={15}/></button>
-        <button type="button" className={button} disabled={busy || !current?.url} onClick={() => void save(false)}><Download size={15}/>Download page</button>
-        <button type="button" className={button} disabled={busy || count !== 31} onClick={() => void save(true)}>Download ZIP</button>
-      </div>
+      <div className="flex flex-col gap-1 sm:items-end"><div className="flex flex-wrap gap-2">
+        <button type="button" className={button} aria-label="Refresh artwork" disabled={!!busy} onClick={() => setRevision(n => n+1)}><RefreshCw size={15}/></button>
+        <button type="button" className={button} disabled={!!busy || !current?.url} onClick={() => void save(false)}><Download size={15}/>{busy === 'page' ? 'Downloading...' : 'Download page'}</button>
+        <button type="button" className={button} disabled={!!busy || count !== 31} onClick={() => void save(true)}>{busy === 'zip' ? 'Downloading... ' + completed + ' / 31' : 'Download ZIP'}</button>
+      </div><span role="status" className="empty:hidden text-xs text-[var(--admin-muted)]">{receipt}</span></div>
     </header>
     {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
-    {busy && <p role="status">Preparing download...</p>}
     {!current && !error && <p role="status">Loading artwork...</p>}
     {gaps.length > 0 && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{gaps.length} {gaps.length === 1 ? 'page needs' : 'pages need'} attention. <button className="underline" onClick={() => onSelect(gaps[0].page_index)}>View {pageName(gaps[0].output_order).toLowerCase()}</button></p>}
     {current && <div className="overflow-hidden rounded-xl border border-[var(--admin-card-line)]">
@@ -97,11 +114,11 @@ export function FinalArtworkPanel({job, selected, onSelect}: {job: string; selec
         {current.url && current.url !== brokenUrl ? <img src={current.url} alt={pageName(current.output_order)} onError={() => setBrokenUrl(current.url!)} className="max-h-[48vh] max-w-full rounded-lg object-contain" />
           : <p className="text-sm text-[var(--admin-muted)]">{current.url ? 'Could not open the image. Refresh artwork to try again.' : stateName[current.state]}</p>}
       </div>
-      <nav aria-label="Select artwork page" className="flex gap-2 overflow-x-auto p-3">
+      <nav ref={strip} aria-label="Select artwork page" className="flex gap-2 overflow-x-auto p-3">
         {pages.map(p => <button key={p.page_index} type="button" aria-label={pageName(p.output_order) + ', ' + stateName[p.state]} aria-pressed={p === current}
-          ref={node => { if (node && p === current) { const strip = node.parentElement!; strip.scrollLeft += node.getBoundingClientRect().left - strip.getBoundingClientRect().left - (strip.clientWidth-node.clientWidth)/2 } }}
+          data-order={p.output_order}
           onClick={() => onSelect(p.page_index)} className="w-16 shrink-0 rounded-lg border border-[var(--admin-card-line)] p-1 text-xs aria-pressed:border-amber-600">
-          {p.url && Math.abs(p.output_order - current.output_order) <= 3 ? <img loading="lazy" alt="" src={p.url} className="aspect-square w-full rounded object-contain"/>
+          {thumbnail(p) ? <img alt="" src={thumbnail(p)} className="aspect-square w-full rounded object-contain"/>
             : <span className="grid aspect-square place-items-center bg-[var(--admin-panel-2)]">{p.state === 'ready' ? <span aria-hidden="true" className="h-5 w-4 rounded-sm border border-current opacity-40"/> : p.state === 'pending' ? '...' : '!'}</span>}
           {p.output_order || 'Cover'}</button>)}
       </nav>

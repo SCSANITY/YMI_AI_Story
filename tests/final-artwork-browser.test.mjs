@@ -19,8 +19,8 @@ test('Final artwork and official review share a page and scope their controls', 
     if(req.url==='/wait') { void done.promise.then(()=>res.writeHead(204).end()); return }
     if(req.url==='/done'){done.resolve();res.end();return}
     if(req.url==='/fixture.js'){res.end(outputFiles[0].contents);return}
-    if(req.url==='/page.png'){res.writeHead(200,{'content-type':'image/png'}).end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jzr8AAAAASUVORK5CYII=','base64'));return}
-    res.setHeader('content-type','text/html');res.end('<!doctype html><meta charset=utf-8><div id=root></div><output></output><script src=/fixture.js></script><img hidden src=/wait>')
+    if(req.url==='/page.png'){res.writeHead(200,{'content-type':'image/png'}).end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEklEQVQImWP4z8CAFWEXHbQSACj/P8FTKqelAAAAAElFTkSuQmCC','base64'));return}
+    res.setHeader('content-type','text/html');res.end('<!doctype html><meta charset=utf-8><style>nav[aria-label="Select artwork page"]{display:flex;width:400px;overflow-x:auto}nav[aria-label="Select artwork page"] button{flex:0 0 64px}nav img{width:48px}</style><div id=root></div><output></output><script src=/fixture.js></script><img hidden src=/wait>')
   })
   const dir=await mkdtemp(path.join(tmpdir(),'ymi-artwork-ui-'))
   try{

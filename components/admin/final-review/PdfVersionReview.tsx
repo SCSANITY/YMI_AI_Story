@@ -138,7 +138,7 @@ export function PdfVersionReview(props: Props) {
         </button>)}
       </div>}
       {props.faceSwapOnly && pane === 'artwork' && selectedJob ? <FinalArtworkPanel
-        job={selectedJob.final_job_id} selected={selectedItem?.page.page_index}
+        key={selectedJob.final_job_id} job={selectedJob.final_job_id} reviewPages={pages} selected={selectedItem?.page.page_index}
         onSelect={index => { const item = workspace.items.find(i => i.page.page_index === index); if (item) setSelectedPageId(item.page.final_job_page_id) }} />
         : <>
       {!props.frozen && <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center">

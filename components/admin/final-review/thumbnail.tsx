@@ -75,12 +75,12 @@ function canvasToBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   })
 }
 
-async function buildThumbBlob(sourceUrl: string): Promise<Blob> {
-  const response = await fetch(sourceUrl, { cache: 'force-cache' })
+export async function buildThumbBlob(sourceUrl: string, maxEdge = THUMB_MAX_EDGE, signal?: AbortSignal): Promise<Blob> {
+  const response = await fetch(sourceUrl, { cache: 'force-cache', signal })
   if (!response.ok) throw new Error('Failed to fetch preview image')
   const sourceBlob = await response.blob()
   const bitmap = await createImageBitmap(sourceBlob)
-  const scale = Math.min(1, THUMB_MAX_EDGE / Math.max(bitmap.width, bitmap.height))
+  const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height))
   const width = Math.max(1, Math.round(bitmap.width * scale))
   const height = Math.max(1, Math.round(bitmap.height * scale))
   const canvas = document.createElement('canvas')

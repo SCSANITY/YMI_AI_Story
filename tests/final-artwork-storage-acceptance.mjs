@@ -54,7 +54,7 @@ async function setup(){
     const index=41-i, id=crypto.randomUUID(), attempt=crypto.randomUUID()
     const source=i===0?'cover':i%2?'face':'original'
     const ext=source==='face'?'png':'webp'
-    const filename=String(i).padStart(2,'0')+'-'+source+'.'+ext
+    const filename=String(i).padStart(2,'0')+'-page'+String(Math.ceil(i/2)).padStart(2,'0')+'_'+(i%2?'L':'R')+'_'+(source==='original'?'B':'A')+'.'+ext
     const object='jobs/'+job+'/artwork/page_'+index+'/'+(source==='face'?attempt+'.png':'source.webp')
     const bytes=await sharp({create:{width:12,height:12,channels:3,background:{r:8*i,g:80,b:100}}}).toFormat(ext).toBuffer()
     manifest.push({page_index:index,output_order:i,role:i?'final_interior':'final_front_cover',enable_face_swap:source==='face',template_image:'p'+i+'.'+ext})
@@ -87,7 +87,7 @@ async function startHost(){
   // Mount the actual GET handler, cookie reader, customer-role guard and panel
   // inside Next. The host excludes production .env files and unrelated routes.
   const route='app/api/admin/final-jobs/[finalJobId]/artwork/route.ts'
-  const files=[route,'components/admin/final-review/FinalArtworkPanel.tsx',...[
+  const files=[route,'components/admin/final-review/FinalArtworkPanel.tsx','components/admin/final-review/useArtworkFilmstrip.ts','components/admin/final-review/thumbnail.tsx',...[
     'adminAuth','authenticated-user','authenticated-claims','supabaseServer','supabase-public-key','supabase-session-cookie',
     'supabaseAdmin','supabase-service-credential','a9-diagnostics','http-response','final-artwork-admin','admin-approved-source-export-client',
   ].map(n=>'src/lib/'+n+'.ts')]
@@ -97,7 +97,7 @@ async function startHost(){
   write('package.json','{"name":"artwork-acceptance","private":true}')
   write('tsconfig.json',JSON.stringify({compilerOptions:{paths:{'@/*':['./src/*']},jsx:'react-jsx'}}))
   write('app/layout.jsx','export default function Layout({children}){return <html lang="en"><body>{children}</body></html>}')
-  write('app/page.jsx',`'use client';import {useState} from 'react';import {FinalArtworkPanel} from '../components/admin/final-review/FinalArtworkPanel';export default function Page(){const [p,set]=useState(41);return <FinalArtworkPanel job="${review}" selected={p} onSelect={set}/>}`)
+  write('app/page.jsx',`'use client';import {useState} from 'react';import {FinalArtworkPanel} from '../components/admin/final-review/FinalArtworkPanel';export default function Page(){const [p,set]=useState(41);return <FinalArtworkPanel job="${review}" reviewPages={Array.from({length:31},(_,i)=>({page_index:41-i,spread_index:Math.ceil(i/2),side:i%2?'left':'right'}))} selected={p} onSelect={set}/>}`)
   const probe=createServer();probe.listen(0,'127.0.0.1');await once(probe,'listening')
   const port=probe.address().port;await new Promise(r=>probe.close(r))
   write('host.cjs',`const app=require('next')({dev:true,webpack:true,dir:__dirname,hostname:'127.0.0.1',port:${port}});app.prepare().then(()=>require('http').createServer(app.getRequestHandler()).listen(${port},'127.0.0.1'))`)
