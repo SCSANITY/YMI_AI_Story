@@ -615,16 +615,17 @@ test('new purchases honour the artwork switch and replays finish the frozen work
     else process.env[key] = original[i]
   }))
   process.env.FINAL_PRODUCTION_MODE = 'manual'
-  for (const [format, host, enabled, eligible] of [
+  for (const [format, host, enabled, eligible, cover = 'synthetic/cover.png'] of [
     ['basic','localhost','1',true], ['digital','example.test','1',true],
     ['supreme','example.test','1',true], ['basic','example.test','0',false],
+    ['digital','example.test','1',true,null],
   ]) {
     process.env.FINAL_ARTWORK_PURCHASE_ENABLED = enabled
     process.env.SUPABASE_URL = 'https://' + host
     const h = makeHarness()
     const id = randomUUID()
     const purchased = { creation_id:id, template_id:'story', preview_job_id:randomUUID(),
-      face_source_path:'raw-private/synthetic/portrait.png', cover_path:'synthetic/cover.png' }
+      face_source_path:'raw-private/synthetic/portrait.png', cover_path:cover }
     h.rows.templates = [{template_id:'story', default_config_path:'synthetic'}]
     Object.assign(h.rows.orders[0], {order_status:'unpaid', payment_id:randomUUID()})
     h.rows.cart_items.push({cart_item_id:randomUUID(), order_id:h.orderId, creation_id:id, final_job_id:null,

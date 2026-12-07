@@ -817,7 +817,7 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
         const isGift = creation.customize_snapshot?.source === 'christmas-gift'
         const purchased = purchasedPreviewSource(item)
         const prepareArtwork = prepareNewArtwork && newFinalProductionMode === 'manual' &&
-          purchased?.preview_job_id && purchased.cover_path && purchased.face_source_path &&
+          purchased?.preview_job_id && purchased.face_source_path &&
           (isPersonalisedPdfLine(item) || (item.product_type === 'physical' && (item.package_type === 'basic' || item.package_type === 'supreme')))
         const giftLocale = isGift ? giftLanguage(rawTextOverrides?.language ?? 'en') : undefined
         if (isGift && !giftLocale) throw new Error('Invalid gift book language')
