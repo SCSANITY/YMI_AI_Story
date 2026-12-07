@@ -607,19 +607,19 @@ test('paid personalised PDF and physical lines sharing a Creation get format-cor
 })
 
 
-test('local purchased artwork waits for the review slots and survives payment replay', async t => {
-  const keys = ['FINAL_ARTWORK_LOCAL_PURCHASE', 'SUPABASE_URL', 'FINAL_PRODUCTION_MODE']
+test('new purchases honour the artwork switch and replays finish the frozen workflow after a switch change', async t => {
+  const keys = ['FINAL_ARTWORK_PURCHASE_ENABLED', 'SUPABASE_URL', 'FINAL_PRODUCTION_MODE']
   const original = keys.map(key => process.env[key])
   t.after(() => keys.forEach((key, i) => {
     if (original[i] === undefined) delete process.env[key]
     else process.env[key] = original[i]
   }))
-  process.env.FINAL_ARTWORK_LOCAL_PURCHASE = '1'
   process.env.FINAL_PRODUCTION_MODE = 'manual'
-  for (const [format, host, eligible] of [
-    ['basic','localhost',true], ['digital','127.0.0.1',true],
-    ['supreme','localhost',true], ['basic','example.test',false],
+  for (const [format, host, enabled, eligible] of [
+    ['basic','localhost','1',true], ['digital','example.test','1',true],
+    ['supreme','example.test','1',true], ['basic','example.test','0',false],
   ]) {
+    process.env.FINAL_ARTWORK_PURCHASE_ENABLED = enabled
     process.env.SUPABASE_URL = 'https://' + host
     const h = makeHarness()
     const id = randomUUID()
@@ -648,6 +648,7 @@ test('local purchased artwork waits for the review slots and survives payment re
     const job = h.rows.jobs[0]
     assert.equal(job.status,'manual_pending')
     assert.equal(h.rows.final_job_pages.length,0)
+    process.env.FINAL_ARTWORK_PURCHASE_ENABLED = enabled === '1' ? '0' : '1'
     await pay()
     assert.equal(job.input_snapshot.final_artwork_mode,eligible?'purchased_preview_v1':undefined)
     assert.equal(job.status,eligible?'queued':'manual_pending')

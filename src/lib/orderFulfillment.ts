@@ -746,8 +746,7 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
   // The only environment mode decision: after payment, at new Final creation.
   const newFinalProductionMode = missingJobItems.length > 0
     ? resolveNewFinalProductionMode(process.env.FINAL_PRODUCTION_MODE) : null
-  const localArtwork = process.env.FINAL_ARTWORK_LOCAL_PURCHASE === '1' &&
-    ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || 'about:blank').hostname)
+  const prepareNewArtwork = process.env.FINAL_ARTWORK_PURCHASE_ENABLED === '1'
 
   if (cartItems.length > 0) {
     const templateIds = Array.from(
@@ -817,7 +816,7 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
         const text = item.package_type ? { ...rawTextOverrides, book_type: item.package_type } : rawTextOverrides
         const isGift = creation.customize_snapshot?.source === 'christmas-gift'
         const purchased = purchasedPreviewSource(item)
-        const prepareArtwork = localArtwork && newFinalProductionMode === 'manual' &&
+        const prepareArtwork = prepareNewArtwork && newFinalProductionMode === 'manual' &&
           purchased?.preview_job_id && purchased.cover_path && purchased.face_source_path &&
           (isPersonalisedPdfLine(item) || (item.product_type === 'physical' && (item.package_type === 'basic' || item.package_type === 'supreme')))
         const giftLocale = isGift ? giftLanguage(rawTextOverrides?.language ?? 'en') : undefined
@@ -1011,7 +1010,7 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
       }
       // The Worker must see the purchased binding and all review slots on its first claim.
       // A completed run returns to manual_pending with a positive claim count.
-      if (localArtwork && frozenJob?.input_snapshot?.final_artwork_mode === 'purchased_preview_v1' &&
+      if (frozenJob?.input_snapshot?.final_artwork_mode === 'purchased_preview_v1' &&
           frozenJob.cart_item_id === item.cart_item_id) {
         const { error } = await supabaseAdmin.from('jobs').update({ status: 'queued' })
           .eq('job_id', jobId).eq('status', 'manual_pending').eq('claim_attempts', 0)
