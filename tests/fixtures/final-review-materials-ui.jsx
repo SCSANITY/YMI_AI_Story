@@ -6,6 +6,7 @@ import { FinalReviewPanel } from '../../components/admin/FinalReviewPanel'
 
 const books = ['Mira', 'Alex'].map((child, index) => ({
   child,
+  personalisation: index ? 'Original' : 'Personalise',
   final_job_id: 'final-' + index,
   cart_item_id: 'line-' + index,
   creation_id: 'creation-' + index,
@@ -133,6 +134,7 @@ async function run() {
     ))
     for (const [step, tab] of ['pdf', 'print', 'pdf', 'print', 'pdf'].entries()) {
       await waitFor(() => document.getElementById('final-' + tab + '-tab'))
+      check(document.querySelector('dialog, [role=dialog]')?.textContent.includes(book.personalisation), 'Final Review is missing the selected book category')
       const tabButton = document.getElementById('final-' + tab + '-tab')
       check(tabButton, 'Missing ' + tab + ' tab: ' + document.getElementById('root').innerText.slice(-800) + ' ' + unexpectedRequests.join(', '))
       await click(tabButton)

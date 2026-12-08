@@ -2,8 +2,8 @@ import { act, useState } from 'react'
 import { OrderManagementCard } from '../../components/admin/sections/orders/OrderManagementCard'
 
 const books = [
-  { itemId: 'line-0', edition: 'basic', finalJobId: 'final-0', title: 'Mira Adventure', quantity: 2 },
-  { itemId: 'line-1', edition: 'supreme', finalJobId: 'final-1', title: 'Alex Adventure', quantity: 1 },
+  { itemId: 'line-0', personalisation: 'Personalise', edition: 'basic', finalJobId: 'final-0', title: 'Mira Adventure', quantity: 2 },
+  { itemId: 'line-1', personalisation: 'Original', edition: 'supreme', finalJobId: 'final-1', title: 'Alex Adventure', quantity: 1 },
 ].map(book => ({ ...book, cover: null, physical: true }))
 const order = {
   order_id: 'order-1', display_id: 'DEMO-1042', order_status: 'production', book_progress_manual: true, books,
@@ -54,6 +54,10 @@ export async function verifyOrderDetails(root, check, click, waitFor) {
   await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
   await click(article.querySelector('button[aria-expanded=false]'))
   const dialog = document.querySelector('[role=dialog]')
+  for (const book of books) {
+    const item = [...dialog.querySelectorAll('li')].find(row => row.textContent.includes(book.title))
+    check(item?.textContent.includes(book.personalisation), 'Order item is missing its book category')
+  }
   check(dialog?.textContent.includes('Example Lane') && dialog.textContent.includes('12345678'), 'Shipping info missing')
   await click([...dialog.querySelectorAll('button')].find(b => b.textContent.includes('Hardcover × 2')))
   const inlineList = dialog.querySelector('[role=region][aria-label=Hardcover]')

@@ -76,7 +76,7 @@ export function JobQueue({
                     </p>
                     {reviewLabel && <p className="mt-1 text-xs font-medium text-[var(--admin-page-muted)]">{(proofReplyDueAt(job) ?? Infinity) <= now ? <span className="inline-block rounded-full bg-amber-100 px-2 py-1 font-semibold text-amber-900">{reviewLabel}</span> : reviewLabel}</p>}
                     <div className="flex flex-wrap items-end gap-x-1.5 gap-y-1">
-                      <FinalBookBadges mode={job.production_mode} edition={job.purchased_edition} />
+                      <FinalBookBadges mode={job.production_mode} edition={job.purchased_edition} personalisation={job.personalisation} />
                       {job.gift_song_attention && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold leading-4 text-amber-900">
                         {job.gift_song_attention}
                       </span>}

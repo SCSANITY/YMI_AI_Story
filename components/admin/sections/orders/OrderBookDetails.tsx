@@ -25,7 +25,7 @@ function BookLine({ book, orderId, now }: { book: OrderBook; orderId?: string; n
       // eslint-disable-next-line @next/next/no-img-element
       <img src={book.cover} loading="lazy" alt="" className="h-10 w-10 rounded-lg object-cover" />
     ) : <BookOpen aria-hidden className="h-10 w-10 rounded-lg bg-[var(--admin-panel-2)] p-2" />}
-    <div className="min-w-24 flex-1 text-sm"><strong>{book.title}</strong>{now !== undefined && (book.replyDueAt ?? Infinity) <= now && <small className="block text-xs font-semibold text-amber-800">Reply check due</small>}<div className="text-xs text-[var(--admin-muted)]">{book.edition ? editionName[book.edition] : 'Book'} × {book.quantity}</div></div>
+    <div className="min-w-24 flex-1 text-sm"><strong>{book.title}</strong>{now !== undefined && (book.replyDueAt ?? Infinity) <= now && <small className="block text-xs font-semibold text-amber-800">Reply check due</small>}<div className="text-xs text-[var(--admin-muted)]">{book.personalisation && <>{book.personalisation} · </>}{book.edition ? editionName[book.edition] : 'Book'} × {book.quantity}</div></div>
     {orderId && (book.finalJobId ? <div className={styles.bookActions}>
       <a href={href('pdf')} aria-label={`Open PDF for ${book.title}`}>PDF <ArrowUpRight size={13}/></a>
       {book.physical && <a href={href('print')} aria-label={`Open Print for ${book.title}`}>Print <ArrowUpRight size={13}/></a>}

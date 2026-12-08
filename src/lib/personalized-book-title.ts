@@ -115,9 +115,16 @@ export function resolveCartItemDisplayTitle(input: {
   })
 }
 
-export function isStandardPhysicalBook(format: string | null, creations: unknown) {
+export type PersonalisationLabel = 'Personalise' | 'Original'
+
+export function bookPersonalisationLabel(creations: unknown): PersonalisationLabel | null {
   const snapshot = asRecord(asRelationRecord(creations)?.customize_snapshot)
-  return (format === 'basic' || format === 'supreme') && snapshot?.edition === 'original'
+  if (!snapshot) return null
+  return snapshot.edition === 'original' ? 'Original' : 'Personalise'
+}
+
+export function isStandardPhysicalBook(format: string | null, creations: unknown) {
+  return (format === 'basic' || format === 'supreme') && bookPersonalisationLabel(creations) === 'Original'
 }
 
 export function standardStoryTitle(creations: unknown) {

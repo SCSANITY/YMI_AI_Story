@@ -1485,7 +1485,7 @@ export function FinalReviewPanel({
                   {selectedJob?.orders?.display_id || selectedJob?.order_id || 'Select a final job'}
                   </h3>
                 {selectedJob ? (
-                  <FinalBookBadges mode={selectedJob.production_mode} edition={activeDetail ? edition : undefined} />
+                  <FinalBookBadges mode={selectedJob.production_mode} edition={activeDetail ? edition : undefined} personalisation={selectedJob.personalisation} />
                 ) : null}
                 {selectedJob ? (
                   <p className="mt-0.5 truncate text-xs text-[var(--admin-muted)]">

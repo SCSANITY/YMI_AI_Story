@@ -2,7 +2,7 @@ import { normalizeAdminOrderPage, normalizeAdminOrderSearch } from '@/lib/admin-
 import { finalPurchasedEdition } from '@/lib/final-purchased-edition'
 import { noStoreJson as jsonNoStore } from '@/lib/http-response'
 import { requireAdminCustomer } from '@/lib/adminAuth'
-import { resolveFinalJobDisplayTitle } from '@/lib/personalized-book-title'
+import { bookPersonalisationLabel, resolveFinalJobDisplayTitle } from '@/lib/personalized-book-title'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { isUuid } from '@/lib/validators'
 import { getFrozenFinalProductionMode } from '@/lib/final-production'
@@ -139,6 +139,7 @@ export async function GET(request: Request) {
     return {
       ...summary,
       gift_song_attention: songNotices.get(row.final_job_id) ?? null,
+      personalisation: bookPersonalisationLabel(creations),
       purchased_edition: finalPurchasedEdition(row, purchased_line),
       production_mode: modeByJobId.get(row.job_id) ?? 'auto',
       display_title: resolveFinalJobDisplayTitle({ ...summary, creations }),

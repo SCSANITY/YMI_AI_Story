@@ -23,6 +23,7 @@ export type OrderGroup = AdminOrderView
 export const READONLY_GROUPS = READONLY_ADMIN_ORDER_VIEWS
 
 export type OrderBook = {
+  personalisation?: import('@/lib/personalized-book-title').PersonalisationLabel | null
   itemId: string
   title: string
   edition: 'digital' | 'softcover' | 'basic' | 'supreme' | null

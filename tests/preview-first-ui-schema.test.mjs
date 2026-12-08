@@ -13,7 +13,7 @@ async function component(entry, name) {
   const result = await build({ entryPoints: [fileURLToPath(new URL(`../${entry}`, import.meta.url))],
     bundle: true, write: false, outfile: 'render.cjs', platform: 'node', format: 'cjs', jsx: 'automatic',
     tsconfig: fileURLToPath(new URL('../tsconfig.json', import.meta.url)),
-    external: ['react', 'react/jsx-runtime', 'lucide-react'] })
+    external: ['react', 'react-dom', 'react/jsx-runtime', 'lucide-react'] })
   const loaded = { exports: {} }
   runInNewContext(result.outputFiles[0].text, { module: loaded, exports: loaded.exports, require,
     console, URL, URLSearchParams, Blob, TextEncoder, TextDecoder,
@@ -59,7 +59,14 @@ test('Queue editions follow the purchased physical line and use distinct borderl
   const line = { ...job, final_job_id: 'job', product_type: 'physical', status: 'ordered', package_type: 'supreme' }
   const render = (value) => renderToStaticMarkup(React.createElement(badges, { mode: 'manual', edition: value }))
   assert.match(render(edition(job, line)), /bg-violet-100[^>]*>Hardcover \+ Voice/)
-  assert.match(render(edition(job, line)), /Use interiors with sound buttons/)
+  assert.doesNotMatch(render(edition(job, line)), /sound buttons/)
+  const label = await component('src/lib/personalized-book-title.ts', 'bookPersonalisationLabel')
+  for (const [snapshot, expected] of [[{}, 'Personalise'], [{ source: 'christmas-gift' }, 'Personalise'], [{ edition: 'original' }, 'Original']]) {
+    const personalisation = label({ customize_snapshot: snapshot })
+    assert.equal(personalisation, expected)
+    assert.match(renderToStaticMarkup(React.createElement(badges, { personalisation, edition: 'supreme' })), new RegExp('>' + expected + '</span>'))
+  }
+  assert.equal(label(null), null)
   assert.doesNotMatch(render('basic'), /sound buttons/)
   assert.match(render(edition(job, [{ ...line, package_type: 'basic' }])), /bg-amber-100[^>]*>Hardcover</)
   for (const delta of [{ final_job_id: 'sibling' }, { order_id: 'other' }, { creation_id: null },
@@ -68,6 +75,18 @@ test('Queue editions follow the purchased physical line and use distinct borderl
   }
   assert.equal(edition(job, [line, line]), null)
   assert.doesNotMatch(render('supreme'), /border-/)
+})
+
+test('expanded order shows each book’s personalisation beside its own format and quantity', async () => {
+  const Details = await component('components/admin/sections/orders/OrderBookDetails.tsx', 'BookAndShippingDetails')
+  const books = ['Original', 'Personalise'].map((personalisation, i) => ({
+    itemId: String(i), title: 'Same story', personalisation, edition: 'supreme', quantity: i + 1,
+  }))
+  const html = renderToStaticMarkup(React.createElement(Details, {
+    order: { order_id: 'synthetic', books, production_progress: { itemCount: 2 } }, now: 0,
+  }))
+  assert.match(html, /Original · Hardcover \+ Voice × 1/)
+  assert.match(html, /Personalise · Hardcover \+ Voice × 2/)
 })
 
 test('actual PDF workspace keeps Rerun visible but disabled only for manual production', async () => {

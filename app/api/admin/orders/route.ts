@@ -1,7 +1,7 @@
 import { normalizePurchasePackageType } from '@/lib/purchase-configuration'
 import { purchasedLineEdition } from '@/lib/package-pricing'
 import { templateStorageUrl } from '@/lib/book-catalog'
-import { resolveFinalJobDisplayTitle } from '@/lib/personalized-book-title'
+import { bookPersonalisationLabel, resolveFinalJobDisplayTitle } from '@/lib/personalized-book-title'
 import { normalizeShippingAddress } from '@/lib/shipping-address'
 import type { OrderBook } from '@/components/admin/sections/orders/types'
 import { noStoreJson as jsonNoStore } from '@/lib/http-response'
@@ -176,6 +176,7 @@ export async function GET(request: Request) {
       const template = Array.isArray(creation?.templates) ? creation.templates[0] : creation?.templates
       bookByItem.set(normalizedItem.cart_item_id, {
         itemId: normalizedItem.cart_item_id,
+        personalisation: bookPersonalisationLabel(creation),
         title: resolveFinalJobDisplayTitle({ creations: creation }),
         edition: purchasedLineEdition(item.product_type, item.package_type),
         physical: item.product_type === 'physical',
