@@ -96,7 +96,7 @@ function OrderSummary({
   const dueCount = order.books?.filter(book => (book.replyDueAt ?? Infinity) <= now).length ?? 0
   const replyFlag = dueCount > 0 && <span className="inline-block rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-900">{dueCount} {dueCount===1?'book needs':'books need'} reply check</span>
   const progress = order.production_progress
-  const counts = <div className={onToggle ? `border-l border-[var(--admin-card-line)] pl-3 text-[11px] font-semibold text-[var(--admin-page-muted)] tabular-nums [&_b]:text-sm [&_b]:text-[var(--admin-page-ink)] mt-5 w-[clamp(4.5rem,9vw,7rem)] space-y-0.5` : styles.counts}>
+  const counts = <div className={onToggle ? `studio-order-counts border-l border-[var(--admin-card-line)] pl-3 text-[11px] font-semibold text-[var(--admin-page-muted)] tabular-nums [&_b]:text-sm [&_b]:text-[var(--admin-page-ink)] mt-5 w-[clamp(4.5rem,9vw,7rem)] space-y-0.5` : styles.counts}>
       <div className="flex items-center justify-between gap-2">{onToggle ? 'ITEMS' : 'Items'} <b>{progress.itemCount}</b></div>
       <button className="flex w-full items-center justify-between gap-2 hover:underline" aria-label="Open PDF production snapshot" onClick={() => onOpenProduction('pdf')}>PDF <b>{progress.pdfReleasedCount}/{progress.pdfTotalCount}</b>{!onToggle && <ChevronRight size={13} aria-hidden/>}</button>
       {!isPdfOnlyOrder(order) && <button className="flex w-full items-center justify-between gap-2 hover:underline" disabled={!progress.printTotalCount} aria-label="Open Print production snapshot" onClick={() => onOpenProduction('print')}>{onToggle ? 'PRINT' : 'Print'} <b>{progress.printReleasedCount}/{progress.printTotalCount}</b>{!onToggle && <ChevronRight size={13} aria-hidden/>}</button>}
@@ -331,7 +331,7 @@ export function OrderManagementCard({
   }) }
   return (
     <>
-    <article className="admin-v2-order-bubble admin-v2-order-bubble--interactive min-w-0 !rounded-[13px] !border-[var(--admin-card-line)] !bg-[var(--admin-card)] !bg-none !shadow-sm before:hidden">
+    <article className="admin-v2-order-bubble admin-v2-order-bubble--interactive studio-order-card min-w-0 before:hidden">
       <OrderSummary now={now}
         order={displayedOrder}
         statusLabel={statusLabel}

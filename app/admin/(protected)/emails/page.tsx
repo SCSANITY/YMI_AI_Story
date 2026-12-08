@@ -1,3 +1,4 @@
+import surfaces from '@/components/admin/AdminStudioSurfaces.module.css'
 import type { ReactNode } from 'react'
 import { AdminPage, AdminPageHeader } from '@/components/admin/AdminUi'
 import { EmailCenterTabs, type EmailCenterView } from '@/components/admin/sections/emails/EmailCenterTabs'
@@ -209,7 +210,7 @@ export default async function AdminEmailsPage({
   }
 
   return (
-    <AdminPage className="space-y-5">
+    <AdminPage className={`space-y-5 ${surfaces.email}`}>
       <AdminPageHeader
         eyebrow="Communications control"
         title="Email Center"

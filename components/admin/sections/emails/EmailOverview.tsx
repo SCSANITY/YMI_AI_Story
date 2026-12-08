@@ -40,7 +40,7 @@ export function EmailOverview({
 
   return (
     <div className="space-y-5">
-      <section aria-labelledby="email-inventory-heading">
+      <section className="studio-email-inventory" aria-labelledby="email-inventory-heading">
         <div className="mb-3 flex items-end justify-between gap-4">
           <div>
             <p className="text-xs font-semibold text-[var(--admin-accent-dp)]">System inventory</p>
@@ -138,7 +138,7 @@ function OverviewMetric({
   warning?: boolean
 }) {
   return (
-    <AdminPanel className={`p-4 ${warning ? 'border-[#ead28d] bg-[#fff7db]' : ''}`}>
+    <AdminPanel className={`studio-email-metric p-4 ${warning ? 'border-[#ead28d] bg-[#fff7db]' : ''}`}>
       <div className="flex items-center justify-between gap-3">
         <p className="text-xs font-semibold text-[var(--admin-page-muted)]">{label}</p>
         <Icon className={`h-4 w-4 ${warning ? 'text-[#856516]' : 'text-[var(--admin-accent-dp)]'}`} aria-hidden="true" />

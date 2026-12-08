@@ -187,7 +187,7 @@ export function OrdersManagementSection({ initialOrderId = null }: { initialOrde
 
   return (
     <section className="space-y-4">
-      <div className="relative z-20">
+      <div className="studio-order-filters relative z-20">
         <div className="flex flex-col gap-3 min-[900px]:flex-row min-[900px]:items-center">
           <label className="relative min-w-0 flex-1">
             <span className="sr-only">Search orders</span>

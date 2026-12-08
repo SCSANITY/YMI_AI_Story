@@ -1,0 +1,148 @@
+.orders, .email {
+  --studio-edge: color-mix(in srgb, var(--admin-card-line) 76%, transparent);
+  --studio-shadow: 0 12px 28px -22px #52332070, inset 0 1px #ffffff24;
+}
+
+.orders > header, .email > header {
+  position: relative;
+  isolation: isolate;
+  padding: 5px 1px;
+}
+
+.orders > header h1, .email > header h1 {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(2rem, 3vw, 2.9rem);
+  font-weight: 500;
+  line-height: 1.05;
+  letter-spacing: -.045em;
+}
+
+.orders > header p, .email > header p {
+  color: color-mix(in srgb, var(--admin-page-ink) 63%, #bc7646);
+  font-size: 10px;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+
+.orders > header [aria-hidden], .email > header [aria-hidden] { display: none; }
+
+.orders > header {
+  --admin-page-ink: #fff1de;
+  overflow: hidden;
+  border-radius: 18px;
+  corner-shape: squircle;
+  padding: clamp(16px,2vw,26px);
+  color: #fff1de;
+  background: linear-gradient(112deg,#352520,#4a3026 59%,#70503b);
+}
+
+/* Cropped sheets echo the queue of printed books. Keep the title side quiet. */
+.orders > header::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -110% -3% -55% auto;
+  width: 30%;
+  transform: rotate(-27deg);
+  border: 1px solid #ffe0ba38;
+  border-radius: 16px;
+  background: linear-gradient(110deg,#c2946b80,#67442f44);
+  box-shadow: -8px 6px 0 #664634,-9px 6px 0 #bc947566,-17px 13px 0 #5c3e30,-18px 13px 0 #bc94754d,-26px 20px 0 #503729;
+}
+
+.orders :global(.studio-order-filters) {
+  padding: 12px;
+  border: 1px solid var(--studio-edge);
+  border-radius: 16px;
+  corner-shape: squircle;
+  background: linear-gradient(145deg,var(--admin-card),var(--admin-panel-2));
+  box-shadow: var(--studio-shadow);
+}
+
+.orders :global(.studio-order-card) {
+  border-radius: 16px;
+  corner-shape: squircle;
+  background: linear-gradient(110deg,var(--admin-card) 45%,var(--admin-panel));
+  box-shadow: var(--studio-shadow);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.orders :global(.studio-order-counts) {
+  border: 1px solid var(--studio-edge);
+  border-radius: 9px;
+  padding: 7px 9px;
+  background: var(--admin-panel-2);
+}
+
+.email > nav {
+  width: fit-content;
+  max-width: 100%;
+  padding: 4px;
+  border-color: var(--studio-edge);
+  background: var(--admin-panel-2);
+  box-shadow: inset 0 1px 3px #271a130d;
+}
+
+.email > nav [aria-current='page'] {
+  background: #52382e;
+  color: #fff1df;
+}
+
+.email :global(.studio-email-inventory) {
+  --admin-page-ink: #fff3e3;
+  --admin-page-muted: #efdece;
+  --admin-accent-dp: #ffc38d;
+  border-radius: 20px;
+  corner-shape: squircle;
+  padding: clamp(16px,2.3vw,32px);
+  background: linear-gradient(100deg,#2e201df7 8%,#372621ed 44%,#30211ca6 74%,#20171899),
+    url('/admin/analytics/lantern-scene.webp') center 43% / cover, #3b2821;
+  box-shadow: var(--studio-shadow);
+}
+
+.email :global(.studio-email-inventory) h2 {
+  font: 500 clamp(1.7rem,2.4vw,2.35rem)/1.12 Georgia, serif;
+  letter-spacing: -.035em;
+}
+
+.email :global(.studio-email-inventory .studio-email-metric) {
+  border: 1px solid #ffe9d22b;
+  border-radius: 12px;
+  corner-shape: squircle;
+  background: linear-gradient(130deg,#624a3ecf,#332520e8);
+  box-shadow: inset 0 1px #fff3dc15;
+}
+
+.email :global(.studio-email-inventory .studio-email-metric) > p:first-of-type {
+  font-size: 2rem;
+  line-height: 1;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 639px) {
+  .email > nav {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .email > nav a {
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    padding: 6px 2px;
+    font-size: .75rem;
+    line-height: 1.2;
+    text-align: center;
+  }
+  .email :global(.studio-email-inventory) > div:first-child {
+    align-items: start;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .email :global(.studio-email-inventory) > div:last-child {
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: 6px;
+  }
+  .email :global(.studio-email-inventory .studio-email-metric) { padding: 12px; }
+}

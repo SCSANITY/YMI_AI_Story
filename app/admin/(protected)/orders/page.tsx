@@ -1,3 +1,4 @@
+import surfaces from '@/components/admin/AdminStudioSurfaces.module.css'
 import { OrdersManagementSection } from '@/components/admin/sections/OrdersManagementSection'
 import { AdminPage, AdminPageHeader } from '@/components/admin/AdminUi'
 import { isUuid } from '@/lib/validators'
@@ -12,7 +13,7 @@ export default async function AdminOrdersPage({
   const initialOrderId = isUuid(requestedOrderId) ? requestedOrderId : null
 
   return (
-    <AdminPage className="space-y-5">
+    <AdminPage className={`space-y-5 ${surfaces.orders}`}>
       <AdminPageHeader
         eyebrow="Fulfillment"
         title="Orders"
