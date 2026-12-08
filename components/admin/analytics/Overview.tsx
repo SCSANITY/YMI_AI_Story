@@ -82,12 +82,9 @@ function Drawer({
   const dialog = useRef<HTMLDialogElement>(null)
   const screen = stack.at(-1)!
   const [attempt, setAttempt] = useState(0)
-  const [response, setResponse] = useState<{
-    screen: Screen
-    detail?: ActivityDetail
-    list?: PageRows
-    failed?: boolean
-  }>()
+  type Response = { screen: Screen; detail?: ActivityDetail; list?: PageRows }
+  const history = useRef(new WeakMap<Screen, Promise<Response>>())
+  const [response, setResponse] = useState<Response & { failed?: boolean }>()
   useEffect(() => {
     const el = dialog.current!
     el.showModal()
@@ -95,20 +92,28 @@ function Drawer({
   }, [])
   useEffect(() => {
     let active = true
-    const task =
-      'record' in screen
-        ? readActivity(screen.record.kind, screen.record.id).then((detail) => ({
-            screen,
-            detail,
-          }))
-        : readList(screen.list, data.period, data.until, screen.page).then(
-            (list) => ({ screen, list }),
-          )
+    const entries = history.current
+    let task = entries.get(screen)
+    if (!task) {
+      task =
+        'record' in screen
+          ? readActivity(screen.record.kind, screen.record.id).then(
+              (detail) => ({
+                screen,
+                detail,
+              }),
+            )
+          : readList(screen.list, data.period, data.until, screen.page).then(
+              (list) => ({ screen, list }),
+            )
+      entries.set(screen, task)
+    }
     task
       .then((result) => {
         if (active) setResponse(result)
       })
       .catch(() => {
+        entries.delete(screen)
         if (active) setResponse({ screen, failed: true })
       })
     return () => {
@@ -117,6 +122,8 @@ function Drawer({
   }, [screen, data.period, data.until, attempt])
   const result = response?.screen === screen ? response : undefined
   const detail = result?.detail
+  const visibleRow =
+    detail?.row ?? ('record' in screen ? screen.record : undefined)
   const open = (record: ActivityRow) => setStack([...stack, { record }])
   return (
     <dialog
@@ -157,6 +164,13 @@ function Drawer({
           <X />
         </button>
       </header>
+      {visibleRow && (
+        <section className="aa-detail-title">
+          <Badge status={visibleRow.status} />
+          <h3>{visibleRow.title}</h3>
+          <small>{visibleRow.id}</small>
+        </section>
+      )}
       {!result && <p role="status">Loading records…</p>}
       {result?.failed && (
         <p role="alert">
@@ -201,11 +215,6 @@ function Drawer({
       )}
       {detail && (
         <>
-          <section className="aa-detail-title">
-            <Badge status={detail.row.status} />
-            <h3>{detail.row.title}</h3>
-            <small>{detail.row.id}</small>
-          </section>
           <dl>
             {[
               ['Identity', detail.row.identity],

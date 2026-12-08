@@ -831,3 +831,16 @@
     }
   }
 }
+
+.aa-studio a:has(.aa-link-pending) {
+  position: relative;
+  box-shadow: inset 0 0 0 2px #ba6534;
+  cursor: progress;
+}
+.aa-link-pending {
+  pointer-events: none;
+  position: absolute;
+  inset-inline: 28%;
+  bottom: 2px;
+  border-bottom: 2px solid currentColor;
+}

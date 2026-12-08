@@ -1,3 +1,4 @@
+import { cache } from 'react'
 import { getAuthenticatedUser } from '@/lib/authenticated-user'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 
@@ -23,8 +24,9 @@ export async function getAuthenticatedCustomer(): Promise<AdminCustomer | null> 
   return data as AdminCustomer
 }
 
-export async function requireAdminCustomer(): Promise<AdminCustomer | null> {
+// Share the verified identity between the layout and page within this render only.
+export const requireAdminCustomer = cache(async (): Promise<AdminCustomer | null> => {
   const customer = await getAuthenticatedCustomer()
   if (!customer || customer.role !== 'admin') return null
   return customer
-}
+})

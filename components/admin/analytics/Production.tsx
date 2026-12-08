@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import { ReportLink } from './ReportLink'
 import { ArrowUpRight, BookOpen, Printer } from 'lucide-react'
 import type {
   loadProduction,
@@ -51,28 +51,28 @@ export function ProductionPanel({
           <p>All open jobs · oldest first</p>
         </header>
         <nav className="aa-queue-options" aria-label="Production queue">
-          <Link
+          <ReportLink
             prefetch={false}
             scroll={false}
             aria-current={queue === 'pdf' ? 'page' : undefined}
             href={href('pdf')}
           >
             <BookOpen size={16} /> PDF review <b>{data.pdfQueue}</b>
-          </Link>
-          <Link
+          </ReportLink>
+          <ReportLink
             prefetch={false}
             scroll={false}
             aria-current={queue === 'print' ? 'page' : undefined}
             href={href('print')}
           >
             <Printer size={16} /> Awaiting print <b>{data.printQueue}</b>
-          </Link>
+          </ReportLink>
         </nav>
         {data.rows.length === 0 ? (
           <p>No jobs on this page.</p>
         ) : (
           data.rows.map((job) => (
-            <Link
+            <ReportLink
               className="aa-record"
               key={job.final_job_id}
               prefetch={false}
@@ -93,13 +93,17 @@ export function ProductionPanel({
                 <small>Created {hkt(job.created_at)}</small>
                 <ArrowUpRight size={16} />
               </span>
-            </Link>
+            </ReportLink>
           ))
         )}
         <nav className="aa-report-pager" aria-label="Queue pages">
-          {page > 1 && <Link href={href(queue, page - 1)}>Previous</Link>}
+          {page > 1 && (
+            <ReportLink href={href(queue, page - 1)}>Previous</ReportLink>
+          )}
           <span>Page {page}</span>
-          {data.more && <Link href={href(queue, page + 1)}>Next</Link>}
+          {data.more && (
+            <ReportLink href={href(queue, page + 1)}>Next</ReportLink>
+          )}
         </nav>
       </section>
     </section>
