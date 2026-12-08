@@ -32,7 +32,7 @@ import {
 const previewSelect =
   'job_id,created_at,status,owner_type,customer_id,anon_session_id,template_id,templates!jobs_template_id_fkey(name,cover_image_path),output_assets'
 const orderSelect =
-  'order_id,display_id,order_status,created_at,paid_at,payment_id,customer_id,checkout_currency,discount_amount_usd,shipping_amount_usd,shipping_discount_amount_usd,shipping_rate_snapshot,customers!customer_id(auth_user_id),payments!orders_payment_id_fkey(amount,currency),cart_items!orders_checkout_id_fkey(quantity,price_at_purchase)'
+  'order_id,display_id,order_status,created_at,paid_at,payment_id,customer_id,checkout_currency,discount_amount_usd,shipping_amount_usd,shipping_discount_amount_usd,shipping_rate_snapshot,customers!customer_id(auth_user_id),payments!checkouts_payment_id_fkey(amount,currency),cart_items!orders_checkout_id_fkey(quantity,price_at_purchase)'
 
 type Preview = {
   customer_id: string | null
