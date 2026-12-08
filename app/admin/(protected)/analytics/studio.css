@@ -1,4 +1,142 @@
 /* Analytics shares the Admin navigation. All surface treatments belong to this route. */
+.aa-report .aa-hero {
+  display: grid;
+  align-content: end;
+  min-height: 150px;
+}
+.aa-report .aa-hero h2 {
+  margin: 0;
+}
+.aa-release-metrics,
+.aa-account-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 2.5rem;
+}
+.aa-release-metrics {
+  margin-top: 1rem;
+}
+.aa-release-metrics small,
+.aa-release-metrics strong,
+.aa-record small {
+  display: block;
+}
+.aa-release-metrics strong {
+  font-size: 1.8rem;
+}
+.aa-sheet {
+  border-radius: 22px;
+  background: #fffbf5;
+  border: 1px solid #decebc;
+  margin-top: 14px;
+  padding: clamp(14px, 2vw, 28px);
+}
+.aa-sheet header {
+  margin-bottom: 16px;
+}
+.aa-sheet h2 {
+  font-size: 1.45rem;
+  font-weight: 650;
+}
+.aa-sheet h3 {
+  font-weight: 650;
+}
+.aa-sheet p,
+.aa-account-facts dt,
+.aa-record small,
+.aa-report-pager span {
+  color: #746454;
+  font-size: 0.86rem;
+}
+.aa-queue-options,
+.aa-customer-search,
+.aa-back,
+.aa-report-pager,
+.aa-queue-options a,
+.aa-record,
+.aa-record > span:last-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.aa-queue-options {
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.aa-queue-options a,
+.aa-customer-search,
+.aa-report-pager :is(button, a) {
+  border: 1px solid #d8c8b8;
+  border-radius: 14px;
+  padding: 7px 11px;
+}
+.aa-queue-options a[aria-current],
+.aa-customer-search button {
+  background: #50372c;
+  color: #fff3e2;
+}
+.aa-record {
+  width: 100%;
+  text-align: left;
+  justify-content: space-between;
+  border-bottom: 1px solid #e6d9cb;
+  padding: 12px 4px;
+  overflow-wrap: anywhere;
+}
+.aa-record:hover {
+  background: #faf1e6;
+}
+.aa-record > span:last-child {
+  text-align: right;
+  font-size: 0.85rem;
+}
+.aa-report-pager {
+  justify-content: flex-end;
+  margin-top: 18px;
+}
+.aa-sheet button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.aa-customer-search {
+  max-width: 480px;
+  margin-bottom: 12px;
+  background: white;
+}
+.aa-customer-search input {
+  flex: 1;
+  min-width: 0;
+}
+.aa-customer-search button {
+  border-radius: 10px;
+  padding: 5px 12px;
+}
+.aa-back {
+  color: #794c2a;
+  margin-bottom: 14px;
+}
+.aa-account-facts {
+  padding: 15px;
+  background: #f6eddf;
+  border-radius: 14px;
+  margin-bottom: 20px;
+}
+.aa-account-facts dd {
+  font-weight: 650;
+}
+@media (max-width: 720px) {
+  .aa-studio .aa-toolbar {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .aa-studio .aa-tabs {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+  .aa-studio .aa-tabs a {
+    padding: 7px 8px;
+  }
+}
 .aa-studio {
   color: #342823;
   font-variant-numeric: tabular-nums;

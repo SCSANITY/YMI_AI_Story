@@ -1,6 +1,13 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
-import { Globe, LayoutDashboard } from 'lucide-react'
+import { Globe, LayoutDashboard, BookOpen, Users } from 'lucide-react'
+import {
+  listCustomers,
+  loadProduction,
+} from '@/lib/admin-operational-analytics-reports'
+import { normalizeAdminOrderPage } from '@/lib/admin-orders'
+import { CustomersPanel } from '@/components/admin/analytics/Customers'
+import { ProductionPanel } from '@/components/admin/analytics/Production'
 import { requireAdminCustomer } from '@/lib/adminAuth'
 import { AdminPageHeader } from '@/components/admin/AdminUi'
 import { normalizeAudienceRange } from '@/lib/admin-audience-analytics'
@@ -22,6 +29,12 @@ export default async function AnalyticsPage({
     params.view === 'audience' || (!params.view && params.days !== undefined)
   const days = normalizeAudienceRange(params.days)
   const period = params.period === '30' ? 30 : params.period === '7' ? 7 : 1
+  const active = audience
+    ? 'audience'
+    : params.view === 'production' || params.view === 'customers'
+      ? params.view
+      : 'overview'
+  const queue = params.queue === 'print' ? 'print' : 'pdf'
   const href = (view: string, p: number = period, d: number = days) =>
     '/admin/analytics?view=' + view + '&period=' + p + '&days=' + d
   let panel
@@ -44,6 +57,32 @@ export default async function AnalyticsPage({
           </p>
         </section>
       )
+  } else if (active === 'production' || active === 'customers') {
+    if (active === 'production') {
+      const page = Math.min(normalizeAdminOrderPage(params.page), 100000)
+      const data = await loadProduction(period, queue, page).catch(() => null)
+      if (data)
+        panel = (
+          <ProductionPanel
+            data={data}
+            period={period}
+            days={days}
+            queue={queue}
+            page={page}
+          />
+        )
+    } else {
+      const data = await listCustomers('', 1).catch(() => null)
+      if (data) panel = <CustomersPanel initial={data} />
+    }
+    if (!panel) {
+      panel = (
+        <section role="alert" className="aa-notice">
+          <p>These records are temporarily unavailable.</p>
+          <a href={href(active)}>Reload report</a>
+        </section>
+      )
+    }
   } else {
     const data = await loadOverview(period).catch(() => null)
     panel = data ? (
@@ -65,6 +104,8 @@ export default async function AnalyticsPage({
         <div className="aa-tabs">
           {[
             ['Overview', 'overview', LayoutDashboard],
+            ['Production', 'production', BookOpen],
+            ['Customers', 'customers', Users],
             ['Audience', 'audience', Globe],
           ].map(([label, view, Icon]) => {
             const TabIcon = Icon as typeof Globe
@@ -74,11 +115,7 @@ export default async function AnalyticsPage({
                 href={href(String(view))}
                 scroll={false}
                 prefetch={false}
-                aria-current={
-                  (audience ? 'audience' : 'overview') === view
-                    ? 'page'
-                    : undefined
-                }
+                aria-current={active === view ? 'page' : undefined}
               >
                 <TabIcon size={15} />
                 {String(label)}
@@ -86,28 +123,31 @@ export default async function AnalyticsPage({
             )
           })}
         </div>
-        <div className="aa-dates">
-          <small>{audience ? 'UTC' : 'Hong Kong time'}</small>
-          <div aria-label="Reporting period">
-            {(audience ? [7, 30] : [1, 7, 30]).map((n) => (
-              <Link
-                key={n}
-                href={
-                  audience
-                    ? href('audience', period, n)
-                    : href('overview', n, days)
-                }
-                scroll={false}
-                prefetch={false}
-                aria-current={
-                  (audience ? days : period) === n ? 'date' : undefined
-                }
-              >
-                {n === 1 ? 'Today' : n + 'd'}
-              </Link>
-            ))}
+        {active !== 'customers' && (
+          <div className="aa-dates">
+            <small>{audience ? 'UTC' : 'Hong Kong time'}</small>
+            <div aria-label="Reporting period">
+              {(audience ? [7, 30] : [1, 7, 30]).map((n) => (
+                <Link
+                  key={n}
+                  href={
+                    audience
+                      ? href('audience', period, n)
+                      : href(active, n, days) +
+                        (active === 'production' ? '&queue=' + queue : '')
+                  }
+                  scroll={false}
+                  prefetch={false}
+                  aria-current={
+                    (audience ? days : period) === n ? 'date' : undefined
+                  }
+                >
+                  {n === 1 ? 'Today' : n + 'd'}
+                </Link>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
       </nav>
       {panel}
     </div>
