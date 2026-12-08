@@ -1,5 +1,5 @@
-'use client'
-import { useState } from 'react'
+import { DailyTrend } from './DailyTrend'
+import { Earth, FileText, MonitorSmartphone, Route } from 'lucide-react'
 import type {
   AudienceAnalyticsData,
   VisitMetricRow,
@@ -12,37 +12,107 @@ function market(key: string) {
       ? 'Other markets'
       : key
 }
+const breakdowns = {
+  'Top markets': Earth,
+  'Popular pages': FileText,
+  'Traffic sources': Route,
+  Devices: MonitorSmartphone,
+}
+const deviceColours = ['#a64d2c', '#e69b4d', '#997d9c', '#677b8b', '#b69e82']
+function DeviceArc({ rows, total }: { rows: VisitMetricRow[]; total: number }) {
+  const starts = [0]
+  for (const row of rows) {
+    starts.push(starts[starts.length - 1] + (row.visitors / total) * 100)
+  }
+  return (
+    <div className="aa-device-arc" aria-hidden="true">
+      <svg viewBox="0 0 220 168">
+        {rows.map((row, i) => {
+          const length = (row.visitors / total) * 100
+          if (!length) return null
+          const gap = rows.length > 1 ? Math.min(1.3, length / 3) : 0
+          return (
+            <path
+              key={row.key}
+              d="M 27.73 154.5 A 95 95 0 1 1 192.27 154.5"
+              fill="none"
+              strokeWidth="19"
+              stroke={deviceColours[i % deviceColours.length]}
+              pathLength="100"
+              strokeDasharray={`${length - gap} 200`}
+              strokeDashoffset={-starts[i]}
+            />
+          )
+        })}
+      </svg>
+      <div>
+        <small>Device total</small>
+        <strong>{total.toLocaleString()}</strong>
+      </div>
+    </div>
+  )
+}
+
 function Ranks({
   title,
   rows,
   unavailable,
 }: {
-  title: string
+  title: keyof typeof breakdowns
   rows: VisitMetricRow[]
   unavailable: boolean
 }) {
+  const Icon = breakdowns[title]
   const max = Math.max(1, ...rows.map((row) => row.visitors))
+  const devices = title === 'Devices'
+  const total = rows.reduce((sum, row) => sum + row.visitors, 0)
   return (
     <section className="aa-ranks">
-      <h2>{title}</h2>
-      {unavailable ? (
-        <p>Temporarily unavailable.</p>
-      ) : rows.length === 0 ? (
-        <p>No visits recorded.</p>
+      <header>
+        <Icon aria-hidden="true" size={18} />
+        <h2>{title}</h2>
+        <small>Visitors</small>
+      </header>
+      {unavailable || !rows.length ? (
+        <p>
+          {unavailable ? 'Temporarily unavailable.' : 'No visits recorded.'}
+        </p>
       ) : (
-        <ol>
-          {rows.map((row) => (
-            <li key={row.key}>
-              <div>
-                {title === 'Top markets' ? market(row.key) : row.key}
+        <>
+          {devices && total > 0 && <DeviceArc rows={rows} total={total} />}
+          <ol>
+            {rows.map((row, i) => (
+              <li key={row.key} className={devices ? undefined : 'aa-rank-row'}>
+                {devices && (
+                  <i
+                    className="aa-device-dot"
+                    aria-hidden="true"
+                    style={{
+                      backgroundColor: deviceColours[i % deviceColours.length],
+                    }}
+                  />
+                )}
+                <span>
+                  {title === 'Top markets' ? market(row.key) : row.key}
+                </span>
+                {!devices && (
+                  <div className="aa-rank-track" aria-hidden="true">
+                    <i style={{ width: (row.visitors / max) * 100 + '%' }} />
+                  </div>
+                )}
                 <strong>{row.visitors.toLocaleString()}</strong>
-              </div>
-              <div className="aa-track">
-                <i style={{ width: (row.visitors / max) * 100 + '%' }} />
-              </div>
-            </li>
-          ))}
-        </ol>
+                {devices && total > 0 && (
+                  <small>
+                    {((row.visitors / total) * 100).toLocaleString(undefined, {
+                      maximumFractionDigits: 1,
+                    })}
+                    %
+                  </small>
+                )}
+              </li>
+            ))}
+          </ol>
+        </>
       )}
     </section>
   )
@@ -54,15 +124,8 @@ export function AudiencePanel({
   data: AudienceAnalyticsData
   missing: string[]
 }) {
-  const [day, setDay] = useState(data.trend.length - 1)
   const daily = !missing.includes('Traffic trend')
   const country = data.countries.find((row) => row.key !== 'Others')
-  const max = Math.max(1, ...data.trend.map((row) => row.pageviews))
-  const point = (i: number) => [
-    (i / Math.max(1, data.trend.length - 1)) * 600,
-    110 - (data.trend[i].pageviews / max) * 102,
-  ]
-  const points = data.trend.map((_, i) => point(i).join(',')).join(' ')
   const cards = [
     ['Visitors', daily ? data.visitors.toLocaleString() : '—'],
     ['Page views', daily ? data.pageviews.toLocaleString() : '—'],
@@ -86,8 +149,6 @@ export function AudiencePanel({
       unavailable={missing.includes(groups[i][1])}
     />
   )
-  const total = data.devices.reduce((n, r) => n + r.visitors, 0)
-  const device = data.devices[0]
   return (
     <>
       <section className="aa-hero aud">
@@ -110,94 +171,19 @@ export function AudiencePanel({
         <p role="status">Temporarily unavailable · {missing.join(', ')}</p>
       )}
       <div className="aa-aud-main">
-        <section className="aa-trend">
-          <header>
-            <h2>Daily page views</h2>
-            {daily && day >= 0 && (
-              <output>
-                {data.trend[day].key} · {data.trend[day].pageviews} views
-              </output>
-            )}
-          </header>
-          {daily && day >= 0 ? (
-            <>
-              <div className="aa-plot">
-                <svg
-                  role="img"
-                  aria-label="Daily page views trend"
-                  viewBox="0 0 600 118"
-                  preserveAspectRatio="none"
-                >
-                  <polygon
-                    points={'0,118 ' + points + ' 600,118'}
-                    fill="#faac6a24"
-                  />
-                  <polyline
-                    points={points}
-                    fill="none"
-                    stroke="#ffbc83"
-                    strokeWidth="2.5"
-                    vectorEffect="non-scaling-stroke"
-                  />
-                </svg>
-                <input
-                  type="range"
-                  aria-label="Inspect daily page views"
-                  aria-valuetext={
-                    data.trend[day].key +
-                    ' · ' +
-                    data.trend[day].pageviews +
-                    ' page views'
-                  }
-                  min="0"
-                  max={data.trend.length - 1}
-                  value={day}
-                  onChange={(e) => setDay(Number(e.target.value))}
-                  onPointerMove={(e) => {
-                    const rect = e.currentTarget.getBoundingClientRect()
-                    const nearest = Math.round(
-                      ((e.clientX - rect.left) / rect.width) *
-                        (data.trend.length - 1),
-                    )
-                    setDay(
-                      Math.max(0, Math.min(data.trend.length - 1, nearest)),
-                    )
-                  }}
-                />
-              </div>
-              <footer>
-                {data.since}
-                <span>{data.until}</span>
-              </footer>
-            </>
-          ) : (
-            <p>Traffic trend unavailable.</p>
-          )}
-        </section>
+        <DailyTrend
+          key={data.since}
+          trend={data.trend}
+          since={data.since}
+          until={data.until}
+          available={daily}
+        />
         {ranks(0)}
       </div>
       <div className="aa-aud-groups">
         {ranks(1)}
         {ranks(2)}
-        <div className="aa-devices">
-          {device && total > 0 && (
-            <div
-              className="aa-ring"
-              style={{
-                background:
-                  'conic-gradient(#bc7846 ' +
-                  (device.visitors / total) * 100 +
-                  '%, #e6d8c9 0)',
-              }}
-            >
-              <span>
-                {Math.round((device.visitors / total) * 100)}%
-                <small>{device.key}</small>
-              </span>
-            </div>
-          )}
-          {ranks(3)}
-        </div>
+        {ranks(3)}
       </div>
       <p className="aa-footnote">
         Vercel Web Analytics · Production traffic after Analytics consent · UTC
