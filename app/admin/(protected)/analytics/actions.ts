@@ -3,6 +3,9 @@ import { requireAdminCustomer } from '@/lib/adminAuth'
 import { isUuid } from '@/lib/validators'
 import {
   listCustomers,
+  readQueue,
+  readRegistrations,
+  readGuestSessions,
   readCustomerReport,
 } from '@/lib/admin-operational-analytics-reports'
 import {
@@ -62,4 +65,31 @@ export async function readList(
     page * 20,
     20,
   )
+}
+export async function productionQueue(queue: 'pdf' | 'print', page: number) {
+  if (!(await requireAdminCustomer())) throw new Error('Forbidden')
+  if (!['pdf', 'print'].includes(queue) || !validPage(page))
+    throw new Error('Invalid queue')
+  return readQueue(queue, page)
+}
+export async function registrationList(day: string | null, page: number) {
+  if (!(await requireAdminCustomer())) throw new Error('Forbidden')
+  if (
+    (day !== null &&
+      (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day))) ||
+    !validPage(page)
+  )
+    throw new Error('Invalid date')
+  return readRegistrations(day, page)
+}
+export async function guestSessions(until: string, page: number) {
+  if (!(await requireAdminCustomer())) throw new Error('Forbidden')
+  const asOf = Date.parse(until)
+  if (
+    !Number.isFinite(asOf) ||
+    Math.abs(Date.now() - asOf) > 86400000 ||
+    !validPage(page)
+  )
+    throw new Error('Refresh the report')
+  return readGuestSessions(page, new Date(asOf).toISOString())
 }

@@ -1,10 +1,12 @@
 import 'server-only'
+import { createHash } from 'node:crypto'
+import { isIP } from 'node:net'
 import { supabaseAdmin as db } from '@/lib/supabaseAdmin'
 import {
   resolveSupabaseServiceCredential,
   supabaseServiceRequestHeaders,
 } from '@/lib/supabase-service-credential'
-import { reportingStart, type Period } from './admin-operational-analytics'
+import { reportingStart } from './admin-operational-analytics'
 import { normalizeAdminOrderSearch } from './admin-orders'
 
 export type Queue = 'pdf' | 'print'
@@ -16,7 +18,7 @@ function queueQuery(queue: Queue, head = false) {
     .from('final_jobs')
     .select(
       'final_job_id,template_id,created_at,approved_pages,total_pages,pdf_only',
-      { count: 'exact', head },
+      head ? { count: 'exact', head: true } : {},
     )
   if (queue === 'pdf')
     return query.or(
@@ -29,41 +31,169 @@ function queueQuery(queue: Queue, head = false) {
     .or('print_status.is.null,print_status.neq.released')
 }
 
-export async function loadProduction(
-  period: Period,
-  queue: Queue,
-  page: number,
-) {
-  const end = new Date()
-  const start = reportingStart(period, end).toISOString()
-  const offset = (page - 1) * pageSize
-  const [list, other, pdf, print] = await Promise.all([
-    queueQuery(queue)
-      .order('created_at')
-      .order('final_job_id')
-      .range(offset, offset + pageSize - 1),
-    queueQuery(queue === 'pdf' ? 'print' : 'pdf', true),
-    db
-      .from('final_proof_releases')
-      .select('final_job_id', { count: 'exact', head: true })
-      .gte('released_at', start)
-      .lte('released_at', end.toISOString()),
-    db
-      .from('final_jobs')
-      .select('final_job_id', { count: 'exact', head: true })
-      .eq('pdf_only', false)
-      .gte('print_released_at', start)
-      .lte('print_released_at', end.toISOString()),
+export async function loadProduction() {
+  const [pdf, print, activity] = await Promise.all([
+    queueQuery('pdf', true),
+    queueQuery('print', true),
+    db.rpc('analytics_release_days'),
   ])
-  if ([list, other, pdf, print].some((r) => r.error || r.count === null))
+  if (
+    pdf.error ||
+    print.error ||
+    activity.error ||
+    pdf.count === null ||
+    print.count === null
+  )
     throw new Error('Production report unavailable')
   return {
-    rows: list.data || [],
-    pdfQueue: queue === 'pdf' ? list.count! : other.count!,
-    printQueue: queue === 'print' ? list.count! : other.count!,
-    pdfReleases: pdf.count!,
-    printReleases: print.count!,
-    more: offset + pageSize < list.count!,
+    pdf: pdf.count,
+    print: print.count,
+    activity: activity.data as { day: string; pdf: number; print: number }[],
+    asOf: new Date().toISOString(),
+  }
+}
+
+export async function readQueue(queue: Queue, page: number) {
+  const offset = (page - 1) * pageSize
+  const result = await queueQuery(queue)
+    .order('created_at')
+    .order('final_job_id')
+    .range(offset, offset + pageSize)
+  if (result.error) throw new Error('Queue unavailable')
+  return {
+    rows: result.data.slice(0, pageSize),
+    more: result.data.length > pageSize,
+  }
+}
+
+type Member = {
+  customer_id: string
+  display_name: string | null
+  avatar_storage_path: string | null
+  registered_at?: string
+}
+async function membersWithAvatars(rows: Member[]) {
+  const paths = [
+    ...new Set(
+      rows
+        .map((r) => r.avatar_storage_path)
+        .filter((p): p is string => !!p && p.startsWith('user-assets/')),
+    ),
+  ]
+  const signed = paths.length
+    ? await db.storage
+        .from('raw-private')
+        .createSignedUrls(paths, 600)
+        .catch(() => ({ data: null }))
+    : null
+  const urls = new Map(signed?.data?.map((s) => [s.path, s.signedUrl]))
+  return rows.map((r) => ({
+    id: r.customer_id,
+    name: r.display_name || 'Customer',
+    avatar: urls.get(r.avatar_storage_path || '') || null,
+    registered: r.registered_at || null,
+  }))
+}
+
+export async function readRegistrations(
+  day: string | null,
+  page: number,
+  limit = pageSize,
+) {
+  const { data, error } = await db.rpc('analytics_registration_members', {
+    p_day: day,
+    p_page: page,
+  })
+  if (error) throw new Error('Registrations unavailable')
+  const rows = data as Member[]
+  return {
+    rows: await membersWithAvatars(rows.slice(0, limit)),
+    more: rows.length > limit,
+  }
+}
+
+export async function loadCustomers() {
+  const end = new Date(),
+    start = reportingStart(1, end).toISOString(),
+    until = end.toISOString()
+  const countSeen = db
+    .from('anon_sessions')
+    .select('last_seen_at', { count: 'exact' })
+    .gte('last_seen_at', start)
+    .lte('last_seen_at', until)
+    .order('last_seen_at', { ascending: false })
+    .limit(1)
+  const countNew = db
+    .from('anon_sessions')
+    .select('created_at', { count: 'exact', head: true })
+    .gte('created_at', start)
+    .lte('created_at', until)
+    .gte('last_seen_at', start)
+    .lte('last_seen_at', until)
+  const [registrations, latest, seen, fresh] = await Promise.all([
+    db.rpc('analytics_registration_days'),
+    readRegistrations(null, 1, 5).catch(() => null),
+    countSeen,
+    countNew,
+  ])
+  return {
+    asOf: until,
+    activity: registrations.error
+      ? null
+      : (registrations.data as { day: string; registrations: number }[]),
+    latest: latest?.rows ?? null,
+    guests:
+      seen.error || fresh.error || seen.count === null || fresh.count === null
+        ? null
+        : {
+            seen: seen.count,
+            fresh: fresh.count,
+            last: seen.data?.[0]?.last_seen_at as string | undefined,
+          },
+  }
+}
+
+function maskedIP(raw: string | null) {
+  if (!raw) return null
+  if (isIP(raw) === 4) return raw.split('.').slice(0, 3).join('.') + '.×'
+  if (isIP(raw) === 6 && !raw.includes('%')) {
+    const groups = new URL('http://[' + raw + ']/').hostname
+      .slice(1, -1)
+      .split('::')
+    const left = groups[0] ? groups[0].split(':') : []
+    const right = groups[1] ? groups[1].split(':') : []
+    return (
+      [...left, ...Array(8 - left.length - right.length).fill('0'), ...right]
+        .slice(0, 3)
+        .join(':') + '::/48'
+    )
+  }
+  return null
+}
+
+export async function readGuestSessions(page: number, until: string) {
+  const offset = (page - 1) * pageSize
+  const { data, error } = await db
+    .from('anon_sessions')
+    .select('anon_session_id,created_at,last_seen_at,ip_address')
+    .gte('last_seen_at', reportingStart(1, new Date(until)).toISOString())
+    .lte('last_seen_at', until)
+    .order('last_seen_at', { ascending: false })
+    .order('anon_session_id')
+    .range(offset, offset + pageSize)
+  if (error) throw new Error('Sessions unavailable')
+  return {
+    more: data.length > pageSize,
+    rows: data.slice(0, pageSize).map((r) => ({
+      label: createHash('sha256')
+        .update('Guest/' + r.anon_session_id)
+        .digest('hex')
+        .slice(0, 8)
+        .toUpperCase(),
+      first: r.created_at as string,
+      last: r.last_seen_at as string,
+      ip: maskedIP(r.ip_address),
+    })),
   }
 }
 
@@ -71,7 +201,7 @@ export async function listCustomers(search: string, page: number) {
   const normalized = normalizeAdminOrderSearch(search).replaceAll('_', '\\_')
   let query = db
     .from('customers')
-    .select('customer_id,display_name,email')
+    .select('customer_id,display_name,email,avatar_storage_path')
     .not('auth_user_id', 'is', null)
   if (search.trim() && !normalized) return { rows: [], more: false }
   if (normalized)
@@ -89,13 +219,14 @@ export async function listCustomers(search: string, page: number) {
     .range(offset, offset + pageSize)
   if (error) throw new Error('Directory unavailable')
   return {
-    rows: (data || []).slice(0, pageSize).map((r) => ({
-      id: String(r.customer_id),
-      name: String(r.display_name || 'Customer'),
-      emailHint: r.email
-        ? String(r.email).replace(/^[^@]+/, (name) => name[0] + '•••')
-        : null,
-    })),
+    rows: (await membersWithAvatars((data || []).slice(0, pageSize))).map(
+      (m, i) => ({
+        ...m,
+        emailHint: data[i].email
+          ? String(data[i].email).replace(/^[^@]+/, (name) => name[0] + '•••')
+          : null,
+      }),
+    ),
     more: (data?.length || 0) > pageSize,
   }
 }

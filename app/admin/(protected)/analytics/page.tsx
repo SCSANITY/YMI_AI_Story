@@ -5,7 +5,7 @@ import type { AudienceRangeDays } from '@/lib/admin-audience-analytics'
 import { redirect } from 'next/navigation'
 import { Globe, LayoutDashboard, BookOpen, Users } from 'lucide-react'
 import {
-  listCustomers,
+  loadCustomers,
   loadProduction,
 } from '@/lib/admin-operational-analytics-reports'
 import { normalizeAdminOrderPage } from '@/lib/admin-orders'
@@ -19,6 +19,11 @@ import { loadOverview } from '@/lib/admin-operational-analytics-server'
 import { AudiencePanel } from '@/components/admin/analytics/Audience'
 import OverviewPanel from '@/components/admin/analytics/Overview'
 import './studio.css'
+import './reports.css'
+import {
+  LocalPeriod,
+  TabLink,
+} from '@/components/admin/analytics/ReportControls'
 
 type Params = Record<string, string | string[] | undefined>
 export default async function AnalyticsPage({
@@ -37,7 +42,10 @@ export default async function AnalyticsPage({
     : params.view === 'production' || params.view === 'customers'
       ? params.view
       : 'overview'
-  const queue = params.queue === 'print' ? 'print' : 'pdf'
+  const queue =
+    params.queue === 'print' || params.queue === 'pdf'
+      ? params.queue
+      : undefined
   const href = (view: string, p: number = period, d: number = days) =>
     '/admin/analytics?view=' + view + '&period=' + p + '&days=' + d
   const page = Math.min(normalizeAdminOrderPage(params.page), 100000)
@@ -56,7 +64,7 @@ export default async function AnalyticsPage({
           ].map(([label, view, Icon]) => {
             const TabIcon = Icon as typeof Globe
             return (
-              <ReportLink
+              <TabLink
                 key={String(view)}
                 href={href(String(view))}
                 scroll={false}
@@ -65,11 +73,13 @@ export default async function AnalyticsPage({
               >
                 <TabIcon size={15} />
                 {String(label)}
-              </ReportLink>
+              </TabLink>
             )
           })}
         </div>
-        {active !== 'customers' && (
+        {active === 'customers' || active === 'production' ? (
+          <LocalPeriod />
+        ) : (
           <div className="aa-dates">
             <small>{audience ? 'UTC' : 'Hong Kong time'}</small>
             <div aria-label="Reporting period">
@@ -79,8 +89,7 @@ export default async function AnalyticsPage({
                   href={
                     audience
                       ? href('audience', period, n)
-                      : href(active, n, days) +
-                        (active === 'production' ? '&queue=' + queue : '')
+                      : href(active, n, days)
                   }
                   scroll={false}
                   prefetch={false}
@@ -99,7 +108,7 @@ export default async function AnalyticsPage({
         key={[active, period, days, queue, page].join('/')}
         fallback={
           <section className="aa-sheet aa-panel-loading" role="status">
-            Loading report?
+            Loading report…
           </section>
         }
       >
@@ -127,7 +136,7 @@ async function ReportPanel({
   active: string
   period: Period
   days: AudienceRangeDays
-  queue: 'pdf' | 'print'
+  queue?: 'pdf' | 'print'
   page: number
   retryHref: string
 }) {
@@ -153,20 +162,12 @@ async function ReportPanel({
       )
   } else if (active === 'production' || active === 'customers') {
     if (active === 'production') {
-      const data = await loadProduction(period, queue, page).catch(() => null)
+      const data = await loadProduction().catch(() => null)
       if (data)
-        panel = (
-          <ProductionPanel
-            data={data}
-            period={period}
-            days={days}
-            queue={queue}
-            page={page}
-          />
-        )
+        panel = <ProductionPanel data={data} queue={queue} page={page} />
     } else {
-      const data = await listCustomers('', 1).catch(() => null)
-      if (data) panel = <CustomersPanel initial={data} />
+      const data = await loadCustomers().catch(() => null)
+      if (data) panel = <CustomersPanel data={data} />
     }
     if (!panel) {
       panel = (
