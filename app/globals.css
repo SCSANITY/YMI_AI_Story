@@ -519,8 +519,12 @@ html[lang='zh-TW'] .font-serif {
   overflow: hidden;
 }
 .admin-v3-group {
-  font-size: 11px; font-weight: 700; text-transform: none;
-  color: var(--admin-muted); padding: 0 0.625rem;
+  padding-inline: 0.625rem;
+  color: #c1a89a;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
 }
 .admin-v3-health {
   background: var(--admin-card); border: 1px solid var(--admin-card-line);
@@ -554,39 +558,37 @@ html[lang='zh-TW'] .font-serif {
   border-radius: 50%; background: var(--admin-card); display: grid; place-items: center; text-align: center;
 }
 
-.admin-v2-sidebar {
-  border: none;
-  border-right: 1px solid var(--admin-side-line);
-  border-radius: 0;
-  background: var(--admin-side);
-  box-shadow: none;
+.admin-v2-sidebar,
+.admin-v2-drawer {
+  --rail-muted: #c2b0a5;
+  --rail-line: #594239;
+  border-inline-end: 1px solid #3e2c28;
+  background: radial-gradient(ellipse at 12% 1%, #51382e, transparent 48%), #241c1c;
+  color: #fff3df;
+  box-shadow: inset -1px 0 #fff1d50c;
 }
-
-.admin-v2-brand,
 .admin-v2-nav-identity {
-  border: 1px solid var(--admin-card-line);
-  border-radius: 14px;
-  background: var(--admin-card);
-  box-shadow: var(--admin-card-sh);
+  border-block-start: 1px solid var(--rail-line);
 }
-
 .admin-v2-nav-link {
-  border: 1px solid transparent;
-  border-radius: 11px;
-  color: var(--admin-ink-soft);
+  border-radius: 8px;
+  corner-shape: squircle;
+  color: #e0d5cb;
 }
-
 .admin-v2-nav-link:hover {
-  background: rgba(0, 0, 0, 0.04);
-  color: var(--admin-ink);
+  background: #fff3df0e;
+  color: #fff3df;
 }
-
 .admin-v2-nav-link--active,
 .admin-v2-nav-link--active:hover {
-  border-color: transparent;
-  background: var(--admin-ink);
-  color: var(--admin-panel);
-  box-shadow: 0 10px 20px -10px rgba(33, 29, 23, 0.55);
+  background: linear-gradient(110deg, #714731, #412d27);
+  color: #ffbc8c;
+  font-weight: 650;
+  box-shadow: inset 2px 0 #ffac69, inset 0 1px #ffe7cd30;
+}
+.admin-v2-nav-link:focus-visible {
+  outline: 2px solid #ffd6a8;
+  outline-offset: -2px;
 }
 
 .admin-v2-nav-scroll {
@@ -1298,8 +1300,6 @@ html[lang='zh-TW'] .font-serif {
 }
 
 .admin-v2-drawer {
-  border-right: 1px solid var(--admin-side-line);
-  background: var(--admin-side);
   box-shadow: 28px 0 68px rgba(60, 44, 16, 0.28);
 }
 

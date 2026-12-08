@@ -13,16 +13,28 @@ type Props = {
   adminEmail: string
 }
 
+function StudioBrand() {
+  return (
+    <div className="admin-v2-brand flex min-w-0 items-center gap-2">
+      <Image src="/logo.webp" alt="" width={512} height={436} priority className="h-11 w-11 shrink-0 object-contain" />
+      <div className="min-w-0">
+        <p className="text-[21px] leading-tight font-semibold tracking-tight">YMI Story</p>
+        <p className="text-[11px] text-[var(--rail-muted)]">Admin studio</p>
+      </div>
+    </div>
+  )
+}
+
 function AdminIdentity({ adminName, adminEmail }: Props) {
   return (
     <div className="admin-v2-nav-identity flex min-w-0 items-center gap-3 px-3 py-2.5">
-      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--admin-accent)] text-sm font-black text-[var(--admin-accent-ink)]">
+      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#4a342a] text-sm font-semibold text-[#ffcc9b]">
         {adminName[0]?.toUpperCase() ?? 'A'}
       </div>
       <div className="min-w-0">
-        <p className="truncate text-xs font-semibold text-[var(--admin-ink)]">{adminName}</p>
+        <p className="truncate text-xs font-semibold">{adminName}</p>
         {adminEmail ? (
-          <p className="truncate text-[10px] text-[var(--admin-muted)]">{adminEmail}</p>
+          <p className="truncate text-[11px] text-[var(--rail-muted)]">{adminEmail}</p>
         ) : null}
       </div>
     </div>
@@ -40,9 +52,9 @@ function AdminNavigationLinks({
 }) {
   const groups = useMemo(() => getAdminNavigationGroups(), [])
   return (
-    <nav aria-label="Admin sections" className="space-y-4">
+    <nav aria-label="Admin sections" className="space-y-4 px-0.5 py-1">
       {groups.map((section) => (
-        <div key={section.group} className="space-y-1">
+        <div key={section.group} className="space-y-0.5">
           <p className="admin-v3-group py-1">{section.group}</p>
           {section.items.map((item) => {
             const Icon = item.icon
@@ -53,11 +65,11 @@ function AdminNavigationLinks({
                 href={item.href}
                 aria-current={isActive ? 'page' : undefined}
                 onClick={onNavigate}
-                className={`admin-v2-nav-link flex min-h-9 w-full min-w-0 items-center gap-2.5 px-2.5 py-2 text-left text-[13px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--admin-accent)] ${
+                className={`admin-v2-nav-link flex min-h-9 w-full min-w-0 items-center gap-2.5 px-2.5 py-1.5 text-left text-[13px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--admin-accent)] ${
                   isActive
                     ? 'admin-v2-nav-link--active'
                     : item.soon
-                      ? 'text-[var(--admin-muted)] opacity-70'
+                      ? 'opacity-80'
                       : ''
                 }`}
               >
@@ -148,9 +160,13 @@ export function AdminSidebar({ adminName, adminEmail }: Props) {
         first.focus()
       }
     }
+    const desktop = window.matchMedia('(min-width: 64rem)')
+    const closeOnDesktop = () => { if (desktop.matches) setIsMobileOpen(false) }
+    desktop.addEventListener('change', closeOnDesktop)
     mobileCloseRef.current?.focus()
     window.addEventListener('keydown', handleKeyDown)
     return () => {
+      desktop.removeEventListener('change', closeOnDesktop)
       document.body.style.overflow = previousOverflow
       window.removeEventListener('keydown', handleKeyDown)
       mobileTrigger?.focus()
@@ -189,20 +205,7 @@ export function AdminSidebar({ adminName, adminEmail }: Props) {
       </header>
 
       <aside className="admin-v2-sidebar hidden min-h-0 flex-col gap-1 p-3 lg:flex lg:h-full">
-        <div className="admin-v2-brand flex items-center gap-3 p-3">
-          <Image
-            src="/logo.webp"
-            alt="YMI Story"
-            width={512}
-            height={436}
-            priority
-            className="h-10 w-auto shrink-0"
-          />
-          <div className="min-w-0 border-l border-[var(--admin-side-line)] pl-3">
-            <p className="truncate text-sm font-bold text-[var(--admin-ink)]">Operations</p>
-            <p className="text-xs text-[var(--admin-muted)]">Internal console</p>
-          </div>
-        </div>
+        <div className="px-1.5 pt-2 pb-3"><StudioBrand /></div>
 
         <div className="admin-v2-nav-scroll mt-2 min-h-0 flex-1 overflow-y-auto pr-1">
           <AdminNavigationLinks pathname={pathname} kolAttentionCount={kolAttentionCount} />
@@ -229,24 +232,13 @@ export function AdminSidebar({ adminName, adminEmail }: Props) {
             aria-label="Admin navigation"
             className="admin-v2-drawer absolute inset-y-0 left-0 flex w-[min(20rem,calc(100vw-2.5rem))] flex-col px-4 pb-[max(env(safe-area-inset-bottom),1rem)] pt-[max(env(safe-area-inset-top),1rem)]"
           >
-            <div className="flex min-w-0 items-center gap-3 border-b border-[var(--admin-side-line)] pb-4">
-              <Image
-                src="/logo.webp"
-                alt="YMI Story"
-                width={512}
-                height={436}
-                priority
-                className="h-11 w-auto shrink-0"
-              />
-              <div className="min-w-0 flex-1 border-l border-[var(--admin-side-line)] pl-3">
-                <p className="truncate text-sm font-bold text-[var(--admin-ink)]">Operations</p>
-                <p className="text-xs text-[var(--admin-muted)]">Internal console</p>
-              </div>
+            <div className="flex min-w-0 items-center gap-3 border-b border-[var(--rail-line)] pb-4">
+              <div className="flex-1"><StudioBrand /></div>
               <button
                 ref={mobileCloseRef}
                 type="button"
                 onClick={() => setIsMobileOpen(false)}
-                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[var(--admin-card-line)] text-[var(--admin-ink-soft)] transition hover:text-[var(--admin-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--admin-accent)]"
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[var(--rail-line)] text-[#f7e7d6] transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--admin-accent)]"
                 aria-label="Close Admin navigation"
                 title="Close navigation"
               >
@@ -254,11 +246,11 @@ export function AdminSidebar({ adminName, adminEmail }: Props) {
               </button>
             </div>
 
-            <div className="mt-4 min-h-0 flex-1 overflow-y-auto">
+            <div className="admin-v2-nav-scroll mt-4 min-h-0 flex-1 overflow-y-auto">
               <AdminNavigationLinks pathname={pathname} onNavigate={() => setIsMobileOpen(false)} kolAttentionCount={kolAttentionCount} />
             </div>
 
-            <div className="mt-4 border-t border-[var(--admin-side-line)] pt-4">
+            <div className="mt-4 shrink-0">
               <AdminIdentity adminName={adminName} adminEmail={adminEmail} />
             </div>
           </aside>
