@@ -281,7 +281,7 @@ export function LegalDocumentEditor({ state, onCommitted, onReload }: Props) {
               onKeyDown={handleAdminTabKeyDown}
               onClick={() => setMode('edit')}
               className={`inline-flex min-h-9 items-center gap-2 rounded px-3 text-xs font-semibold ${
-                mode === 'edit' ? 'bg-[var(--admin-card)] text-slate-900 shadow-sm' : 'text-slate-500'
+                mode === 'edit' ? 'bg-[var(--admin-card)] text-[var(--admin-ink)] shadow-sm' : 'text-slate-500'
               }`}
             >
               <FilePenLine aria-hidden="true" className="h-3.5 w-3.5" />
@@ -297,7 +297,7 @@ export function LegalDocumentEditor({ state, onCommitted, onReload }: Props) {
               onKeyDown={handleAdminTabKeyDown}
               onClick={() => setMode('preview')}
               className={`inline-flex min-h-9 items-center gap-2 rounded px-3 text-xs font-semibold ${
-                mode === 'preview' ? 'bg-[var(--admin-card)] text-slate-900 shadow-sm' : 'text-slate-500'
+                mode === 'preview' ? 'bg-[var(--admin-card)] text-[var(--admin-ink)] shadow-sm' : 'text-slate-500'
               }`}
             >
               <Eye aria-hidden="true" className="h-3.5 w-3.5" />
