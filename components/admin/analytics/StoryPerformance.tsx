@@ -435,7 +435,7 @@ export function StoryPerformance({ stories }: { stories: StoryStats[] }) {
             <h3>Story ranking</h3>
             {data.length > 5 && (
               <button
-                className="aa-open"
+                className="story-view-all"
                 aria-haspopup="dialog"
                 onClick={() => expand(true)}
               >
