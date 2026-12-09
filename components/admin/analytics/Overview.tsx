@@ -232,6 +232,13 @@ function Drawer({
         <>
           <dl>
             {[
+              ...(detail.personalisation
+                ? [
+                    ['Name in book', detail.personalisation.child ?? 'Not recorded'],
+                    ['Age', detail.personalisation.age ?? 'Not recorded'],
+                    ['Book language', detail.personalisation.language ?? 'Not recorded'],
+                  ]
+                : []),
               ['Identity', detail.row.identity],
               ['Created (HKT)', hkt(detail.row.created)],
               ...(detail.row.kind === 'order'

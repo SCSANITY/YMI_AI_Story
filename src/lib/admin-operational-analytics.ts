@@ -18,6 +18,7 @@ export type ActivityDetail = {
   row: ActivityRow
   related: ActivityRow[]
   cart: boolean
+  personalisation?: { child: string | null; age: string | null; language: string | null }
   media?: {
     photo?: string
     spreads: { label: string; left?: string; right?: string }[]

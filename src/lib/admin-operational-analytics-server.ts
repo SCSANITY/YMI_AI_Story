@@ -1,7 +1,7 @@
 import 'server-only'
 import { createHash } from 'node:crypto'
 import { supabaseAdmin as db } from '@/lib/supabaseAdmin'
-import { isJobPreviewImage } from './admin-production-materials'
+import { frozenText, isJobPreviewImage } from './admin-production-materials'
 import { createSignedStorageUrlMap } from './storage-signing'
 import {
   getOrderDisplayCurrency,
@@ -36,6 +36,9 @@ const orderSelect =
   'order_id,display_id,order_status,created_at,paid_at,payment_id,customer_id,checkout_currency,discount_amount_usd,shipping_amount_usd,shipping_discount_amount_usd,shipping_rate_snapshot,customers!customer_id(auth_user_id),payments!checkouts_payment_id_fkey(amount,currency),cart_items!orders_checkout_id_fkey(quantity,price_at_purchase)'
 
 type Preview = {
+  child_name?: string | null
+  child_age?: string | null
+  story_language?: string | null
   face_source_path?: unknown
   customer_id: string | null
   anon_session_id: string | null
@@ -187,6 +190,10 @@ async function previewDetail(row: Preview) {
   ])
   return {
     row: previewRow(row, media.status, urls.get(media.cover ?? '')),
+    personalisation: {
+      ...frozenText({ text_overrides: { child_name: row.child_name, child_age: row.child_age } }),
+      language: row.story_language?.trim() || null,
+    },
     media: {
       photo: urls.get(photo ?? ''),
       spreads: media.spreads.map((s) => ({
@@ -385,7 +392,9 @@ export async function activityDetail(kind: RecordKind, id: string) {
     db
       .from('jobs')
       .select(
-        previewSelect + ',face_source_path:input_snapshot->>face_source_path',
+        previewSelect +
+          ',story_language,child_name:input_snapshot->text_overrides->>child_name' +
+          ',child_age:input_snapshot->text_overrides->>child_age,face_source_path:input_snapshot->>face_source_path',
       )
       .eq('job_type', 'preview')
       .eq('job_id', id)

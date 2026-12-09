@@ -22,6 +22,9 @@ function fixture(owner = 'anon') {
     customer_id: owner === 'customer' ? 'member' : null,
     anon_session_id: 'guest',
     face_source_path: 'raw-private/' + photo,
+    child_name: '  Alex ',
+    child_age: '7',
+    story_language: 'Traditional Chinese',
     template_id: 'lantern',
     output_assets: {
       bucket: 'raw-private',
@@ -141,6 +144,9 @@ test('list signs just the generated cover, detail keeps original input and order
       left.storage_path,
       right.storage_path,
     ])
+    assert.equal(result.personalisation.child, 'Alex')
+    assert.equal(result.personalisation.age, '7')
+    assert.equal(result.personalisation.language, 'Traditional Chinese')
     assert.equal(result.media.photo, 'signed-2')
     assert.equal(result.media.spreads[0].left, 'signed-4')
     assert.equal(result.media.spreads[0].right, 'signed-5')
@@ -171,4 +177,12 @@ test('failed job retains identity when storage is unavailable', async () => {
   assert.equal(result.row.status, 'Failed')
   assert.match(result.row.identity, /Guest/)
   assert.deepEqual(signed, [])
+})
+
+test('old jobs without saved personalisation leave all three details unknown', async () => {
+  const { job, detail } = fixture()
+  delete job.child_name
+  delete job.child_age
+  delete job.story_language
+  assert.deepEqual({ ...(await detail()).personalisation }, { child: null, age: null, language: null })
 })
