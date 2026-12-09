@@ -191,7 +191,12 @@ async function previewDetail(row: Preview) {
   return {
     row: previewRow(row, media.status, urls.get(media.cover ?? '')),
     personalisation: {
-      ...frozenText({ text_overrides: { child_name: row.child_name, child_age: row.child_age } }),
+      ...frozenText({
+        text_overrides: {
+          child_name: row.child_name,
+          child_age: row.child_age,
+        },
+      }),
       language: row.story_language?.trim() || null,
     },
     media: {
@@ -312,19 +317,31 @@ export async function listActivity(
   }
 }
 
+export type StoryPreview = {
+  job_id: string
+  template_id: string
+  templates: { name: string; cover_image_path: string | null } | null
+}
+
 async function eventBins(
   metric: Metric,
   period: Period,
   start: Date,
   until: string,
+  cohort: StoryPreview[],
 ) {
   const field = metric === 'paid' ? 'paid_at' : 'created_at'
   const result = Array<number>(period === 1 ? 8 : period).fill(0)
-  // Only timestamps cross this boundary. Read bounded pages in deterministic order, never cap a total silently.
+  // Read bounded pages in deterministic order, never cap a total silently.
   for (let offset = 0; ; offset += 500) {
     const query =
       metric === 'preview'
-        ? db.from('jobs').select('at:created_at').eq('job_type', 'preview')
+        ? db
+            .from('jobs')
+            .select(
+              'at:created_at,job_id,template_id,templates!jobs_template_id_fkey(name,cover_image_path)',
+            )
+            .eq('job_type', 'preview')
         : db.from('orders').select('at:' + field)
     const { data, error } = await query
       .gte(field, start.toISOString())
@@ -333,6 +350,8 @@ async function eventBins(
       .order(metric === 'preview' ? 'job_id' : 'order_id')
       .range(offset, offset + 499)
     if (error) throw new Error('Activity totals unavailable')
+    if (metric === 'preview')
+      cohort.push(...(data as unknown as StoryPreview[]))
     const times = (data || []) as unknown as { at: string }[]
     for (const row of times)
       result[
@@ -341,24 +360,32 @@ async function eventBins(
     if (times.length < 500) return result
   }
 }
-export async function loadOverview(period: Period): Promise<Overview> {
+export async function loadOverview(
+  period: Period,
+): Promise<{ overview: Overview; cohort: StoryPreview[] }> {
+  const cohort: StoryPreview[] = []
   const now = new Date()
   const start = reportingStart(period, now)
   const until = now.toISOString()
   const [series, previews, orders] = await Promise.all([
     Promise.all(
-      metricKeys.map((metric) => eventBins(metric, period, start, until)),
+      metricKeys.map((metric) =>
+        eventBins(metric, period, start, until, cohort),
+      ),
     ),
     listActivity('preview', start.toISOString(), until, 0, 5),
     listActivity('order', start.toISOString(), until, 0, 5),
   ])
   return {
-    period,
-    start: start.toISOString(),
-    until,
-    series,
-    previews: previews.rows,
-    orders: orders.rows,
+    cohort,
+    overview: {
+      period,
+      start: start.toISOString(),
+      until,
+      series,
+      previews: previews.rows,
+      orders: orders.rows,
+    },
   }
 }
 export async function activityDetail(kind: RecordKind, id: string) {

@@ -17,6 +17,7 @@ import { normalizeAudienceRange } from '@/lib/admin-audience-analytics'
 import { loadAudienceAnalytics } from '@/lib/admin-audience-analytics-server'
 import { loadOverview } from '@/lib/admin-operational-analytics-server'
 import { AudiencePanel } from '@/components/admin/analytics/Audience'
+import { StoryReport } from '@/components/admin/analytics/StoryReport'
 import OverviewPanel from '@/components/admin/analytics/Overview'
 import './studio.css'
 import './reports.css'
@@ -180,7 +181,22 @@ async function ReportPanel({
   } else {
     const data = await loadOverview(period).catch(() => null)
     panel = data ? (
-      <OverviewPanel key={data.until} data={data} />
+      <>
+        <OverviewPanel key={data.overview.until} data={data.overview} />
+        <Suspense
+          fallback={
+            <p className="aa-sheet" role="status">
+              Loading story performance...
+            </p>
+          }
+        >
+          <StoryReport
+            cohort={data.cohort}
+            until={data.overview.until}
+            retryHref={retryHref}
+          />
+        </Suspense>
+      </>
     ) : (
       <section className="aa-notice" role="alert">
         <h2>Studio overview</h2>
