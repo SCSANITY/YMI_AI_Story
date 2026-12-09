@@ -26,7 +26,7 @@
 }
 .aa-sheet {
   border-radius: 22px;
-  background: #fffbf5;
+  background: var(--studio-paper);
   border: 1px solid #decebc;
   margin-top: 14px;
   padding: clamp(14px, 2vw, 28px);
@@ -101,7 +101,7 @@
 .aa-customer-search {
   max-width: 480px;
   margin-bottom: 12px;
-  background: white;
+  background: var(--studio-paper);
 }
 .aa-customer-search input {
   flex: 1;
@@ -189,7 +189,7 @@
   padding: 3px;
   border: 1px solid #d8c8b8;
   border-radius: 24px;
-  background: #fff9ef;
+  background: var(--studio-paper);
 }
 .aa-tabs a,
 .aa-dates a {
@@ -329,7 +329,7 @@
   gap: 5px;
   border: 1px solid #d3c2b0;
   border-radius: 20px;
-  background: linear-gradient(128deg, #fff9f2, #e9d9c7 70%, #c8ae95);
+  background: linear-gradient(128deg, #fff2e1db, #e9d9c7cc 70%, #c8ae95bd);
 }
 .aa-previews,
 .aa-orders,
@@ -340,7 +340,7 @@
   border-radius: 15px;
   border: 1px solid #e4d5c6;
   padding: 14px 16px;
-  background: #fffaf3;
+  background: var(--studio-paper);
 }
 .aa-orders,
 .aa-related {
@@ -375,7 +375,7 @@
   gap: 4px;
   font-size: 12px;
   border: 1px solid #bca28b88;
-  background: #fffaef;
+  background: var(--studio-paper);
   border-radius: 18px;
   padding: 5px 10px;
   color: #614632;
@@ -546,7 +546,8 @@
   overflow: auto;
   border-radius: 23px;
   border: 1px solid #fff5e6;
-  background: #fff9f1;
+  background: var(--studio-overlay, #fff4e5f0);
+  backdrop-filter: blur(20px);
   color: #3a2a23;
   box-shadow: -10px 10px 40px #30201e45;
 }
@@ -638,7 +639,7 @@
 }
 .aa-trend,
 .aa-ranks {
-  background: linear-gradient(155deg, #fffcf7, #fffaf5 70%, #f8f0e6);
+  background: linear-gradient(155deg, #fff6e9dd, #fff0ded4 70%, #f8e7d3cd);
   box-shadow:
     inset 0 1px 0 #fff,
     0 3px 12px #65402608;
@@ -816,7 +817,7 @@
   width: 10px;
   height: 10px;
   border: 2px solid #9a5230;
-  background: #fffaf4;
+  background: var(--studio-paper);
   border-radius: 50%;
   box-shadow: 0 0 0 4px #bb7a4b26;
 }

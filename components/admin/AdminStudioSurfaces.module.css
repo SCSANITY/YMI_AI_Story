@@ -1,5 +1,8 @@
 /* Shared canvas for the protected console. Keep the sky outside scroll owners. */
 main.studio {
+  --studio-paper: rgb(255 245 231 / 84%);
+  --studio-inset: rgb(255 249 240 / 62%);
+  --studio-overlay: rgb(255 244 229 / 94%);
   --studio-line: #ffdcaf30;
   --studio-glass: linear-gradient(125deg, #573a2cbe, #2f211fed);
   --studio-shadow: inset 0 1px #fff1df15, 0 12px 32px -16px #11090675;
@@ -8,6 +11,41 @@ main.studio {
   --admin-accent-dp: #a94d13;
   --admin-card-sh: 0 8px 24px -16px #34190744;
   background: radial-gradient(ellipse at 90% 100%, #57302180, transparent 55%), #211817;
+}
+
+/* The floating dialog and popover hosts inherit these same admin tokens. */
+@media (prefers-color-scheme: light) {
+  main.studio {
+    --admin-card: var(--studio-paper);
+    --admin-panel: rgb(251 234 214 / 87%);
+    --admin-panel-2: rgb(239 216 192 / 78%);
+    --admin-card-line: rgb(133 82 47 / 22%);
+    --admin-glass: rgb(255 245 230 / 56%);
+    --admin-glass-border: rgb(255 246 227 / 64%);
+    --admin-job-glass-top: rgb(255 246 231 / 65%);
+    --admin-job-glass-middle: rgb(254 232 205 / 32%);
+    --admin-job-glass-bottom: rgb(228 162 95 / 12%);
+    --admin-job-glass-highlight: rgb(255 246 228 / 42%);
+  }
+}
+
+/* Body portals sit over other text. A second tinted layer prevents ghosting. */
+.portal:is(:global(.admin-v2-floating-dialog), :global(.admin-v2-anchored-popover)) {
+  background: linear-gradient(125deg, var(--admin-card), var(--admin-panel)), var(--admin-panel-2);
+}
+
+.portal :global(.admin-v2-field),
+.studio :global(.admin-v2-field) {
+  background-color: var(--studio-inset, #fff9f09e);
+}
+.studio :global(.admin-v2-field)::placeholder { color: #71675e; }
+.portal :global(.admin-v2-button--secondary),
+.studio :global(.admin-v2-button--secondary) {
+  background-color: rgb(255 248 237 / 53%);
+}
+.studio :global(.admin-v2-button--secondary):hover:not(:disabled),
+.studio :global(.admin-v2-button--quiet):hover:not(:disabled) {
+  background-color: var(--studio-paper);
 }
 
 .studio :global(.admin-app) {

@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
+import surfaces from './AdminStudioSurfaces.module.css'
 import { useAdminPortalTheme } from '@/components/admin/AdminFloatingDialog'
 
 type Position = {
@@ -91,7 +92,7 @@ export function AdminAnchoredPopover({
       ref={popoverRef}
       role="region"
       aria-label={ariaLabel}
-      className={`admin-v2-anchored-popover admin-review-scrollbar fixed ${zIndexClassName} overflow-y-auto p-2`}
+      className={`${surfaces.portal} admin-v2-anchored-popover admin-review-scrollbar fixed ${zIndexClassName} overflow-y-auto p-2`}
       style={position ? {
         left: position.left,
         top: position.top,

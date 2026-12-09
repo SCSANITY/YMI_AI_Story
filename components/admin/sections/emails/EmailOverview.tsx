@@ -151,7 +151,7 @@ function OverviewMetric({
 
 function JourneyStep({ index, title, detail }: { index: string; title: string; detail: string }) {
   return (
-    <li className="bg-white/70 p-5">
+    <li className="bg-[var(--admin-card)] p-5">
       <span className="font-mono text-xs font-bold text-[var(--admin-accent-dp)]">{index}</span>
       <h3 className="mt-2 font-bold text-[var(--admin-page-ink)]">{title}</h3>
       <p className="mt-1 text-xs leading-5 text-[var(--admin-page-muted)]">{detail}</p>

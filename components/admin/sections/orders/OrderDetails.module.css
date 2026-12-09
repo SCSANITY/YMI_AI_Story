@@ -2,7 +2,6 @@
   --hairline: color-mix(in srgb, var(--admin-card-line) 68%, var(--admin-card));
   --wash: color-mix(in srgb, var(--admin-panel-2) 68%, var(--admin-card));
   max-width: 74rem;
-  background: linear-gradient(115deg, var(--admin-card), color-mix(in srgb, var(--admin-card) 93%, transparent));
 }
 .dialog > header { align-items:center; padding:1rem clamp(1rem, 3vw, 2.25rem); background:linear-gradient(105deg,color-mix(in srgb,var(--admin-card-line) 51%,var(--admin-panel-2)),var(--admin-panel-2)); }
 .dialog > header h2 {font-size:clamp(1.45rem,2.1vw,2rem);letter-spacing:-.035em;}
@@ -36,7 +35,7 @@
   .picker select,.picker select::picker(select) {appearance:base-select;}
   .picker select {align-items:center;}
   .picker select::picker-icon {display:none;}
-  .picker select::picker(select) {margin-top:.25rem;padding:.22rem;border:1px solid var(--admin-card-line);border-radius:.65rem;background:var(--admin-card);color:var(--admin-page-ink);box-shadow:0 8px 22px #242a201a;}
+  .picker select::picker(select) {margin-top:.25rem;padding:.22rem;border:1px solid var(--admin-card-line);border-radius:.65rem;background:linear-gradient(var(--admin-card),var(--admin-card)),var(--admin-panel);backdrop-filter:blur(18px);color:var(--admin-page-ink);box-shadow:0 8px 22px #242a201a;}
   .picker option {display:flex;align-items:center;justify-content:space-between;min-height:2rem;padding:.35rem .55rem;border-radius:.38rem;font-size:.91rem;}
   .picker option::checkmark {order:1;}
   .picker option:is(:checked,:focus-visible,:hover) {background:var(--wash);}

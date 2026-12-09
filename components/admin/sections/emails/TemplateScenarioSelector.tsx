@@ -24,7 +24,7 @@ function Choices({ options, href, selected }: {
     {options.map(option => <Link key={option.id} scroll={false} prefetch={false} href={href(option.id)}
       aria-current={option.id === selected ? 'true' : undefined}
       className={choiceClass + (option.id === selected
-        ? ' border-[var(--admin-page-muted)] bg-white font-bold shadow-sm'
+        ? ' border-[var(--admin-page-muted)] bg-[var(--admin-card)] font-bold shadow-sm'
         : ' border-transparent font-medium text-[var(--admin-page-muted)] hover:bg-white/80')}>
       {option.label}{option.id === selected && <Check size={14} className="text-[var(--admin-accent-dp)]" aria-hidden />}
     </Link>)}
@@ -42,7 +42,7 @@ export function TemplateScenarioSelector({ template, variant, href }: {
   const rows = fields.filter(field => controls?.[field])
   const rowClass = 'flex flex-col gap-1 py-1.5 sm:flex-row sm:items-center sm:gap-3'
   const labelClass = 'shrink-0 text-xs font-semibold sm:w-20'
-  return <div className="mt-3 divide-y divide-black/[0.05] rounded-xl bg-[#f5f2ec] px-3 py-1">
+  return <div className="mt-3 divide-y divide-black/[0.05] rounded-xl bg-[var(--admin-panel-2)] px-3 py-1">
     {!controls && <div className={rowClass}><span className={labelClass}>{template.id === 'unpaid-reminder' ? 'Stage' : 'Event'}</span>
       <Choices options={[...template.variants]} selected={variant.id} href={href} /></div>}
     {rows.map((field, index) => {
@@ -61,7 +61,7 @@ export function TemplateScenarioSelector({ template, variant, href }: {
         {field === 'Books' ? <div className="flex min-w-0 flex-wrap items-center gap-2">
           <select aria-labelledby="sample-Books" value={variant.id}
             onChange={event => router.push(href(event.target.value), { scroll: false })}
-            className="max-w-full rounded-md border bg-white px-2 py-1.5 text-sm">
+            className="max-w-full rounded-md border bg-[var(--admin-card)] px-2 py-1.5 text-sm">
             {options.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
           </select><span className="text-xs text-[var(--admin-page-muted)]">Personalised</span></div>
           : <div role="group" aria-labelledby={'sample-' + field}><Choices options={options} selected={variant.id} href={href} /></div>}

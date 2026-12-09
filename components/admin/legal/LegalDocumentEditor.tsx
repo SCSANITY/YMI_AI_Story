@@ -281,7 +281,7 @@ export function LegalDocumentEditor({ state, onCommitted, onReload }: Props) {
               onKeyDown={handleAdminTabKeyDown}
               onClick={() => setMode('edit')}
               className={`inline-flex min-h-9 items-center gap-2 rounded px-3 text-xs font-semibold ${
-                mode === 'edit' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'
+                mode === 'edit' ? 'bg-[var(--admin-card)] text-slate-900 shadow-sm' : 'text-slate-500'
               }`}
             >
               <FilePenLine aria-hidden="true" className="h-3.5 w-3.5" />
@@ -297,7 +297,7 @@ export function LegalDocumentEditor({ state, onCommitted, onReload }: Props) {
               onKeyDown={handleAdminTabKeyDown}
               onClick={() => setMode('preview')}
               className={`inline-flex min-h-9 items-center gap-2 rounded px-3 text-xs font-semibold ${
-                mode === 'preview' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'
+                mode === 'preview' ? 'bg-[var(--admin-card)] text-slate-900 shadow-sm' : 'text-slate-500'
               }`}
             >
               <Eye aria-hidden="true" className="h-3.5 w-3.5" />
@@ -493,7 +493,7 @@ export function LegalDocumentEditor({ state, onCommitted, onReload }: Props) {
         )}
       </div>
 
-      <footer className="sticky bottom-0 z-10 border-t border-slate-200 bg-white/92 p-4 backdrop-blur-xl sm:p-5">
+      <footer className="sticky bottom-0 z-10 border-t border-slate-200 bg-[#fff4e5]/90 p-4 backdrop-blur-xl sm:p-5">
         <div className="flex flex-col gap-3 2xl:flex-row 2xl:items-center 2xl:justify-between">
           <div>
             <p className="text-xs font-semibold text-[var(--admin-page-ink)]">

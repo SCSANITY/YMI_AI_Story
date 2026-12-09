@@ -204,13 +204,13 @@
   border: 1px solid #cfb79e;
   padding: 7px 13px;
   border-radius: 18px;
-  background: #fff8ef;
+  background: var(--studio-paper);
 }
 .aa-faces ~ div .aa-insight-cta {
   margin-top: 15px;
 }
 .aa-report .aa-guest-card {
-  background: linear-gradient(110deg, #f7e7d2, #fffaf3);
+  background: linear-gradient(110deg, #f7e7d2ca, #fffaf3bc);
 }
 .aa-guest-card h2 {
   gap: 8px;

@@ -225,7 +225,7 @@ function DeviceButton({
       aria-pressed={selected}
       onClick={onClick}
       className={`flex min-h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--admin-accent)] ${
-        selected ? 'bg-white text-[var(--admin-page-ink)] shadow-sm' : 'text-[var(--admin-page-muted)]'
+        selected ? 'bg-[var(--admin-card)] text-[var(--admin-page-ink)] shadow-sm' : 'text-[var(--admin-page-muted)]'
       }`}
     >
       <Icon className="h-3.5 w-3.5" aria-hidden="true" />

@@ -73,7 +73,8 @@
   border: 0;
   border-left: 1px solid var(--rd-line);
   color: #30291f;
-  background: #fffdfa;
+  background: var(--studio-overlay, #fff4e5f0);
+  backdrop-filter: blur(20px);
   box-shadow: -16px 0 52px #33291d22;
   overflow: hidden;
 }
@@ -126,7 +127,7 @@
   justify-content: space-between;
   padding: 24px var(--rd-gutter) 20px;
   gap: 12px;
-  background: #fffdfa;
+  background: #fff3e2b8;
 }
 .rd-head h2 {
   font-size: clamp(20px, 2vw, 27px);
@@ -160,7 +161,7 @@
   border: 1px solid #d9ccba;
   border-radius: 9px;
   color: #392e1b;
-  background: #fffdf9;
+  background: #fff8edab;
 }
 .rd-trigger:hover,
 .rd-close:hover,
@@ -408,7 +409,7 @@
   border: 1px solid #cdbfa9;
   border-radius: 10px;
   padding: 10px 12px;
-  background: white;
+  background: #fffbf4c4;
   font-size: 14px;
 }
 .rd-send {

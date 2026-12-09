@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import surfaces from './AdminStudioSurfaces.module.css'
 import { X } from 'lucide-react'
 
 type AdminFloatingDialogProps = {
@@ -131,7 +132,7 @@ export function AdminFloatingDialog({
     >
       <section
         ref={panelRef}
-        className={`admin-v2-floating-dialog pointer-events-auto flex max-h-[calc(100dvh-6rem)] w-full min-w-0 flex-col overflow-hidden sm:max-h-[82dvh] ${maxWidthClassName}`}
+        className={`${surfaces.portal} admin-v2-floating-dialog pointer-events-auto flex max-h-[calc(100dvh-6rem)] w-full min-w-0 flex-col overflow-hidden sm:max-h-[82dvh] ${maxWidthClassName}`}
         role="dialog"
         aria-labelledby={generatedTitleId}
         aria-modal={backdrop === 'blur' ? 'true' : undefined}
