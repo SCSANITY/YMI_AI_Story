@@ -209,16 +209,27 @@ async function previewDetail(row: Preview) {
     },
   }
 }
-function identity(label: 'Customer' | 'Guest', id: string | null) {
+export async function previewHistory(ids: string[]) {
+  if (!ids.length) return []
+  const { data, error } = await db
+    .from('jobs')
+    .select(previewSelect)
+    .eq('job_type', 'preview')
+    .in('job_id', ids)
+  if (error) throw new Error('Preview history unavailable')
+  const rows = await previewRows(data as unknown as Preview[])
+  return rows.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id))
+}
+function identityKey(label: string, id: string | null) {
   return id
-    ? label +
-        ' · ' +
-        createHash('sha256')
-          .update(label + '/' + id)
-          .digest('hex')
-          .slice(0, 8)
-          .toUpperCase()
-    : label
+    ? createHash('sha256')
+        .update(label + '/' + id)
+        .digest('hex')
+        .toUpperCase()
+    : undefined
+}
+function identity(label: string, id: string | null) {
+  return id ? label + ' · ' + identityKey(label, id)?.slice(0, 8) : label
 }
 function previewRow(row: Preview, status: string, image?: string): ActivityRow {
   return {
@@ -226,6 +237,10 @@ function previewRow(row: Preview, status: string, image?: string): ActivityRow {
     kind: 'preview',
     title: row.templates?.name || row.template_id,
     image,
+    identityKey:
+      row.owner_type === 'customer'
+        ? identityKey('Customer', row.customer_id)
+        : identityKey('Guest', row.anon_session_id),
     identity:
       row.owner_type === 'customer'
         ? identity('Customer', row.customer_id)

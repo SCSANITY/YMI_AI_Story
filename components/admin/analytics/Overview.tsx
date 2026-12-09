@@ -5,6 +5,7 @@ import { PreviewComparison, PreviewThumbnail } from './PreviewComparison'
 import { ArrowUpRight, ChevronLeft, X } from 'lucide-react'
 import {
   readActivity,
+  readDirectory,
   readList,
 } from '@/app/admin/(protected)/analytics/actions'
 import {
@@ -19,7 +20,20 @@ import {
   type PageRows,
 } from '@/lib/admin-operational-analytics'
 
-type Screen = { list: Metric; page: number } | { record: ActivityRow }
+import { Avatar, IdentityKey, PersonButton, type Directory } from './Identity'
+import { Pager } from './ReportControls'
+import type { DirectoryGroup } from '@/lib/admin-operational-analytics-reports'
+export type Screen =
+  | {
+      group: DirectoryGroup
+      page: number
+      title: string
+      token?: string
+      slot?: string
+      subtitle?: string
+    }
+  | { list: Metric; page: number }
+  | { record: ActivityRow }
 function Badge({ status }: { status: string }) {
   return (
     <span className="aa-badge" data-status={status}>
@@ -59,21 +73,26 @@ function Row({
     </button>
   )
 }
-function Drawer({
+export function Drawer({
   stack,
   setStack,
   data,
 }: {
   stack: Screen[]
   setStack: (a: Screen[]) => void
-  data: Overview
+  data: Pick<Overview, 'period' | 'until' | 'start'>
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const screen = stack.at(-1)!
   const positions = useRef(new WeakMap<Screen, number>())
   const [pages, setPages] = useState<Record<string, number>>({})
   const [attempt, setAttempt] = useState(0)
-  type Response = { screen: Screen; detail?: ActivityDetail; list?: PageRows }
+  type Response = {
+    screen: Screen
+    detail?: ActivityDetail
+    list?: PageRows
+    directory?: Directory
+  }
   const history = useRef(new WeakMap<Screen, Promise<Response>>())
   const [response, setResponse] = useState<Response & { failed?: boolean }>()
   useEffect(() => {
@@ -87,16 +106,25 @@ function Drawer({
     let task = entries.get(screen)
     if (!task) {
       task =
-        'record' in screen
-          ? readActivity(screen.record.kind, screen.record.id).then(
-              (detail) => ({
-                screen,
-                detail,
-              }),
-            )
-          : readList(screen.list, data.period, data.until, screen.page).then(
-              (list) => ({ screen, list }),
-            )
+        'group' in screen
+          ? readDirectory({
+              until: data.until,
+              days: data.period,
+              group: screen.group,
+              token: screen.token,
+              slot: screen.slot,
+              page: screen.page,
+            }).then((directory) => ({ screen, directory }))
+          : 'record' in screen
+            ? readActivity(screen.record.kind, screen.record.id).then(
+                (detail) => ({
+                  screen,
+                  detail,
+                }),
+              )
+            : readList(screen.list, data.period, data.until, screen.page).then(
+                (list) => ({ screen, list }),
+              )
       entries.set(screen, task)
     }
     task
@@ -112,6 +140,12 @@ function Drawer({
     }
   }, [screen, data.period, data.until, attempt])
   const result = response?.screen === screen ? response : undefined
+  const dir = result?.directory
+  const person = dir?.rows[0]
+  function showIdentity(token: string, title: string) {
+    positions.current.set(screen, dialog.current?.scrollTop ?? 0)
+    setStack([...stack, { group: 'detail', page: 1, title, token }])
+  }
   const detail = result?.detail
   const visibleRow =
     detail?.row ?? ('record' in screen ? screen.record : undefined)
@@ -154,11 +188,13 @@ function Drawer({
           </button>
         )}
         <h2 id="aa-detail-heading">
-          {'list' in screen
-            ? metrics[metricKeys.indexOf(screen.list)]
-            : screen.record.kind === 'preview'
-              ? 'Preview details'
-              : 'Order details'}
+          {'group' in screen
+            ? screen.title
+            : 'list' in screen
+              ? metrics[metricKeys.indexOf(screen.list)]
+              : screen.record.kind === 'preview'
+                ? 'Preview details'
+                : 'Order details'}
         </h2>
         <button aria-label="Close details" onClick={() => setStack([])}>
           <X />
@@ -231,15 +267,113 @@ function Drawer({
           </footer>
         </>
       )}
+      {'group' in screen && dir && (
+        <>
+          {screen.group === 'detail' ? (
+            person ? (
+              <>
+                <div className="aa-insights">
+                  <div className="feature">
+                    <Avatar person={person} />
+                    <h2>{person.name}</h2>
+                    <IdentityKey p={person} />
+                    {person.email && <p>{person.email}</p>}
+                  </div>
+                </div>
+                <dl>
+                  {[
+                    [
+                      person.kind === 'Guest' ? 'First seen' : 'Registered',
+                      hkt(person.first_seen) + ' HKT',
+                    ],
+                    ['Last activity', hkt(person.activity) + ' HKT'],
+                    ...(person.kind === 'Guest'
+                      ? [
+                          ['Last seen', hkt(person.seen) + ' HKT'],
+                          ['Masked IP at creation', person.ip || 'Unavailable'],
+                        ]
+                      : []),
+                    ['Current cart', person.cart],
+                    ['Paid orders', person.paid],
+                    [
+                      'Last payment',
+                      person.last_payment
+                        ? hkt(person.last_payment) + ' HKT'
+                        : '—',
+                    ],
+                  ].map(([k, v]) => (
+                    <div key={k}>
+                      <dt>{k}</dt>
+                      <dd>{v}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <section className="aa-related">
+                  <h3>Preview history · {person.previews}</h3>
+                  {dir.history.map((row) => (
+                    <Row key={row.id} row={row} open={open} />
+                  ))}
+                  {!dir.history.length && <p>No previews on this page.</p>}
+                </section>
+                <section className="aa-related">
+                  <h3>Linked orders</h3>
+                  {person.orders?.map((o) => (
+                    <Link
+                      className="aa-open"
+                      key={o.order_id}
+                      href={'/admin/orders?order=' + o.order_id}
+                    >
+                      #{o.display_id || o.order_id.slice(0, 8)} ·{' '}
+                      {hkt(o.created_at)} · {o.order_status}{' '}
+                      <ArrowUpRight size={16} />
+                    </Link>
+                  ))}
+                  {!person.orders?.length && <p>No orders on this page.</p>}
+                </section>
+              </>
+            ) : (
+              <p>This identity is no longer available.</p>
+            )
+          ) : (
+            <div className="aa-insights">
+              <p>
+                {screen.subtitle} · {dir.total} records
+              </p>
+              {dir.rows.map((p) => (
+                <PersonButton
+                  key={p.token}
+                  p={p}
+                  open={() => showIdentity(p.token, p.kind + ' details')}
+                />
+              ))}
+            </div>
+          )}
+          {(screen.page > 1 || dir.more) && (
+            <Pager
+              page={screen.page}
+              more={dir.more}
+              onPage={(page) =>
+                setStack([...stack.slice(0, -1), { ...screen, page }])
+              }
+            />
+          )}
+        </>
+      )}
       {detail && (
         <>
           <dl>
             {[
               ...(detail.personalisation
                 ? [
-                    ['Name in book', detail.personalisation.child ?? 'Not recorded'],
+                    [
+                      'Name in book',
+                      detail.personalisation.child ?? 'Not recorded',
+                    ],
                     ['Age', detail.personalisation.age ?? 'Not recorded'],
-                    ['Book language', detail.personalisation.language ?? 'Not recorded'],
+                    [
+                      'Book language',
+                      detail.personalisation.language ?? 'Not recorded',
+                    ],
                   ]
                 : []),
               ['Identity', detail.row.identity],
@@ -266,7 +400,23 @@ function Drawer({
             ].map(([k, v]) => (
               <div key={k}>
                 <dt>{k}</dt>
-                <dd>{v}</dd>
+                <dd>
+                  {k === 'Identity' && detail.row.identityKey ? (
+                    <button
+                      className="aa-identity-link"
+                      onClick={() =>
+                        showIdentity(
+                          detail.row.identityKey!,
+                          detail.row.identity,
+                        )
+                      }
+                    >
+                      {v} ↗
+                    </button>
+                  ) : (
+                    v
+                  )}
+                </dd>
               </div>
             ))}
           </dl>

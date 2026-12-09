@@ -1,14 +1,9 @@
 import 'server-only'
-import { createHash } from 'node:crypto'
+
 import { isIP } from 'node:net'
 import { supabaseAdmin as db } from '@/lib/supabaseAdmin'
-import {
-  resolveSupabaseServiceCredential,
-  supabaseServiceRequestHeaders,
-} from '@/lib/supabase-service-credential'
-import { reportingStart } from './admin-operational-analytics'
-import { normalizeAdminOrderSearch } from './admin-orders'
-
+import { previewHistory } from './admin-operational-analytics-server'
+import type { Period } from './admin-operational-analytics'
 export type Queue = 'pdf' | 'print'
 const pageSize = 20
 
@@ -66,93 +61,6 @@ export async function readQueue(queue: Queue, page: number) {
   }
 }
 
-type Member = {
-  customer_id: string
-  display_name: string | null
-  avatar_storage_path: string | null
-  registered_at?: string
-}
-async function membersWithAvatars(rows: Member[]) {
-  const paths = [
-    ...new Set(
-      rows
-        .map((r) => r.avatar_storage_path)
-        .filter((p): p is string => !!p && p.startsWith('user-assets/')),
-    ),
-  ]
-  const signed = paths.length
-    ? await db.storage
-        .from('raw-private')
-        .createSignedUrls(paths, 600)
-        .catch(() => ({ data: null }))
-    : null
-  const urls = new Map(signed?.data?.map((s) => [s.path, s.signedUrl]))
-  return rows.map((r) => ({
-    id: r.customer_id,
-    name: r.display_name || 'Customer',
-    avatar: urls.get(r.avatar_storage_path || '') || null,
-    registered: r.registered_at || null,
-  }))
-}
-
-export async function readRegistrations(
-  day: string | null,
-  page: number,
-  limit = pageSize,
-) {
-  const { data, error } = await db.rpc('analytics_registration_members', {
-    p_day: day,
-    p_page: page,
-  })
-  if (error) throw new Error('Registrations unavailable')
-  const rows = data as Member[]
-  return {
-    rows: await membersWithAvatars(rows.slice(0, limit)),
-    more: rows.length > limit,
-  }
-}
-
-export async function loadCustomers() {
-  const end = new Date(),
-    start = reportingStart(1, end).toISOString(),
-    until = end.toISOString()
-  const countSeen = db
-    .from('anon_sessions')
-    .select('last_seen_at', { count: 'exact' })
-    .gte('last_seen_at', start)
-    .lte('last_seen_at', until)
-    .order('last_seen_at', { ascending: false })
-    .limit(1)
-  const countNew = db
-    .from('anon_sessions')
-    .select('created_at', { count: 'exact', head: true })
-    .gte('created_at', start)
-    .lte('created_at', until)
-    .gte('last_seen_at', start)
-    .lte('last_seen_at', until)
-  const [registrations, latest, seen, fresh] = await Promise.all([
-    db.rpc('analytics_registration_days'),
-    readRegistrations(null, 1, 5).catch(() => null),
-    countSeen,
-    countNew,
-  ])
-  return {
-    asOf: until,
-    activity: registrations.error
-      ? null
-      : (registrations.data as { day: string; registrations: number }[]),
-    latest: latest?.rows ?? null,
-    guests:
-      seen.error || fresh.error || seen.count === null || fresh.count === null
-        ? null
-        : {
-            seen: seen.count,
-            fresh: fresh.count,
-            last: seen.data?.[0]?.last_seen_at as string | undefined,
-          },
-  }
-}
-
 function maskedIP(raw: string | null) {
   if (!raw) return null
   if (isIP(raw) === 4) return raw.split('.').slice(0, 3).join('.') + '.×'
@@ -171,125 +79,136 @@ function maskedIP(raw: string | null) {
   return null
 }
 
-export async function readGuestSessions(page: number, until: string) {
-  const offset = (page - 1) * pageSize
-  const { data, error } = await db
-    .from('anon_sessions')
-    .select('anon_session_id,created_at,last_seen_at,ip_address')
-    .gte('last_seen_at', reportingStart(1, new Date(until)).toISOString())
-    .lte('last_seen_at', until)
-    .order('last_seen_at', { ascending: false })
-    .order('anon_session_id')
-    .range(offset, offset + pageSize)
-  if (error) throw new Error('Sessions unavailable')
+export type DirectoryGroup =
+  | 'all'
+  | 'members'
+  | 'guests'
+  | 'new'
+  | 'active'
+  | 'fresh'
+  | 'slot'
+  | 'membersMix'
+  | 'guestsMix'
+  | 'detail'
+export type DirectoryRequest = {
+  until: string
+  days: Period
+  group: DirectoryGroup
+  page: number
+  query?: string
+  slot?: string
+  token?: string
+}
+type Person = {
+  kind: 'Customer' | 'Guest'
+  token: string
+  name: string | null
+  avatar: string | null
+  email: string | null
+  ip?: string | null
+  first_seen: string
+  seen: string
+  activity: string
+  last_payment: string | null
+  previews: number
+  paid: number
+  cart: number
+  jobs?: string[]
+  orders?: {
+    order_id: string
+    display_id: string | null
+    created_at: string
+    order_status: string
+    paid_at: string | null
+  }[]
+}
+type Summary = {
+  members: number
+  hours: [string, number][]
+  periods: Record<
+    Period,
+    {
+      active: number
+      fresh: number
+      mix: {
+        kind: 'customer' | 'anon'
+        people: number
+        jobs: number
+        paid: number
+      }[]
+    }
+  >
+}
+export async function directoryPage({
+  until,
+  days,
+  group,
+  page,
+  query = '',
+  slot,
+  token,
+}: DirectoryRequest) {
+  const { data, error } = await db.rpc('analytics_identities', {
+    p_until: until,
+    p_days: days,
+    p_group: group,
+    p_page: page,
+    p_query: query,
+    p_slot: slot ?? null,
+    p_key: token ?? null,
+  })
+  if (error || !data) throw new Error('Directory unavailable')
+  const { rows, total } = data as { rows: Person[]; total: number }
+  const paths = [
+    ...new Set(
+      rows
+        .map((r) => r.avatar)
+        .filter((p): p is string => !!p && p.startsWith('user-assets/')),
+    ),
+  ]
+  const [signed, history] = await Promise.all([
+    paths.length
+      ? db.storage
+          .from('raw-private')
+          .createSignedUrls(paths, 600)
+          .catch(() => null)
+      : null,
+    previewHistory(rows[0]?.jobs?.slice(0, pageSize) ?? []),
+  ])
+  const urls = new Map(signed?.data?.map((s) => [s.path, s.signedUrl]))
   return {
-    more: data.length > pageSize,
-    rows: data.slice(0, pageSize).map((r) => ({
-      label: createHash('sha256')
-        .update('Guest/' + r.anon_session_id)
-        .digest('hex')
-        .slice(0, 8)
-        .toUpperCase(),
-      first: r.created_at as string,
-      last: r.last_seen_at as string,
-      ip: maskedIP(r.ip_address),
+    total,
+    history,
+    more:
+      group === 'detail'
+        ? Math.max(rows[0]?.jobs?.length ?? 0, rows[0]?.orders?.length ?? 0) >
+          pageSize
+        : page * pageSize < total,
+    rows: rows.map((person) => ({
+      kind: person.kind,
+      token: person.token,
+      email: person.email,
+      first_seen: person.first_seen,
+      seen: person.seen,
+      activity: person.activity,
+      last_payment: person.last_payment,
+      previews: person.previews,
+      paid: person.paid,
+      cart: person.cart,
+      name: person.name || person.kind,
+      ip: maskedIP(person.ip?.split('/')[0] ?? null),
+      avatar: urls.get(person.avatar || '') || null,
+      orders: person.orders?.slice(0, pageSize),
     })),
   }
 }
-
-export async function listCustomers(search: string, page: number) {
-  const normalized = normalizeAdminOrderSearch(search).replaceAll('_', '\\_')
-  let query = db
-    .from('customers')
-    .select('customer_id,display_name,email,avatar_storage_path')
-    .not('auth_user_id', 'is', null)
-  if (search.trim() && !normalized) return { rows: [], more: false }
-  if (normalized)
-    query = query.or(
-      'display_name.ilike."*' +
-        normalized +
-        '*",email.ilike."*' +
-        normalized +
-        '*"',
-    )
-  const offset = (page - 1) * pageSize
-  const { data, error } = await query
-    .order('created_at', { ascending: false })
-    .order('customer_id')
-    .range(offset, offset + pageSize)
-  if (error) throw new Error('Directory unavailable')
-  return {
-    rows: (await membersWithAvatars((data || []).slice(0, pageSize))).map(
-      (m, i) => ({
-        ...m,
-        emailHint: data[i].email
-          ? String(data[i].email).replace(/^[^@]+/, (name) => name[0] + '•••')
-          : null,
-      }),
-    ),
-    more: (data?.length || 0) > pageSize,
-  }
-}
-
-async function registeredAt(authId: string) {
-  // The shared database client may be configured with a custom accessToken,
-  // which disables its auth namespace. Use the same server credential policy.
-  const endpoint =
-    process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL
-  const response = await fetch(
-    new URL('/auth/v1/admin/users/' + encodeURIComponent(authId), endpoint),
-    {
-      headers: supabaseServiceRequestHeaders(
-        resolveSupabaseServiceCredential(),
-      ),
-      cache: 'no-store',
-    },
-  )
-  if (!response.ok) return null
-  const user = await response.json()
-  return user.id === authId &&
-    typeof user.created_at === 'string' &&
-    Number.isFinite(Date.parse(user.created_at))
-    ? (user.created_at as string)
-    : null
-}
-
-export async function readCustomerReport(id: string, page: number) {
-  const account = await db
-    .from('customers')
-    .select('display_name,email,auth_user_id')
-    .eq('customer_id', id)
-    .not('auth_user_id', 'is', null)
-    .single()
-  if (account.error || !account.data?.auth_user_id)
-    throw new Error('Account unavailable')
-  const offset = (page - 1) * pageSize
-  const [registered, payments, orders] = await Promise.all([
-    registeredAt(account.data.auth_user_id).catch(() => null),
-    db
-      .from('orders')
-      .select('paid_at', { count: 'exact' })
-      .eq('customer_id', id)
-      .not('paid_at', 'is', null)
-      .order('paid_at', { ascending: false })
-      .limit(1),
-    db
-      .from('orders')
-      .select('order_id,display_id,created_at,order_status')
-      .eq('customer_id', id)
-      .order('created_at', { ascending: false })
-      .order('order_id')
-      .range(offset, offset + pageSize),
+export async function loadCustomers() {
+  const asOf = new Date().toISOString()
+  const [summary, initial] = await Promise.all([
+    db.rpc('analytics_identity_summary', { p_until: asOf }),
+    directoryPage({ until: asOf, days: 1, group: 'all', page: 1 }),
   ])
-  if (payments.error || payments.count === null || orders.error)
-    throw new Error('Customer orders unavailable')
-  return {
-    name: String(account.data.display_name || 'Customer'),
-    email: account.data.email as string | null,
-    registered,
-    paidCount: payments.count,
-    lastPurchase: (payments.data?.[0]?.paid_at as string) || null,
-    orders: (orders.data || []).slice(0, pageSize),
-    more: (orders.data?.length || 0) > pageSize,
-  }
+  if (summary.error || !summary.data)
+    throw new Error('Customer report unavailable')
+  return { asOf, initial, ...(summary.data as Summary) }
 }

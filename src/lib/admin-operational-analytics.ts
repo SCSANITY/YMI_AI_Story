@@ -8,6 +8,7 @@ export type ActivityRow = {
   kind: RecordKind
   title: string
   identity: string
+  identityKey?: string
   status: string
   created: string
   paid?: string | null

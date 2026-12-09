@@ -21,6 +21,7 @@ import { StoryReport } from '@/components/admin/analytics/StoryReport'
 import OverviewPanel from '@/components/admin/analytics/Overview'
 import './studio.css'
 import './reports.css'
+import './customers.css'
 import {
   LocalPeriod,
   TabLink,

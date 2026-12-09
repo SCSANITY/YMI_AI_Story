@@ -2,11 +2,9 @@
 import { requireAdminCustomer } from '@/lib/adminAuth'
 import { isUuid } from '@/lib/validators'
 import {
-  listCustomers,
+  directoryPage,
+  type DirectoryRequest,
   readQueue,
-  readRegistrations,
-  readGuestSessions,
-  readCustomerReport,
 } from '@/lib/admin-operational-analytics-reports'
 import {
   activityDetail,
@@ -28,17 +26,6 @@ export async function readActivity(kind: RecordKind, id: string) {
 }
 function validPage(page: number) {
   return Number.isSafeInteger(page) && page > 0 && page <= 100000
-}
-export async function findCustomers(search: string, page: number) {
-  if (!(await requireAdminCustomer())) throw new Error('Forbidden')
-  if (typeof search !== 'string' || search.length > 100 || !validPage(page))
-    throw new Error('Invalid search')
-  return listCustomers(search, page)
-}
-export async function customerHistory(id: string, page: number) {
-  if (!(await requireAdminCustomer())) throw new Error('Forbidden')
-  if (!isUuid(id) || !validPage(page)) throw new Error('Invalid customer')
-  return readCustomerReport(id, page)
 }
 export async function readList(
   metric: Metric,
@@ -72,24 +59,43 @@ export async function productionQueue(queue: 'pdf' | 'print', page: number) {
     throw new Error('Invalid queue')
   return readQueue(queue, page)
 }
-export async function registrationList(day: string | null, page: number) {
+
+export async function readDirectory(input: DirectoryRequest) {
   if (!(await requireAdminCustomer())) throw new Error('Forbidden')
+  const { until, days, page, group, query = '', token, slot } = input
   if (
-    (day !== null &&
-      (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day))) ||
-    !validPage(page)
+    !validPage(page) ||
+    ![1, 7, 30].includes(days) ||
+    ![
+      'all',
+      'members',
+      'guests',
+      'new',
+      'active',
+      'fresh',
+      'slot',
+      'membersMix',
+      'guestsMix',
+      'detail',
+    ].includes(group) ||
+    typeof query !== 'string' ||
+    query.length > 100 ||
+    typeof until !== 'string' ||
+    !Number.isFinite(Date.parse(until)) ||
+    Math.abs(Date.now() - Date.parse(until)) > 86400000 ||
+    (group === 'detail' &&
+      (typeof token !== 'string' || !/^[A-F0-9]{64}$/.test(token))) ||
+    (group === 'slot' &&
+      (typeof slot !== 'string' || !Number.isFinite(Date.parse(slot))))
   )
-    throw new Error('Invalid date')
-  return readRegistrations(day, page)
-}
-export async function guestSessions(until: string, page: number) {
-  if (!(await requireAdminCustomer())) throw new Error('Forbidden')
-  const asOf = Date.parse(until)
-  if (
-    !Number.isFinite(asOf) ||
-    Math.abs(Date.now() - asOf) > 86400000 ||
-    !validPage(page)
-  )
-    throw new Error('Refresh the report')
-  return readGuestSessions(page, new Date(asOf).toISOString())
+    throw new Error('Invalid directory request')
+  return directoryPage({
+    until: new Date(until).toISOString(),
+    days,
+    page,
+    group,
+    query,
+    token: group === 'detail' ? token : undefined,
+    slot: group === 'slot' ? new Date(slot!).toISOString() : undefined,
+  })
 }
