@@ -3,6 +3,7 @@ main.studio {
   --studio-paper: rgb(255 245 231 / 84%);
   --studio-inset: rgb(255 249 240 / 62%);
   --studio-overlay: rgb(255 244 229 / 94%);
+  --studio-radius: 20px;
   --studio-line: #ffdcaf30;
   --studio-glass: linear-gradient(125deg, #573a2cbe, #2f211fed);
   --studio-shadow: inset 0 1px #fff1df15, 0 12px 32px -16px #11090675;
@@ -53,7 +54,15 @@ main.studio {
   isolation: isolate;
   background: transparent;
   border-color: transparent;
+  /* The navigation owns its outer corners. Avoid clipping its squircle stroke. */
+  border-radius: 0 0 var(--admin-r-xl) var(--admin-r-xl);
   box-shadow: none;
+}
+
+@media (min-width: 64rem) {
+  .studio :global(.admin-app) {
+    border-radius: 0 var(--admin-r-xl) var(--admin-r-xl) 0;
+  }
 }
 
 .studio :global(.admin-app)::before {
@@ -89,12 +98,18 @@ main.studio {
   border: 1px solid var(--studio-line);
   background: var(--studio-glass);
   box-shadow: var(--studio-shadow);
-  border-radius: 20px;
+  border-radius: var(--studio-radius);
   corner-shape: squircle;
 }
 
 .studio :global(.admin-v2-sidebar) {
   background: linear-gradient(155deg, #5035269c, #261c1ce8 54%);
+}
+
+.studio :global(.admin-v2-nav-link):active {
+  background-color: #ffbd8033;
+  color: #ffdec0;
+  transition-duration: 0s;
 }
 
 .studio :global(.admin-v2-nav-link--active) {
