@@ -218,14 +218,16 @@
 .aa-hero,
 .aa-detail-title {
   background:
-    linear-gradient(90deg, #271d21fa, #362323d4 33%, #38292130 73%, #27191ba8),
-    linear-gradient(0deg, #221519d9, transparent 75%),
-    url("/admin/analytics/lantern-scene.webp") center 43% / cover;
+    linear-gradient(90deg, #271d21ed, #362323ba 33%, #38292120 73%, #27191b99),
+    linear-gradient(0deg, #221519dc, transparent 75%);
   color: #fff3e3;
   border: 1px solid #513a31;
   border-radius: 23px;
   box-shadow: 0 10px 25px -18px #48281ab0;
   padding: 24px 26px 17px;
+}
+.aa-detail-title {
+  background-color: #34241e;
 }
 .aa-hero time {
   font-size: 11px;

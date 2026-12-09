@@ -73,7 +73,7 @@ export function EmailOverview({
           </ol>
         </AdminPanel>
 
-        <AdminPanel className="p-5">
+        <AdminPanel className="studio-coverage p-5">
           <div className="flex items-start justify-between gap-4">
             <div>
               <p className="text-xs font-semibold text-[var(--admin-accent-dp)]">Template coverage</p>
@@ -138,7 +138,7 @@ function OverviewMetric({
   warning?: boolean
 }) {
   return (
-    <AdminPanel className={`studio-email-metric p-4 ${warning ? 'border-[#ead28d] bg-[#fff7db]' : ''}`}>
+    <AdminPanel className={`studio-email-metric p-4 ${warning ? 'border-[#ead28d] bg-[#fff7db]' : 'studio-glass'}`}>
       <div className="flex items-center justify-between gap-3">
         <p className="text-xs font-semibold text-[var(--admin-page-muted)]">{label}</p>
         <Icon className={`h-4 w-4 ${warning ? 'text-[#856516]' : 'text-[var(--admin-accent-dp)]'}`} aria-hidden="true" />
