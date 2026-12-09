@@ -1,7 +1,8 @@
 import 'server-only'
 import { createHash } from 'node:crypto'
 import { supabaseAdmin as db } from '@/lib/supabaseAdmin'
-import { templateStorageUrl } from '@/lib/book-catalog'
+import { isJobPreviewImage } from './admin-production-materials'
+import { createSignedStorageUrlMap } from './storage-signing'
 import {
   getOrderDisplayCurrency,
   getOrderDisplayTotal,
@@ -30,11 +31,12 @@ import {
 } from './admin-operational-analytics'
 
 const previewSelect =
-  'job_id,created_at,status,owner_type,customer_id,anon_session_id,template_id,templates!jobs_template_id_fkey(name,cover_image_path),output_assets'
+  'job_id,created_at,status,owner_type,customer_id,anon_session_id,template_id,templates!jobs_template_id_fkey(name),output_assets'
 const orderSelect =
   'order_id,display_id,order_status,created_at,paid_at,payment_id,customer_id,checkout_currency,discount_amount_usd,shipping_amount_usd,shipping_discount_amount_usd,shipping_rate_snapshot,customers!customer_id(auth_user_id),payments!checkouts_payment_id_fkey(amount,currency),cart_items!orders_checkout_id_fkey(quantity,price_at_purchase)'
 
 type Preview = {
+  face_source_path?: unknown
   customer_id: string | null
   anon_session_id: string | null
   job_id: string
@@ -42,8 +44,9 @@ type Preview = {
   status: string
   owner_type: string
   template_id: string
-  templates: { name: string; cover_image_path: string | null } | null
+  templates: { name: string } | null
   output_assets: {
+    bucket?: string
     schema_version?: number
     asset_layout?: string
     pages?: StoredPreviewPage[]
@@ -66,39 +69,133 @@ type Order = {
   shipping_discount_amount_usd: number
   cart_items: { quantity: number; price_at_purchase: number }[]
 }
-function previewStatus(row: Preview) {
-  if (row.status === 'failed') return 'Failed'
-  if (row.status.startsWith('cancel')) return 'Cancelled'
+function previewDisplay(row: Preview) {
   const assets = row.output_assets
   if (
-    row.status === 'done' &&
-    assets?.schema_version === 3 &&
-    assets.asset_layout === 'single-page' &&
-    Array.isArray(assets.pages)
-  ) {
-    try {
-      const targets = selectPreviewSignTargets({
-        pages: assets.pages,
-        pagesParam: null,
-        limitParam: null,
-        sizeParam: 'small',
-      })
-      // Resolve the same stored-page topology as Preview. This never fetches or signs private images.
-      const contract = buildSignedPreviewResponse({
-        targets,
-        signedUrls: targets.map((t) => t.storagePath),
-      })
-      if (
-        isPreviewDisplayComplete(
-          resolvePreviewDisplayAssets(parseSignedPreviewAssets(contract)),
-        )
-      )
-        return 'Ready'
-    } catch {
-      return 'Incomplete'
-    }
+    assets?.schema_version !== 3 ||
+    assets.asset_layout !== 'single-page' ||
+    !Array.isArray(assets.pages)
+  )
+    return null
+  try {
+    const targets = selectPreviewSignTargets({
+      pages: assets.pages,
+      pagesParam: null,
+      limitParam: null,
+      sizeParam: 'small',
+    })
+    // Resolve customer-facing order on the server. Never return this path-bearing object.
+    const contract = buildSignedPreviewResponse({
+      targets,
+      signedUrls: targets.map((t) => t.storagePath),
+    })
+    return resolvePreviewDisplayAssets(parseSignedPreviewAssets(contract))
+  } catch {
+    return null
   }
-  return row.status === 'done' ? 'Incomplete' : 'In progress'
+}
+
+function previewStatus(
+  row: Preview,
+  display: ReturnType<typeof previewDisplay>,
+) {
+  if (row.status === 'failed') return 'Failed'
+  if (row.status.startsWith('cancel')) return 'Cancelled'
+  if (row.status !== 'done') return 'In progress'
+  return display && isPreviewDisplayComplete(display) ? 'Ready' : 'Incomplete'
+}
+
+function previewMedia(row: Preview) {
+  const display = previewDisplay(row)
+  const safe = (
+    leaf: { pageIndex?: number; url: string } | null | undefined,
+  ) =>
+    leaf?.pageIndex !== undefined &&
+    (row.output_assets?.bucket ?? 'raw-private') === 'raw-private' &&
+    isJobPreviewImage(row.job_id, row.created_at, leaf.pageIndex, leaf.url)
+      ? leaf.url
+      : undefined
+  const book = display?.presentation
+  return {
+    status: previewStatus(row, display),
+    cover: safe(book?.cover),
+    spreads: (book?.spreads ?? []).map(({ left, right, displayIndex }) => ({
+      label:
+        left?.pageNumber && right?.pageNumber
+          ? 'Pages ' + left.pageNumber + '\u2013' + right.pageNumber
+          : 'Spread ' + displayIndex,
+      left: safe(left),
+      right: safe(right),
+    })),
+  }
+}
+
+function signImages(paths: (string | undefined)[]) {
+  const unique = new Set(paths.filter((path): path is string => !!path))
+  return createSignedStorageUrlMap(
+    [...unique].map((path) => ({
+      bucket: 'raw-private',
+      key: path,
+      path,
+      expiresIn: 600,
+    })),
+  )
+}
+
+async function previewRows(rows: Preview[]) {
+  const media = rows.map(previewMedia)
+  const urls = await signImages(media.map((item) => item.cover))
+  return rows.map((row, i) =>
+    previewRow(row, media[i].status, urls.get(media[i].cover ?? '')),
+  )
+}
+
+async function ownedPhoto(row: Preview) {
+  const frozen = row.face_source_path
+  if (
+    typeof frozen !== 'string' ||
+    !frozen.startsWith('raw-private/user-assets/')
+  )
+    return
+  const path = frozen.slice('raw-private/'.length)
+  if (
+    /[%?#\\]/.test(path) ||
+    path.split('/').some((part) => !part || part === '..' || part === '.')
+  )
+    return
+  const customer = row.owner_type === 'customer'
+  const owner = customer ? row.customer_id : row.anon_session_id
+  if (!owner || (!customer && row.owner_type !== 'anon')) return
+  const { data, error } = await db
+    .from('user_assets')
+    .select('asset_id')
+    .eq('storage_path', path)
+    .eq('asset_type', 'face_image')
+    .eq('owner_type', row.owner_type)
+    .eq(customer ? 'customer_id' : 'anon_session_id', owner)
+    .maybeSingle()
+  return !error && data ? path : undefined
+}
+
+async function previewDetail(row: Preview) {
+  const media = previewMedia(row)
+  const photo = await ownedPhoto(row).catch(() => undefined)
+  const urls = await signImages([
+    photo,
+    media.cover,
+    ...media.spreads.flatMap((s) => [s.left, s.right]),
+  ])
+  return {
+    row: previewRow(row, media.status, urls.get(media.cover ?? '')),
+    media: {
+      photo: urls.get(photo ?? ''),
+      spreads: media.spreads.map((s) => ({
+        label: s.label,
+        left: urls.get(s.left ?? ''),
+        right: urls.get(s.right ?? ''),
+      })),
+    },
+  }
 }
 function identity(label: 'Customer' | 'Guest', id: string | null) {
   return id
@@ -111,17 +208,17 @@ function identity(label: 'Customer' | 'Guest', id: string | null) {
           .toUpperCase()
     : label
 }
-function previewRow(row: Preview): ActivityRow {
+function previewRow(row: Preview, status: string, image?: string): ActivityRow {
   return {
     id: row.job_id,
     kind: 'preview',
     title: row.templates?.name || row.template_id,
-    image: templateStorageUrl(row.templates?.cover_image_path),
+    image,
     identity:
       row.owner_type === 'customer'
         ? identity('Customer', row.customer_id)
         : identity('Guest', row.anon_session_id),
-    status: previewStatus(row),
+    status,
     created: row.created_at,
   }
 }
@@ -202,7 +299,7 @@ export async function listActivity(
   const rows = (data || []).slice(0, size)
   return {
     rows: previews
-      ? (rows as unknown as Preview[]).map(previewRow)
+      ? await previewRows(rows as unknown as Preview[])
       : (rows as unknown as Order[]).map(orderRow),
     more: (data?.length || 0) > size,
   }
@@ -280,14 +377,16 @@ export async function activityDetail(kind: RecordKind, id: string) {
     if (related.error) throw new Error('Related previews unavailable')
     return {
       row: orderRow(order.data as unknown as Order),
-      related: (related.data as unknown as Preview[]).map(previewRow),
+      related: await previewRows(related.data as unknown as Preview[]),
       cart: false,
     }
   }
   const [preview, sources, active] = await Promise.all([
     db
       .from('jobs')
-      .select(previewSelect)
+      .select(
+        previewSelect + ',face_source_path:input_snapshot->>face_source_path',
+      )
       .eq('job_type', 'preview')
       .eq('job_id', id)
       .single(),
@@ -329,6 +428,7 @@ export async function activityDetail(kind: RecordKind, id: string) {
       ...current.flatMap((c) => (c.order_id ? [c.order_id] : [])),
     ]),
   ]
+  const images = previewDetail(preview.data as unknown as Preview)
   const orders = ids.length
     ? await db
         .from('orders')
@@ -347,7 +447,7 @@ export async function activityDetail(kind: RecordKind, id: string) {
       rows,
     ).length > 0
   return {
-    row: previewRow(preview.data as unknown as Preview),
+    ...(await images),
     related: rows.filter((o) => linked.has(o.order_id)).map(orderRow),
     cart,
   }

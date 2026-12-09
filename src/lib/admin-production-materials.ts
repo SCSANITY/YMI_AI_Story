@@ -46,13 +46,22 @@ type PreviewJob = {
   output_assets: { bucket?: string; pages?: OutputPage[] } | null
 }
 
+export function isJobPreviewImage(jobId: string, created: string, index: number, path: string) {
+  const date = new Date(created)
+  if (!Number.isFinite(date.getTime()) || !Number.isSafeInteger(index) || index < 0) return false
+  const folder = 'jobs/' + date.toISOString().slice(0, 10).replaceAll('-', '/') + '/' + jobId + '/'
+  if (typeof path !== 'string' || !path.startsWith(folder)) return false
+  const rest = path.slice(folder.length)
+  const attempt = rest.split('/')[0]
+  const stem = attempt + '/output/page_' + String(index).padStart(2, '0')
+  return /^attempt_\d{3,}$/.test(attempt) &&
+    ['.webp', '.png', '.jpg'].some(extension => rest === stem + extension)
+}
+
 /** Worker writes both references on the same page; the original extension varies. */
 export function previewFiles(job: PreviewJob) {
   const assets = job.output_assets
   if (assets?.bucket !== 'raw-private' || !Array.isArray(assets.pages)) return []
-  const date = new Date(job.created_at)
-  if (!Number.isFinite(date.getTime())) return []
-  const folder = 'jobs/' + date.toISOString().slice(0, 10).replaceAll('-', '/') + '/' + job.job_id + '/'
   const pages = [...assets.pages].filter((p) => p && Number.isSafeInteger(p.page_index) && p.page_index >= 0)
   if (
     new Set(pages.map((p) => p.page_index)).size !== pages.length ||
@@ -69,12 +78,8 @@ export function previewFiles(job: PreviewJob) {
       )
         return []
       const path = page.storage_path
-      if (typeof path !== 'string' || !path.startsWith(folder)) return []
-      const rest = path.slice(folder.length)
-      const suffix = '/output/page_' + String(page.page_index).padStart(2, '0')
-      const attempt = rest.split('/')[0]
-      if (!/^attempt_\d{3,}$/.test(attempt) || rest !== attempt + suffix + '.webp') return []
-      const stem = folder + attempt + suffix
+      if (!isJobPreviewImage(job.job_id, job.created_at, page.page_index, path) || !path.endsWith('.webp')) return []
+      const stem = path.slice(0, -'.webp'.length)
       return [
         {
           index: page.page_index,

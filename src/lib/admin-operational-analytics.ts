@@ -18,6 +18,10 @@ export type ActivityDetail = {
   row: ActivityRow
   related: ActivityRow[]
   cart: boolean
+  media?: {
+    photo?: string
+    spreads: { label: string; left?: string; right?: string }[]
+  }
 }
 export type PageRows = { rows: ActivityRow[]; more: boolean }
 export type Overview = {

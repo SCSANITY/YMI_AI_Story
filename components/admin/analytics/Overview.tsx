@@ -1,8 +1,8 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import Image from 'next/image'
-import { ArrowUpRight, BookOpen, ChevronLeft, X } from 'lucide-react'
+import { PreviewComparison, PreviewThumbnail } from './PreviewComparison'
+import { ArrowUpRight, ChevronLeft, X } from 'lucide-react'
 import {
   readActivity,
   readList,
@@ -40,20 +40,7 @@ function Row({
   return (
     <button className="aa-row" onClick={() => open(row)}>
       {row.kind === 'preview' && (
-        <span className="aa-cover">
-          {row.image ? (
-            <Image
-              unoptimized
-              alt=""
-              src={row.image}
-              width={36}
-              height={44}
-              loading="lazy"
-            />
-          ) : (
-            <BookOpen size={16} />
-          )}
-        </span>
+        <PreviewThumbnail key={row.image} src={row.image} />
       )}
       <span className="aa-grow">
         <strong>{row.title}</strong>
@@ -81,6 +68,8 @@ function Drawer({
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const screen = stack.at(-1)!
+  const positions = useRef(new WeakMap<Screen, number>())
+  const [pages, setPages] = useState<Record<string, number>>({})
   const [attempt, setAttempt] = useState(0)
   type Response = { screen: Screen; detail?: ActivityDetail; list?: PageRows }
   const history = useRef(new WeakMap<Screen, Promise<Response>>())
@@ -124,12 +113,20 @@ function Drawer({
   const detail = result?.detail
   const visibleRow =
     detail?.row ?? ('record' in screen ? screen.record : undefined)
-  const open = (record: ActivityRow) => setStack([...stack, { record }])
+  useEffect(() => {
+    if (dialog.current)
+      dialog.current.scrollTop = positions.current.get(screen) ?? 0
+  }, [screen, result])
+  const open = (record: ActivityRow) => {
+    positions.current.set(screen, dialog.current?.scrollTop ?? 0)
+    setStack([...stack, { record }])
+  }
   return (
     <dialog
       ref={dialog}
       aria-labelledby="aa-detail-heading"
       className="aa-drawer"
+      data-kind={visibleRow?.kind}
       onCancel={() => setStack([])}
       onClick={(e) => {
         if (e.target === dialog.current) {
@@ -164,7 +161,25 @@ function Drawer({
           <X />
         </button>
       </header>
-      {visibleRow && (
+      {visibleRow?.kind === 'preview' && (
+        <PreviewComparison
+          key={visibleRow.id}
+          row={visibleRow}
+          badge={<Badge status={visibleRow.status} />}
+          media={detail?.media}
+          loading={!result}
+          page={pages[visibleRow.id] ?? 0}
+          onSelect={(page) =>
+            setPages((current) => ({ ...current, [visibleRow.id]: page }))
+          }
+          retry={() => {
+            history.current.delete(screen)
+            setResponse(undefined)
+            setAttempt((n) => n + 1)
+          }}
+        />
+      )}
+      {visibleRow?.kind === 'order' && (
         <section className="aa-detail-title">
           <Badge status={visibleRow.status} />
           <h3>{visibleRow.title}</h3>
@@ -236,6 +251,7 @@ function Drawer({
                         ? 'Currently in cart'
                         : 'No current cart item',
                     ],
+                    ['Job ID', detail.row.id],
                   ]),
             ].map(([k, v]) => (
               <div key={k}>
