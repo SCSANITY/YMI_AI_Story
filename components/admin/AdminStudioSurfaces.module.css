@@ -106,13 +106,58 @@ main.studio {
   background: linear-gradient(155deg, #5035269c, #261c1ce8 54%);
 }
 
+.studio :global(.admin-v3-group) {
+  padding-inline: 0.625rem;
+  color: #c1a89a;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.studio :global(.admin-v2-sidebar),
+.studio :global(.admin-v2-drawer) {
+  --rail-muted: #c2b0a5;
+  --rail-line: #594239;
+  color: #fff3df;
+}
+.studio :global(.admin-v2-drawer) {
+  border-inline-end: 1px solid #3e2c28;
+  background: radial-gradient(ellipse at 12% 1%, #51382e, transparent 48%), #241c1c;
+}
+.studio :global(.admin-v2-brand),
+.studio :global(.admin-v2-nav-identity) {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.studio :global(.admin-v2-nav-identity) {
+  border-block-start: 1px solid var(--rail-line);
+}
+.studio :global(.admin-v2-nav-link) {
+  border: 0;
+  border-radius: 8px;
+  corner-shape: squircle;
+  color: #e0d5cb;
+}
+.studio :global(.admin-v2-nav-link):hover {
+  background: #fff3df0e;
+  color: #fff3df;
+}
+.studio :global(.admin-v2-nav-link):focus-visible {
+  outline: 2px solid #ffd6a8;
+  outline-offset: -2px;
+}
+
 .studio :global(.admin-v2-nav-link):active {
   background-color: #ffbd8033;
   color: #ffdec0;
   transition-duration: 0s;
 }
 
-.studio :global(.admin-v2-nav-link--active) {
+.studio :global(.admin-v2-nav-link--active),
+.studio :global(.admin-v2-nav-link--active):hover {
+  font-weight: 650;
   background: linear-gradient(105deg, #a35830a6, #ffbd7a20);
   color: #ffca93;
   box-shadow: inset 2px 0 #ffb577, inset 0 1px #ffe7cd20;

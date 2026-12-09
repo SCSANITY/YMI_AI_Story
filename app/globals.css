@@ -518,14 +518,6 @@ html[lang='zh-TW'] .font-serif {
   box-shadow: 0 40px 90px -46px rgba(60, 44, 16, 0.5);
   overflow: hidden;
 }
-.admin-v3-group {
-  padding-inline: 0.625rem;
-  color: #c1a89a;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
 .admin-v3-health {
   background: var(--admin-card); border: 1px solid var(--admin-card-line);
   border-radius: 15px; box-shadow: var(--admin-card-sh);
@@ -556,39 +548,6 @@ html[lang='zh-TW'] .font-serif {
 }
 .admin-v3-ring > .admin-v3-ring-hole {
   border-radius: 50%; background: var(--admin-card); display: grid; place-items: center; text-align: center;
-}
-
-.admin-v2-sidebar,
-.admin-v2-drawer {
-  --rail-muted: #c2b0a5;
-  --rail-line: #594239;
-  border-inline-end: 1px solid #3e2c28;
-  background: radial-gradient(ellipse at 12% 1%, #51382e, transparent 48%), #241c1c;
-  color: #fff3df;
-  box-shadow: inset -1px 0 #fff1d50c;
-}
-.admin-v2-nav-identity {
-  border-block-start: 1px solid var(--rail-line);
-}
-.admin-v2-nav-link {
-  border-radius: 8px;
-  corner-shape: squircle;
-  color: #e0d5cb;
-}
-.admin-v2-nav-link:hover {
-  background: #fff3df0e;
-  color: #fff3df;
-}
-.admin-v2-nav-link--active,
-.admin-v2-nav-link--active:hover {
-  background: linear-gradient(110deg, #714731, #412d27);
-  color: #ffbc8c;
-  font-weight: 650;
-  box-shadow: inset 2px 0 #ffac69, inset 0 1px #ffe7cd30;
-}
-.admin-v2-nav-link:focus-visible {
-  outline: 2px solid #ffd6a8;
-  outline-offset: -2px;
 }
 
 .admin-v2-nav-scroll {
