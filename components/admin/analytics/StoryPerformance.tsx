@@ -7,6 +7,7 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from 'react'
+import { ReportDrawer } from './ReportControls'
 import './stories.css'
 
 export type StoryStats = {
@@ -194,7 +195,7 @@ export function StoryPerformance({ stories }: { stories: StoryStats[] }) {
     totals.previews += s.previews
     totals.converted += s.converted
   }
-  function interact(id: string) {
+  function interact(id: string, fromDrawer = false) {
     return {
       'aria-pressed': pin === id,
       onPointerMove: (e: PointerEvent) => {
@@ -205,15 +206,74 @@ export function StoryPerformance({ stories }: { stories: StoryStats[] }) {
       onBlur: () => setHover(''),
       onClick: () => {
         setHover('')
-        setPin(pin === id ? '' : id)
+        setPin(!fromDrawer && pin === id ? '' : id)
+        if (fromDrawer) expand(false)
       },
     }
   }
+  function ranking(full: boolean) {
+    return (
+      <>
+        <div className="sorters">
+          <span>Sort by</span>
+          <SortMenu
+            label="Sort metric"
+            options={metrics}
+            value={metric}
+            choose={(i) => choose([i, ascending])}
+          />
+          <SortMenu
+            label="Sort direction"
+            options={directions}
+            value={ascending}
+            choose={(i) => choose([metric, i])}
+          />
+        </div>
+        <div className="mix" title="Share of all previews">
+          {ranked.map((s) => (
+            <i key={s.id} style={{ flex: s.previews, background: s.color }} />
+          ))}
+        </div>
+        <div className="rows">
+          <div className="line">
+            <span>Story</span>
+            {metrics.map((m, i) => (
+              <span key={m} className={metric === i ? 'chosen' : ''}>
+                {m}
+                {metric === i && (ascending ? ' ↑' : ' ↓')}
+              </span>
+            ))}
+          </div>
+          {(full ? ranked : ranked.slice(0, 5)).map((s) => (
+            <button
+              className="line"
+              key={s.id}
+              {...interact(s.id, full)}
+              data-active={active === s}
+            >
+              <span>
+                <i className="dot" style={{ background: s.color }} />
+                {s.title}
+              </span>
+              {(['previews', 'converted'] as const).map((field) => (
+                <span key={field}>
+                  <b>{s[field]}</b>
+                  <small>{percent(s[field], totals[field])}</small>
+                </span>
+              ))}
+              <span>{percent(s.converted, s.previews)}</span>
+            </button>
+          ))}
+        </div>
+      </>
+    )
+  }
+
   return (
     <section
       className="aa-stories"
       onKeyDown={(e) => {
-        if (e.key === 'Escape') {
+        if (e.key === 'Escape' && !expanded) {
           setHover('')
           setPin('')
         }
@@ -243,7 +303,7 @@ export function StoryPerformance({ stories }: { stories: StoryStats[] }) {
                       ? 'All previews'
                       : 'Converted previews'}
                   </b>
-                  <div className="ring">
+                  <div className="story-arc">
                     <svg viewBox="0 0 240 202">
                       {ticks}
                       {!total && (
@@ -374,62 +434,27 @@ export function StoryPerformance({ stories }: { stories: StoryStats[] }) {
           <header>
             <h3>Story ranking</h3>
             {data.length > 5 && (
-              <button className="more" onClick={() => expand(!expanded)}>
-                {expanded ? 'Show fewer ↑' : 'View all ' + data.length + ' ↗'}
+              <button
+                className="aa-open"
+                aria-haspopup="dialog"
+                onClick={() => expand(true)}
+              >
+                View all {data.length} ↗
               </button>
             )}
           </header>
-          <div className="sorters">
-            <span>Sort by</span>
-            <SortMenu
-              label="Sort metric"
-              options={metrics}
-              value={metric}
-              choose={(i) => choose([i, ascending])}
-            />
-            <SortMenu
-              label="Sort direction"
-              options={directions}
-              value={ascending}
-              choose={(i) => choose([metric, i])}
-            />
-          </div>
-          <div className="mix" title="Share of all previews">
-            {ranked.map((s) => (
-              <i key={s.id} style={{ flex: s.previews, background: s.color }} />
-            ))}
-          </div>
-          <div className="rows">
-            <div className="line">
-              <span>Story</span>
-              {metrics.map((m, i) => (
-                <span key={m} className={metric === i ? 'chosen' : ''}>
-                  {m}
-                  {metric === i && (ascending ? ' ↑' : ' ↓')}
-                </span>
-              ))}
-            </div>
-            {ranked.slice(0, expanded ? data.length : 5).map((s) => (
-              <button
-                className="line"
-                key={s.id}
-                {...interact(s.id)}
-                data-active={active === s}
-              >
-                <span>
-                  <i className="dot" style={{ background: s.color }} />
-                  {s.title}
-                </span>
-                {(['previews', 'converted'] as const).map((field) => (
-                  <span key={field}>
-                    <b>{s[field]}</b>
-                    <small>{percent(s[field], totals[field])}</small>
-                  </span>
-                ))}
-                <span>{percent(s.converted, s.previews)}</span>
-              </button>
-            ))}
-          </div>
+          {ranking(false)}
+          {expanded && (
+            <ReportDrawer
+              title="Story ranking"
+              onClose={() => {
+                setHover('')
+                expand(false)
+              }}
+            >
+              {ranking(true)}
+            </ReportDrawer>
+          )}
         </div>
       </div>
     </section>
