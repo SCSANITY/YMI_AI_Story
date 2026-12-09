@@ -1,13 +1,6 @@
-@font-face {
-  font-family: 'YMI Fredoka';
-  src: url('/gifts/christmas/Fredoka.ttf') format('truetype');
-  font-weight: 300 700;
-  font-display: swap;
-}
-
 .aa-stories {
   container-type: inline-size;
-  font-family: 'YMI Fredoka', var(--font-inter, Inter), sans-serif;
+  font-family: inherit;
   margin-top: 16px;
   color: #382823;
   line-height: 1.3;
@@ -38,15 +31,15 @@
   }
   h2 {
     font-family: inherit;
-    font-size: 22px;
-    font-weight: 560;
+    font-size: 20px;
+    font-weight: 620;
     line-height: 1.2;
-    letter-spacing: -0.015em;
+    letter-spacing: -0.035em;
   }
   p,
   small {
     color: #715e51;
-    font-size: 13px;
+    font-size: 12px;
     line-height: 1.5;
   }
   p {
@@ -204,7 +197,7 @@
   }
   .ranking h3 {
     font-family: inherit;
-    font-weight: 560;
+    font-weight: 620;
     font-size: 18px;
     margin: 0;
     letter-spacing: -0.45px;
@@ -221,7 +214,7 @@
     border: 0;
     color: #814322;
     font-size: 13px;
-    font-weight: 550;
+    font-weight: 400;
     white-space: nowrap;
   }
   .story-view-all:hover {
@@ -251,7 +244,7 @@
     text-align: left;
     display: flex;
     align-items: center;
-    font-weight: 500;
+    font-weight: 620;
   }
   .dot {
     display: inline-block;
