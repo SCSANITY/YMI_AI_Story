@@ -32,10 +32,12 @@ function Row({
   row,
   open,
   byPayment = false,
+  compact = false,
 }: {
   row: ActivityRow
   open: (r: ActivityRow) => void
   byPayment?: boolean
+  compact?: boolean
 }) {
   return (
     <button className="aa-row" onClick={() => open(row)}>
@@ -52,7 +54,7 @@ function Row({
       </span>
       <Badge status={row.status} />
       <span className="aa-tail">
-        {row.kind === 'order' ? row.amount : hkt(row.created).split(', ').pop()}
+        {row.kind === 'order' ? row.amount : hkt(row.created, !compact)}
       </span>
     </button>
   )
@@ -127,6 +129,7 @@ function Drawer({
       aria-labelledby="aa-detail-heading"
       className="aa-drawer"
       data-kind={visibleRow?.kind}
+      data-list={'list' in screen ? screen.list : undefined}
       onCancel={() => setStack([])}
       onClick={(e) => {
         if (e.target === dialog.current) {
@@ -369,7 +372,7 @@ export default function OverviewPanel({ data }: { data: Overview }) {
               </button>
             </header>
             {rows.map((row) => (
-              <Row row={row} key={row.id} open={open} />
+              <Row row={row} key={row.id} open={open} compact />
             ))}
             {!rows.length && <p>No records in this period.</p>}
           </section>

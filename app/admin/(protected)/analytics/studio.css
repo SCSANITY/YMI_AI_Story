@@ -569,6 +569,48 @@
 .aa-drawer header button {
   padding: 9px;
 }
+.aa-drawer[data-list='preview'] {
+  width: min(650px, calc(100vw - 12px));
+  padding-inline: clamp(14px, 4vw, 24px);
+}
+.aa-drawer[data-list='preview'] .aa-row {
+  min-height: 70px;
+  padding-block: 10px;
+  gap: 14px;
+}
+.aa-drawer[data-list='preview'] .aa-cover {
+  width: 40px;
+  height: 48px;
+}
+.aa-drawer[data-list='preview'] .aa-grow strong {
+  font-size: 15px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.aa-drawer[data-list='preview'] .aa-tail {
+  min-width: 13ch;
+  text-align: right;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 560px) {
+  .aa-drawer[data-list='preview'] .aa-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 4px 9px;
+  }
+  .aa-drawer[data-list='preview'] :is(.aa-cover, .aa-grow) {
+    grid-row: 1 / 3;
+  }
+  .aa-drawer[data-list='preview'] .aa-badge {
+    justify-self: end;
+    align-self: end;
+  }
+  .aa-drawer[data-list='preview'] .aa-tail {
+    align-self: start;
+    font-size: 11px;
+  }
+}
 .aa-drawer[data-kind='preview'] {
   width: min(508px, calc(100vw - 12px));
   padding: clamp(12px, 3vw, 22px);
