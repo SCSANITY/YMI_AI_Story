@@ -1,6 +1,7 @@
 'use client'
 
 import { OrderMaterialsSummary } from '@/components/orders/OrderMaterialsSummary'
+import { UpgradeEntry } from './upgrade/UpgradeEntry'
 import { Download, MapPin } from 'lucide-react'
 import OrderCoverImage from '@/components/OrderCoverImage'
 import { formatMajorCurrencyValue } from '@/lib/locale-pricing'
@@ -58,13 +59,14 @@ export function OrderDetailPanels({ items, order, stripeSessionId, t }: OrderDet
                 {item.final_song_url && <a href={item.final_song_url} className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
                   <Download aria-hidden="true" className="h-3.5 w-3.5" />Download Christmas song
                 </a>}
-                {item.final_pdf_url && (
-                  <div className="mt-2">
-                    <a href={item.final_pdf_url}
+                {(item.final_pdf_url || order.upgrades?.[item.cart_item_id]) && (
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    {item.final_pdf_url && <a href={item.final_pdf_url}
                       className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-emerald-700">
                       <Download aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
                       {t('orderDetail.downloadPdf')}<span className="sr-only"> — {item.template_name || t('common.personalizedStorybook')}</span>
-                    </a>
+                    </a>}
+                    <UpgradeEntry entry={order.upgrades?.[item.cart_item_id]} />
                   </div>
                 )}
               </div>

@@ -84,7 +84,10 @@ export async function GET(
       shippingDiscountAmountUsd: order.shipping_discount_amount_usd,
       ...await loadOrderDiscountSlots(order.applied_product_discount_instrument_id, order.applied_shipping_discount_instrument_id),
     } : null
-    return noStoreJson({ order:{...order,materials,...(order.gift_checkout ? {hasBookMaterials:false} : {}),checkout_discounts:checkoutDiscounts} })
+    const upgrades = materials && process.env.BOOK_UPGRADE_LAUNCH_AT
+      ? await (await import('@/lib/book-upgrade-review')).orderUpgradeEntries(order)
+      : {}
+    return noStoreJson({ order:{...order,upgrades,materials,...(order.gift_checkout ? {hasBookMaterials:false} : {}),checkout_discounts:checkoutDiscounts} })
   } catch (error) {
     if (error instanceof CustomerOrderReadError) {
       return NextResponse.json({ error: error.message }, { status: error.status })

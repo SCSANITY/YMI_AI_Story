@@ -24,6 +24,7 @@ export type OrderItem = {
 }
 
 export type OrderDetail = {
+  upgrades?: Record<string, { href: string; deliveredAt: string; resume: boolean }>
   gift_checkout?: boolean
   progress?: OrderProgress | null
   materials?:OrderMaterials|null

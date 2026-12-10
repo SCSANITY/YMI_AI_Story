@@ -97,7 +97,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => document.removeEventListener('click', handleTranslatedNavigation, true)
   }, [isTrackingFrameRoute, isGiftBoxRoute])
 
-  if (isTrackingFrameRoute || isGiftBoxRoute) return <>{children}</>
+  // The upgrade page handles a book-specific email credential before any tracking can run.
+  if (isTrackingFrameRoute || isGiftBoxRoute || /^\/orders\/[^/]+\/upgrade$/.test(pathname)) return <>{children}</>
 
   return (
     <GlobalProvider suspendAuthSync={isPasswordRecoveryRoute}>

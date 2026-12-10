@@ -1,0 +1,100 @@
+.page {
+  min-height: 100dvh;
+  color: #302621;
+  background: radial-gradient(ellipse at 13% 28%, #ffeacc85, transparent 54%), #fdfaf5;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.page header, .row, .book {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.page header, .row {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.page header {
+  padding: 13px max(5vw, 20px);
+  background: #ffffffad;
+  border-bottom: 1px solid #ecdfd0;
+  color: #705f54;
+  font-size: 13px;
+}
+.page main { max-width: 1160px; margin: auto; padding: 0 28px 60px; }
+.page nav { min-height: 66px; display: flex; align-items: center; font-weight: 600; font-size: 14px; }
+.page a, .page button { color: #91400a; cursor: pointer; }
+.page button:disabled { cursor: wait; opacity: .7; }
+.page :focus-visible { outline: 3px solid #91400a; outline-offset: 4px; }
+.grid { display: grid; grid-template-columns: 1.04fr 1fr; gap: clamp(24px,4vw,64px); align-items: center; }
+.grid section { min-width: 0; overflow-wrap: anywhere; }
+.page figure {
+  position: relative;
+  aspect-ratio: .94;
+  overflow: hidden;
+  border-radius: 28px;
+  background: #864a2a;
+  box-shadow: 0 18px 42px #5832191c;
+}
+.page figure img { object-fit: cover; }
+.page figcaption {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 80px 28px 26px;
+  background: linear-gradient(transparent,#29140bc9);
+  color: white;
+  font: italic 22px Georgia, serif;
+}
+.page small { display: block; margin-top: 6px; font-size: 13px; color: #76675d; }
+.page figcaption small { font: 13px/1.5 Arial, sans-serif; color: white; }
+.label { font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; color: #a3450f; }
+.page h1, .page h2 { margin: 12px 0 15px; font: 44px/1.09 Georgia, serif; letter-spacing: -1.5px; }
+.page h2 { font-size: 30px; }
+.page em { color: #bc4b09; }
+.page p { color: #655549; line-height: 1.6; }
+.panel, .status, .page dialog {
+  padding: 24px;
+  border: 1px solid #eadfd1;
+  border-radius: 24px;
+  background: #ffffffcf;
+  box-shadow: 0 7px 25px #5e371009;
+}
+.panel { margin: 22px 0 14px; }
+.book { padding-bottom: 18px; border-bottom: 1px solid #ebdfd3; font-size: 17px; }
+.book img { width: 65px; height: 73px; object-fit: cover; border-radius: 7px; box-shadow: 0 4px 10px #3b25132b; }
+.panel .row { margin-top: 18px; }
+.panel b { font-size: 28px; letter-spacing: -.9px; }
+.panel select { border: 1px solid #e3d4c4; border-radius: 10px; background: white; padding: 7px 9px; font-weight: 600; }
+.page .primary {
+  display: block;
+  width: 100%;
+  text-align: center;
+  padding: 13px 16px;
+  margin-top: 18px;
+  border-radius: 30px;
+  color: #371a05;
+  font-size: 16px;
+  font-weight: 600;
+  background: linear-gradient(110deg, #ff9b14, #ff7310);
+  box-shadow: 0 4px 13px #ff861f29;
+}
+.primary:hover { filter: brightness(.95); }
+.panel small button, .status a { text-decoration: underline; text-underline-offset: 4px; }
+.note { font-size: 14px; }
+.status { max-width: 620px; margin: auto; }
+.page dialog { margin: auto; width: min(430px,92vw); background: white; }
+.page dialog p { margin-bottom: 18px; }
+.page dialog::backdrop { background: #2d1a0e66; backdrop-filter: blur(5px); }
+@media (max-width: 850px) {
+  .grid { grid-template-columns: 1fr; gap: 20px; }
+  .page main { max-width: 600px; padding: 0 18px 32px; }
+  .page nav { min-height: 48px; }
+  .page figure { aspect-ratio: 1.57; }
+  .page figure img { object-position: center 62%; }
+  .page figcaption { display: none; }
+  .page h1 { font-size: clamp(28px,8vw,36px); }
+  .panel { padding: 17px; }
+  .panel b { font-size: 24px; }
+  .row { gap: 8px; }
+  .label { letter-spacing: 1px; }
+}

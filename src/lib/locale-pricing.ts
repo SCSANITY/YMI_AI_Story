@@ -13,7 +13,7 @@ export type CheckoutCurrency =
   | 'KRW'
   | 'CNY'
 
-const SUPPORTED_CHECKOUT_CURRENCIES: CheckoutCurrency[] = [
+export const SUPPORTED_CHECKOUT_CURRENCIES: CheckoutCurrency[] = [
   'USD',
   'EUR',
   'GBP',

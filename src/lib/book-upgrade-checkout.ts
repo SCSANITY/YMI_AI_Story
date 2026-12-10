@@ -7,7 +7,7 @@ import { getSiteUrl } from '@/lib/site-url'
 import { getStripeServer } from '@/lib/stripe'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 
-type Purchase = { orderId: string; itemId: string; customerId: string; launch: string; proof?: { source: string; revision: number } }
+export type Purchase = { orderId: string; itemId: string; customerId: string; launch: string; proof?: { source: string; revision: number } }
 type Reservation = {
   id: string; session: string | null; createdAt: string; currency: string; amount: number
 }
@@ -74,7 +74,7 @@ async function closeCheckout(stripe: Stripe, session: Stripe.Checkout.Session, r
 
 async function createSession(stripe: Stripe, purchase: Purchase, reservation: Reservation, cutoff: number) {
   const metadata = { book_upgrade_id: reservation.id }
-  const returnUrl = getSiteUrl() + '/orders/' + purchase.orderId
+  const returnUrl = getSiteUrl() + '/orders/' + purchase.orderId + '/upgrade?item=' + purchase.itemId
   // Freeze every Stripe parameter across retries. Leave a minute for network latency
   // above Stripe's 30-minute minimum, capped by the absolute payment deadline.
   const expires = Math.min(Date.parse(reservation.createdAt) + 31 * 60000, cutoff + 30 * 60000)
@@ -82,7 +82,7 @@ async function createSession(stripe: Stripe, purchase: Purchase, reservation: Re
     return await stripe.checkout.sessions.create({
       mode: 'payment', adaptive_pricing: { enabled: false },
       metadata, payment_intent_data: { metadata },
-      success_url: returnUrl, cancel_url: returnUrl,
+      success_url: returnUrl + '&result=success', cancel_url: returnUrl + '&result=cancel',
       expires_at: Math.floor(expires / 1000),
       line_items: [{
         quantity: 1,
@@ -102,15 +102,24 @@ async function createSession(stripe: Stripe, purchase: Purchase, reservation: Re
   }
 }
 
-export async function bookUpgradeCheckout(purchase: Purchase, input: Input) {
-  const scope = {
+function purchaseScope(purchase: Purchase) {
+  return {
     p_order: purchase.orderId, p_item: purchase.itemId, p_customer: purchase.customerId, p_launch: purchase.launch,
   }
-  const snapshot = await rpc<Snapshot>('read_book_upgrade_quote', scope)
+}
+
+export async function readUpgradeSnapshot(purchase: Purchase) {
+  const snapshot = await rpc<Snapshot>('read_book_upgrade_quote', purchaseScope(purchase))
   const proof = purchase.proof
   if (proof && (snapshot.source !== proof.source || snapshot.revision !== proof.revision)) {
     throw new UpgradeConflict('proof_changed')
   }
+  return snapshot
+}
+
+export async function bookUpgradeCheckout(purchase: Purchase, input: Input) {
+  const scope = purchaseScope(purchase)
+  const snapshot = await readUpgradeSnapshot(purchase)
   const active = snapshot.active
   if (input.action === 'cancel') {
     if (!active?.session || active.id !== input.attempt) throw new UpgradeConflict('checkout_changed')
@@ -119,7 +128,7 @@ export async function bookUpgradeCheckout(purchase: Purchase, input: Input) {
     return { canceled: true }
   }
   const quote = price(snapshot, input.currency)
-  if (input.action === 'quote') return { quote }
+  if (input.action === 'quote') return { quote, deliveredAt: snapshot.deliveredAt }
   if (input.action !== 'start' || input.version !== quote.version ||
       (input.attempt != null && input.attempt !== active?.id)) throw new UpgradeConflict('quote_changed')
   const cutoff = Date.parse(snapshot.deliveredAt) + 54 * 3600000

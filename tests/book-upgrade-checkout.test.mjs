@@ -100,6 +100,8 @@ test('Checkout commits the exact quote, scopes both Stripe objects and caps the 
   const started = await h.post('start', quote)
   assert.equal(started.url, h.session.url)
   const { params, options } = h.attempts[0]
+  assert.equal(params.success_url, 'https://example.invalid/orders/' + orderId + '/upgrade?item=' + itemId + '&result=success')
+  assert.equal(params.cancel_url, 'https://example.invalid/orders/' + orderId + '/upgrade?item=' + itemId + '&result=cancel')
   assert.deepEqual(Object.keys(params.metadata), ['book_upgrade_id'])
   assert.equal(params.payment_intent_data.metadata.book_upgrade_id, started.attempt)
   assert.equal(params.line_items[0].price_data.unit_amount, 60000)

@@ -19,7 +19,7 @@ export async function POST(request: Request, context: { params: Promise<{ orderI
   }
   const body = await request.json().catch(() => null)
   const { orderId } = await context.params
-  if (!isUuid(orderId) || !isUuid(body?.itemId) || !['quote','start','cancel'].includes(body.action)) {
+  if (!isUuid(orderId) || !isUuid(body?.itemId) || !['quote','start','cancel','review'].includes(body.action)) {
     return noStoreJson({ error: 'invalid_request' }, 400)
   }
   try {
@@ -36,10 +36,15 @@ export async function POST(request: Request, context: { params: Promise<{ orderI
       customerId = (await requireCheckoutOrderAccess(orderId, owner)).customer_id
     }
     if (!customerId) return noStoreJson({ error: 'upgrade_unavailable' }, 409)
-    const result = await bookUpgradeCheckout({
+    const purchase = {
       orderId, itemId: body.itemId, customerId, proof: proof ?? undefined, launch: new Date(launch).toISOString(),
-    }, body)
-    return noStoreJson(result)
+    }
+    if (body.action === 'review') {
+      if (!proof) return noStoreJson({ error: 'forbidden' }, 403)
+      const { reviewUpgrade } = await import('@/lib/book-upgrade-review')
+      return noStoreJson(await reviewUpgrade({ ...purchase, proof }))
+    }
+    return noStoreJson(await bookUpgradeCheckout(purchase, body))
   } catch (error) {
     if (error instanceof UpgradeConflict) return noStoreJson({ error: error.message }, 409)
     return checkoutOwnerErrorResponse(error) ?? noStoreJson({ error: 'upgrade_unavailable' }, 503)
