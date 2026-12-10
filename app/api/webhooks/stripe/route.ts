@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import Stripe from 'stripe'
 import { getStripeServer } from '@/lib/stripe'
+import { handleUpgradeEvent } from '@/lib/book-upgrade-stripe'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { finalizeOrderPayment, resolveOrCreateCustomerByEmail } from '@/lib/orderFulfillment'
 import { markOrderDiscountsPaid } from '@/lib/discounts'
@@ -26,6 +27,12 @@ export async function POST(request: Request) {
     event = stripe.webhooks.constructEvent(payload, signature, webhookSecret)
   } catch (error: any) {
     return NextResponse.json({ error: `Invalid signature: ${error?.message || 'unknown'}` }, { status: 400 })
+  }
+
+  try {
+    if (await handleUpgradeEvent(stripe, event)) return NextResponse.json({ received: true })
+  } catch {
+    return NextResponse.json({ error: 'Could not reconcile upgrade payment' }, { status: 500 })
   }
 
   if (event.type === 'checkout.session.expired' || event.type === 'checkout.session.async_payment_failed') {
