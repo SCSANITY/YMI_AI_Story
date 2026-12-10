@@ -59,10 +59,17 @@ function makeHarness() {
       let limit = Infinity
       let sortKey
       let countRequested = false
+      let includeCurrentFinal = false
       function execute(single) {
         const selected = (inserted ?? rows[table]).filter((row) => filters.every((filter) => filter(row)))
         if (sortKey) selected.sort((a, b) => a[sortKey] - b[sortKey])
         const matching = selected.slice(0, limit)
+        if (includeCurrentFinal) {
+          return ok(matching.map(row => ({
+            ...structuredClone(row),
+            current_final: rows.jobs.find(job => job.job_id === row.final_job_id) ?? null,
+          })))
+        }
         if (patch) {
           for (const row of matching) Object.assign(row, structuredClone(patch))
           if (matching.length > 0) writes.push({ table, patch: structuredClone(patch) })
@@ -70,13 +77,17 @@ function makeHarness() {
         return { ...ok(single ? structuredClone(matching[0] ?? null) : structuredClone(matching)), count: countRequested ? matching.length : null }
       }
       const query = {
-        select(_fields, options) { countRequested = options?.count === 'exact'; return query },
+        select(fields, options) {
+          countRequested = options?.count === 'exact'
+          includeCurrentFinal = table === 'cart_items' && fields?.includes('current_final:jobs!fk_final_job(upgrade_id)')
+          return query
+        },
         eq(key, value) { filters.push((row) => row[key] === value); return query },
         setHeader(name, value) { assert.equal(name,'x-proof-revision'); assert.ok(Number(value) >= 1); return query },
         or(predicate) { assert.equal(predicate,'released_at.is.null,proof_draft_open.eq.true')
           filters.push(row => row.released_at == null || row.proof_draft_open); return query },
         neq(key, value) { filters.push((row) => row[key] !== value); return query },
-        is(key, value) { filters.push((row) => row[key] === value); return query },
+        is(key, value) { filters.push((row) => (row[key] ?? null) === value); return query },
         not(key, operator, value) { assert.equal(operator, 'is'); filters.push((row) => row[key] != value); return query },
         in(key, values) { filters.push((row) => values.includes(row[key])); return query },
         insert(value) {
@@ -694,6 +705,47 @@ test('new purchases honour the artwork switch and replays finish the frozen work
     assert.equal(h.rows.cart_items[0].final_job_id,job.job_id)
     assert.equal(h.writes.filter(write => write.table==='jobs' && write.patch.status==='queued').length,eligible?1:0)
   }
+})
+
+test('original payment replay leaves upgraded editions alone and reconciles ordinary siblings', async () => {
+  const h = makeHarness()
+  Object.assign(h.rows.orders[0], { payment_id: randomUUID() })
+  const pay = () => h.load('src/lib/orderFulfillment.ts').finalizeOrderPayment({
+    orderId: h.orderId, customerId: 'customer', email: 'buyer@example.test', provider: 'stripe', amount: 10,
+  })
+  function addBook(edition) {
+    const line = {
+      cart_item_id: randomUUID(), order_id: h.orderId, creation_id: randomUUID(), final_job_id: null,
+      status: 'ordered', product_type: 'physical', package_type: 'basic', quantity: 1, price_at_purchase: 10,
+      creations: { template_id: 'story', customize_snapshot: { edition, bookType: 'basic' } },
+    }
+    h.rows.cart_items.push(line)
+    return line
+  }
+  for (const edition of ['original', 'personalised']) {
+    const line = addBook(edition)
+    line.final_job_id = randomUUID()
+    h.rows.jobs.push({ job_id: line.final_job_id, cart_item_id: line.cart_item_id, job_type: 'final', upgrade_id: randomUUID() })
+    if (edition === 'original') assert.equal((await pay()).hasBookMaterials, true)
+  }
+  const upgraded = structuredClone(h.rows.jobs)
+  const result = await pay()
+  assert.equal(result.hasBookMaterials, true)
+  assert.deepEqual(result.cartItemIds, h.rows.cart_items.map(line => line.cart_item_id))
+  assert.deepEqual(h.rows.final_jobs, [])
+  h.rows.templates = [{ template_id: 'story', default_config_path: 'synthetic' }]
+  const sibling = addBook('personalised')
+  await pay()
+  assert.deepEqual(h.rows.jobs.slice(0, 2), upgraded)
+  assert.equal(h.rows.final_jobs.length, 1)
+  assert.equal(h.rows.final_jobs[0].job_id, sibling.final_job_id)
+  assert.ok(sibling.final_job_id)
+  const ordinaryJob = sibling.final_job_id
+  sibling.final_job_id = null
+  h.rows.jobs.push({ job_id: randomUUID(), cart_item_id: sibling.cart_item_id, job_type: 'final', upgrade_id: randomUUID() })
+  await pay()
+  assert.equal(sibling.final_job_id, ordinaryJob)
+  assert.equal(h.rows.final_jobs.length, 1)
 })
 
 test('a physical repeat purchase uses only its own frozen production source and keeps its binding on replay', async () => {

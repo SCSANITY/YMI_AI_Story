@@ -107,6 +107,7 @@ type CartItemForFinal = {
   cart_item_id: string
   creation_id: string | null
   final_job_id: string | null
+  current_final: { upgrade_id: string | null } | null
   price_at_purchase: number | null
   quantity: number | null
   creations: {
@@ -192,6 +193,7 @@ async function loadFinalJobIdsByCartItem(cartItemIds: string[]) {
     .from('jobs')
     .select('job_id, cart_item_id')
     .eq('job_type', 'final')
+    .is('upgrade_id', null)
     .in('cart_item_id', cartItemIds)
 
   if (error) throw new Error(`Failed to recover existing Final jobs: ${error.message}`)
@@ -256,7 +258,7 @@ async function loadReusableFinalJobs(items: CartItemForFinal[]) {
   const [worker, review] = await Promise.all([
     supabaseAdmin.from('jobs')
       .select('job_id, creation_id, template_id, selected_book_type, created_at, input_snapshot')
-      .eq('job_type', 'final').in('creation_id', creationIds),
+      .eq('job_type', 'final').is('upgrade_id', null).in('creation_id', creationIds),
     supabaseAdmin.from('final_jobs')
       .select('job_id, pdf_only, review_status, released_at, created_at')
       .in('creation_id', creationIds),
@@ -309,6 +311,7 @@ async function loadOrderItemsForFinal(orderId: string, cartItemIds?: string[]): 
         cart_item_id,
         creation_id,
         final_job_id,
+        current_final:jobs!fk_final_job(upgrade_id),
         product_type,
         package_type,
         price_at_purchase,
@@ -652,7 +655,7 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
   const effectiveCartItemIds = purchasedItems.map((item) => item.cart_item_id)
 
   const hasBookMaterials = purchasedItems.some(item => hasBookMaterialFields({
-    package_type: item.package_type,
+    package_type: item.current_final?.upgrade_id ? 'supreme' : item.package_type,
     edition: item.creations?.customize_snapshot?.edition,
     source: item.creations?.customize_snapshot?.source,
   }))
@@ -721,8 +724,10 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
     console.error('[email] order confirmation failed', error)
   }
 
-  const cartItems = purchasedItems.filter(item => item.creations?.customize_snapshot?.edition !== 'original')
-  for (const item of purchasedItems) {
+  // A replay of the original payment cannot prepare a replacement Voice proof.
+  const originalPurchases = purchasedItems.filter(item => !item.current_final?.upgrade_id)
+  const cartItems = originalPurchases.filter(item => item.creations?.customize_snapshot?.edition !== 'original')
+  for (const item of originalPurchases) {
     if (item.creations?.customize_snapshot?.edition === 'original') {
       const { prepareOriginalBookFinal } = await import('@/lib/original-book-final')
       await prepareOriginalBookFinal(orderId, item.cart_item_id)
@@ -917,7 +922,7 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
     const allJobIds = Array.from(jobIdByCartItem.values()).filter(Boolean)
     const { data: frozenJobs, error: frozenJobsError } = await supabaseAdmin
       .from('jobs')
-      .select('job_id, cart_item_id, input_snapshot, output_assets')
+      .select('job_id, cart_item_id, input_snapshot, output_assets, upgrade_id')
       .in('job_id', allJobIds)
     if (frozenJobsError) throw new Error('Failed to read frozen Final production')
     const frozenJobById = new Map((frozenJobs ?? []).map((row) => [row.job_id, row]))
@@ -940,6 +945,7 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
       const creation = item.creations
       const frozenJob = jobId ? frozenJobById.get(jobId) : null
       if (jobId && !frozenJob) throw new Error('Frozen Final job not found')
+      if (frozenJob?.upgrade_id) continue
       const productionMode = getFrozenFinalProductionMode(frozenJob?.input_snapshot)
       const pageIndices = productionMode === 'manual'
         ? parseFinalPageMetadataContract({ outputAssets: frozenJob?.output_assets, totalPages: FINAL_PAGE_SOURCE_COUNT }).pages.map((page) => page.page_index)
