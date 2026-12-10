@@ -1,3 +1,5 @@
+import { normalizeEmailEventFilters } from '@/components/admin/sections/emails/types'
+import { BOOK_UPGRADE_SUBJECT } from '@/components/emails/BookUpgradeEmail'
 import { releaseRenderNote,releaseTemplateSnapshot } from '@/lib/release-template-snapshot'
 import * as React from 'react'
 import { render } from '@react-email/render'
@@ -17,17 +19,17 @@ test('email catalog has one unique entry for every active outbound family', () =
   const ids = EMAIL_TEMPLATE_CATALOG.map((template) => template.id)
   const emailKeys = EMAIL_TEMPLATE_CATALOG.map((template) => template.emailKey)
 
-  assert.equal(EMAIL_TEMPLATE_CATALOG.length, 14)
+  assert.equal(EMAIL_TEMPLATE_CATALOG.length, 15)
   assert.equal(new Set(ids).size, ids.length)
   assert.equal(new Set(emailKeys).size, emailKeys.length)
   assert.doesNotMatch(emailKeys.join(','), /general_inbox_reply/)
 
   assert.deepEqual(getEmailTemplateCatalogSummary(), {
-    total: 14,
-    automatic: 8,
+    total: 15,
+    automatic: 9,
     workflow: 3,
     human: 3,
-    previewable: 10,
+    previewable: 11,
     providerManaged: 3,
   })
 })
@@ -329,5 +331,23 @@ test('delivery preview and email agree on the whole-line offer and edition-speci
       assert.doesNotMatch(html, /buy\.stripe|54 hours/)
     }
     assert.doesNotMatch((await releaseTemplateSnapshot({ ...ctx, upgradeOffer: null })).html, /#upgrade|Voice Upgrade/)
+  }
+})
+
+test('Email Center links the payment event to the matching recording notice for both editions', async () => {
+  const template = EMAIL_TEMPLATE_CATALOG.find(t => t.emailKey === 'book_upgrade_confirmed')!
+  assert.equal(normalizeEmailEventFilters({ emailKey: template.emailKey }).emailKey, template.emailKey)
+  assert.equal(template.triggerMode, 'automatic')
+  assert.deepEqual(template.variants.map(v => v.controls?.Edition), ['Personalised', 'Standard'])
+  for (const variant of template.variants) {
+    const notice = (await renderEmailTemplatePreview(template.id, variant.id))!
+    const delivery = (await renderEmailTemplatePreview('final-delivery', variant.id))!
+    const title = variant.controls?.Edition === 'Standard' ? 'Secret Journey Through Eight Plants' : 'Sophie&#x27;s Secret Journey Through Eight Plants'
+    assert.equal(previewSubject(template, variant.id), BOOK_UPGRADE_SUBJECT)
+    for (const html of [delivery, notice]) assert.ok(html.includes('<strong>' + title + '</strong>'))
+    assert.match(delivery, /HK\$200/)
+    assert.match(notice, /HKD 200.00/)
+    assert.match(notice, /href="#upload-recording"/)
+    assert.doesNotMatch(notice, /Review Voice Upgrade|buy\.stripe|#grant|#signature-voice-upgrade/)
   }
 })

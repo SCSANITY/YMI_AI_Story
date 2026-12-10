@@ -8,6 +8,8 @@ import { distinctMaterialNames } from '@/lib/order-materials-client'
 import { ORDER_CONFIRMATION_SUBJECT, pdfDeliverySubject, logisticsSubject } from '@/lib/order-email-subjects'
 import { AbandonmentEmail, buildAbandonmentEmailCopy } from '@/components/emails/AbandonmentEmail'
 import { CartReminderEmail, CART_REMINDER_SUBJECT } from '@/components/emails/CartReminderEmail'
+import { BookUpgradeEmail, BOOK_UPGRADE_SUBJECT } from '@/components/emails/BookUpgradeEmail'
+import { upgradeOffer } from '@/lib/book-upgrade-offer'
 import { DeliveryEmail, PDF_DELIVERY_PREVIEW_SUBJECT } from '@/components/emails/DeliveryEmail'
 import { PrintReleasedEmail, PRINT_RELEASED_SUBJECT } from '@/components/emails/PrintReleasedEmail'
 import { KolPartnershipEmail } from '@/components/emails/KolPartnershipEmail'
@@ -54,6 +56,8 @@ const DEFAULT_VARIANT = [{ id: 'default', label: 'Default' }] as const
 const replyVariants = [{ id: 'default', label: 'First reply' }, { id: 'follow-up', label: 'Follow-up' }]
 const sampleReplyAlias = '2345abcdefgh'
 const sampleOrderLabel = 'YMI-2026-0903'
+
+const upgradeSamples = deliverySamples.filter(sample => sample.formats[0] === 'basic')
 
 export const EMAIL_TEMPLATE_CATALOG: readonly EmailTemplateDefinition[] = [
   {
@@ -161,8 +165,23 @@ export const EMAIL_TEMPLATE_CATALOG: readonly EmailTemplateDefinition[] = [
     trigger: 'An admin releases an approved customer PDF.',
     subject: PDF_DELIVERY_PREVIEW_SUBJECT,
     sender: 'Delivery mailbox',
-    description: 'Customer PDF release for the selected book.',
+    description: 'Delivers the selected PDF. Eligible Hardcover books include a Voice upgrade offer. Voice editions link to recording management.',
     variants: deliverySamples,
+  },
+  {
+    id: 'book-upgrade-confirmed',
+    emailKey: 'book_upgrade_confirmed',
+    name: 'Voice Upgrade Confirmation',
+    category: 'delivery',
+    ownership: 'web',
+    triggerMode: 'automatic',
+    trigger: 'Payment for a Hardcover to Hardcover + Voice upgrade is confirmed.',
+    subject: BOOK_UPGRADE_SUBJECT,
+    sender: 'Delivery mailbox',
+    description: 'Confirms the amount paid, links to recording upload for this book and explains when the updated PDF will arrive.',
+    variants: upgradeSamples.map(({ id, controls }) => ({
+      id, label: controls.Edition!, controls: { Edition: controls.Edition },
+    })),
   },
   {
     id: 'print-released',
@@ -363,6 +382,7 @@ export async function renderEmailTemplatePreview(
     case 'final-delivery': {
       const sample = deliverySamples.find(sample => sample.id === variantId) ?? deliverySamples[0]
       const format = sample.formats[0]
+      const book = sampleBooks(sample)[0]
       node = (
         <DeliveryEmail
           songDownloadUrl={sample.gift ? '#christmas-song' : undefined}
@@ -373,12 +393,18 @@ export async function renderEmailTemplatePreview(
           downloadUrl="https://www.ymistory.com/api/orders/sample-order/download"
           coverImageUrl={coverImageUrl}
           firstName="Sophie"
-          upgradeOffer={format === 'basic' ? { title: 'Boy and the Christmas Lantern', quantity: 1, amount: 'HK$200' } : undefined}
+          upgradeOffer={format === 'basic' ? upgradeOffer(book.name, book.quantity, 20000, 'HKD') : undefined}
           voiceUpgradeUrl={format === 'basic' ? '#signature-voice-upgrade' : undefined}
           voiceMaterialsUrl={format === 'supreme' ? orderUrl + '/materials' : undefined}
           privacyUrl="https://www.ymistory.com/privacy"
         />
       )
+      break
+    }
+    case 'book-upgrade-confirmed': {
+      const sample = upgradeSamples.find(item => item.id === variantId) ?? upgradeSamples[0]
+      const book = sampleBooks(sample)[0]
+      node = <BookUpgradeEmail bookTitle={book.name} amount="HKD 200.00" recordingUrl="#upload-recording" />
       break
     }
     case 'print-released': {

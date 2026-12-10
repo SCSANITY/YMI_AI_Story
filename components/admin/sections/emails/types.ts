@@ -18,6 +18,7 @@ export const EMAIL_EVENT_KEY_OPTIONS = [
   'newsletter_confirmation',
   'order_confirmation',
   'final_delivery',
+  'book_upgrade_confirmed',
   'print_released',
   'logistics_update',
   'unpaid_reminder',

@@ -41,6 +41,7 @@ test('one catalog owns all active email families and excludes the retired Genera
     'newsletter_confirmation',
     'order_confirmation',
     'final_delivery',
+    'book_upgrade_confirmed',
     'unpaid_reminder',
     'cart_reminder',
     'logistics_update',
