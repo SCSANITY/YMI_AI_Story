@@ -99,7 +99,7 @@ test('Final PDF Delivery previews show the right actions for each delivered edit
   for (const [id, showsOffer] of [['default', true], ['voice', false]] as const) {
     const html = (await renderEmailTemplatePreview('final-delivery', id) ?? '').replaceAll('<!-- -->', '')
     const pdfLink = html.match(/<a[^>]+href="https:\/\/www\.ymistory\.com\/api\/orders\/sample-order\/download"[^>]*>View Your Preview \(PDF\)<\/a>/)?.[0]
-    const offerLink = html.match(/<a[^>]+href="#signature-voice-upgrade"[^>]*>Upgrade to Signature Voice[^<]*<\/a>/)?.[0]
+    const offerLink = html.match(/<a[^>]+href="#signature-voice-upgrade"[^>]*>Review Voice Upgrade[^<]*<\/a>/)?.[0]
     const reminder = html.indexOf('BEFORE WE PRINT')
     assert.ok(pdfLink && html.indexOf(pdfLink) < reminder, id)
     assert.match(html, /reply to this email within 48 hours of receiving it/)
@@ -128,7 +128,8 @@ test('Standard physical defaults agree in Template Library and the Final Review 
   for (const format of ['basic', 'supreme']) {
     const variant = 'original-' + format
     const bookTitle = format === 'basic' ? 'Secret Journey Through Eight Plants' : 'Space Mission'
-    const ctx = { standardPhysical: true, edition: format, bookTitle, orderId: 'sample-order' }
+    const ctx = { standardPhysical: true, edition: format, bookTitle, orderId: 'sample-order',
+      upgradeOffer: format === 'basic' ? { title: bookTitle, quantity: 1, amount: 'HK$200' } : undefined }
     const catalog = (await renderEmailTemplatePreview('final-delivery', variant))!
     const editor = await releaseTemplateSnapshot({ ...ctx, kind: 'pdf' })
     for (const html of [catalog, editor.html]) {
@@ -143,7 +144,8 @@ test('Standard physical defaults agree in Template Library and the Final Review 
         assert.match(html, /Privacy Policy/)
         assert.doesNotMatch(html, /special message|submitted both/i)
       } else {
-        assert.match(html, /Upgrade to Signature Voice/)
+        assert.match(html, /Review Voice Upgrade/)
+        assert.doesNotMatch(html, /personal message|special message button/i)
       }
     }
     assert.match(catalog, /href="https:\/\/www\.ymistory\.com\/orders\/sample-order"[^>]*>Open Your Order Page/)
@@ -309,5 +311,23 @@ test('Christmas Gift library renders the real delivery and receipt variants for 
     const receipt=await renderEmailTemplatePreview('order-confirmation',id)
     assert.doesNotMatch(receipt!,/Review your book materials/i)
     assert.equal(family('print-released').variants.some(v=>v.id===id),format==='softcover')
+  }
+})
+
+test('delivery preview and email agree on the whole-line offer and edition-specific benefits', async () => {
+  for (const standardPhysical of [false, true]) {
+    const ctx = { kind: 'pdf' as const, orderId: 'demo', edition: 'basic', standardPhysical,
+      upgradeOffer: { title: 'Winter & Spring', quantity: 3, amount: 'USD 76.92' } }
+    const preview = await releaseTemplateSnapshot(ctx)
+    const sent = await render(<DeliveryEmail {...ctx} orderUrl="#order" downloadUrl="#pdf" voiceUpgradeUrl="#grant" />)
+    for (const raw of [preview.html, sent]) {
+      const html = raw.replaceAll('<!-- -->', '')
+      assert.match(html, /Winter &amp; Spring/)
+      assert.match(html, /3 copies · USD 76.92 extra · No extra shipping/)
+      assert.equal(html.includes('personal message for them'), !standardPhysical)
+      assert.match(html, /Review Voice Upgrade/)
+      assert.doesNotMatch(html, /buy\.stripe|54 hours/)
+    }
+    assert.doesNotMatch((await releaseTemplateSnapshot({ ...ctx, upgradeOffer: null })).html, /#upgrade|Voice Upgrade/)
   }
 })

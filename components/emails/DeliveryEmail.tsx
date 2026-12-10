@@ -1,5 +1,6 @@
 import { readReleaseBody } from '@/lib/release-mail-body'
 import { EditedReleaseBody } from './EditedReleaseBody'
+import type { UpgradeOffer } from '@/lib/book-upgrade-offer'
 import * as React from 'react'
 import { Heading, Img, Link, Section, Text } from '@react-email/components'
 import { EmailLayout, SignoffStamp, emailAsset, emailTheme, emailButtons } from './EmailLayout'
@@ -19,13 +20,14 @@ type DeliveryEmailProps = {
   downloadUrl?: string
   coverImageUrl?: string
   firstName?: string | null
+  upgradeOffer?: UpgradeOffer | null
   voiceUpgradeUrl?: string
   voiceMaterialsUrl?: string
   privacyUrl?: string
 }
 
 export function DeliveryEmail({
-  songDownloadUrl, pdfOnly, standardPhysical, editorSource, personalNote, orderUrl, displayId, orderId, downloadUrl, coverImageUrl, firstName, voiceUpgradeUrl, voiceMaterialsUrl, privacyUrl,
+  songDownloadUrl, pdfOnly, standardPhysical, editorSource, personalNote, orderUrl, displayId, orderId, downloadUrl, coverImageUrl, firstName, upgradeOffer, voiceUpgradeUrl, voiceMaterialsUrl, privacyUrl,
 }: DeliveryEmailProps) {
   const homeUrl = editorSource ? '#home' : 'https://www.ymistory.com/'
   const label = displayId || orderId
@@ -149,7 +151,29 @@ export function DeliveryEmail({
         </Section>
       ) : null}
 
-      {voiceUpgradeUrl ? (
+      {voiceUpgradeUrl && upgradeOffer ? (
+        <Section style={styles.offerBox}>
+          <Text style={styles.eyebrow}>OPTIONAL UPGRADE · HARDCOVER + VOICE</Text>
+          <Heading as="h2" style={styles.offerHeading}>Your voice, on every page.</Heading>
+          <Text style={styles.boxText}>
+            With a sound button on each spread, your little one can listen to you read the story, page by page.
+            {!standardPhysical && ' You can also add a personal message for them to play again and again.'}
+          </Text>
+          <Text style={{ ...styles.offerTerm, marginTop: '12px', borderTop: '1px solid #ead5b8', paddingTop: '12px' }}>
+            <strong>{upgradeOffer.title}</strong><br />
+            {upgradeOffer.quantity} {upgradeOffer.quantity === 1 ? 'copy' : 'copies'} · {upgradeOffer.amount} extra · No extra shipping
+          </Text>
+          <Text style={styles.offerTerm}>
+            Please upgrade within 48 hours of this email. We’ll send a new PDF for you to review before printing.
+          </Text>
+          <Section style={styles.offerCtaWrap}>
+            <Link href={voiceUpgradeUrl} style={emailButtons.primary}>Review Voice Upgrade</Link>
+            <Text style={{ ...styles.offerTerm, textAlign: 'center', margin: '12px 0 0' }}>
+              No sign-in needed. You’ll see the total before you pay.
+            </Text>
+          </Section>
+        </Section>
+      ) : voiceUpgradeUrl ? (
         <Section style={styles.offerBox}>
           <Text style={styles.eyebrow}>EXCLUSIVE LAUNCH OFFER</Text>
           <Heading as="h2" style={styles.offerHeading}>Your voice. Their story. A keepsake to treasure.</Heading>

@@ -433,6 +433,8 @@ export async function sendOrderConfirmationEmail(params: SendOrderConfirmationEm
 export const FINAL_PDF_DELIVERY_LINK_TTL_SECONDS = 72 * 60 * 60
 
 type SendOrderDeliveryEmailParams = {
+  upgradeOffer?: import('./book-upgrade-offer').UpgradeOffer | null
+  itemId?: string
   to: string
   firstName?: string | null
   standardPhysical: boolean
@@ -453,6 +455,19 @@ export async function sendOrderDeliveryEmail(params: SendOrderDeliveryEmailParam
   const orderPath = `/orders/${params.orderId}`
   const orderUrl = params.orderUrl || buildAbsoluteUrl(orderPath) || SITE_URL + orderPath
   const edition = params.bookFormat
+  const launch = Date.parse(process.env.BOOK_UPGRADE_LAUNCH_AT ?? '')
+  const useUpgradeFlow = Number.isFinite(launch) && launch <= Date.now()
+  let voiceUpgradeUrl: string | undefined
+  if (edition === 'basic' && !params.songDownloadUrl) {
+    if (!useUpgradeFlow) {
+      voiceUpgradeUrl = 'https://buy.stripe.com/3cI00b0Pw3RCcOm55u0co02'
+    } else if (params.upgradeOffer && params.itemId && params.finalJobId && params.proofRevision) {
+      const { upgradeLink } = await import('@/lib/book-upgrade-link')
+      voiceUpgradeUrl = upgradeLink({
+        orderId: params.orderId, itemId: params.itemId, source: params.finalJobId, revision: params.proofRevision,
+      })
+    }
+  }
   const materialsPath = orderPath + '/materials'
   const voiceMaterialsUrl = edition === 'supreme' ? buildAbsoluteUrl(materialsPath) || SITE_URL + materialsPath : undefined
 
@@ -486,7 +501,8 @@ export async function sendOrderDeliveryEmail(params: SendOrderDeliveryEmailParam
         firstName={params.firstName}
         voiceMaterialsUrl={voiceMaterialsUrl}
         privacyUrl={voiceMaterialsUrl ? buildAbsoluteUrl('/privacy') || SITE_URL + '/privacy' : undefined}
-        voiceUpgradeUrl={edition === 'basic' ? 'https://buy.stripe.com/3cI00b0Pw3RCcOm55u0co02' : undefined}
+        upgradeOffer={params.upgradeOffer}
+        voiceUpgradeUrl={voiceUpgradeUrl}
       />
     ),
   })

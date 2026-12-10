@@ -19,17 +19,17 @@ export async function POST(request: Request, context: { params: Promise<{ finalJ
     return noStoreJson({ error: 'Invalid mail preview' }, { status: 400 })
   }
   const { data: book, error } = await supabaseAdmin.from('final_jobs')
-    .select('job_id,cart_item_id,order_id,creation_id,template_id,proof_draft_sequence,proof_revision,proof_draft_open,creations:creations(customize_snapshot,templates:templates(name)),purchased_line:cart_items!final_jobs_cart_item_id_fkey(cart_item_id,order_id,creation_id,final_job_id,status,product_type,package_type)')
+    .select('upgrade_id,job_id,cart_item_id,order_id,creation_id,template_id,proof_draft_sequence,proof_revision,proof_draft_open,creations:creations(customize_snapshot,templates:templates(name)),purchased_line:cart_items!final_jobs_cart_item_id_fkey(cart_item_id,order_id,creation_id,final_job_id,status,product_type,package_type,quantity)')
     .eq('final_job_id',finalJobId).maybeSingle()
   if (error || !book) return noStoreJson({ error: 'Cannot load book' }, { status: 404 })
   if (body.revision !== proofEditRevision(book)) {
     return noStoreJson({ error: 'Proof changed. Refresh this book.' }, { status: 409 })
   }
-  const { data: order } = await supabaseAdmin.from('orders').select('display_id,email,first_name:shipping_address->>firstName')
+  const { data: order } = await supabaseAdmin.from('orders').select('display_id,email,created_at,checkout_currency,first_name:shipping_address->>firstName')
     .eq('order_id',book.order_id).maybeSingle()
   if (!order?.email) return noStoreJson({ error: 'Order recipient unavailable' }, { status: 409 })
   const purchase = Array.isArray(book.purchased_line) ? book.purchased_line[0] : book.purchased_line
-  const edition = purchase?.order_id === book.order_id && purchase.cart_item_id === book.cart_item_id
+  const edition = book.upgrade_id ? 'supreme' : purchase?.order_id === book.order_id && purchase.cart_item_id === book.cart_item_id
     ? purchasedLineEdition(purchase.product_type, purchase.package_type) : null
   let coverImageUrl: string | undefined
   if (body.kind === 'pdf') {
@@ -57,7 +57,10 @@ export async function POST(request: Request, context: { params: Promise<{ finalJ
   if (standardPhysical && body.kind === 'print' && !title) {
     return noStoreJson({ error: 'The story title is missing for this book.' }, { status: 409 })
   }
-  const {html,fingerprint}=await releaseTemplateSnapshot({kind:body.kind,orderId:book.order_id,displayId:order.display_id,
+  const upgradeOffer = body.kind === 'pdf' && edition === 'basic' && purchase && !isGiftCreation(book.creations) && process.env.BOOK_UPGRADE_LAUNCH_AT
+    ? await (await import('@/lib/book-upgrade-offer')).deliveryOffer(order, purchase.quantity, title)
+    : undefined
+  const {html,fingerprint}=await releaseTemplateSnapshot({upgradeOffer,kind:body.kind,orderId:book.order_id,displayId:order.display_id,
     gift:isGiftCreation(book.creations),standardPhysical,bookTitle:title,firstName:order.first_name,edition,coverImageUrl})
   return noStoreJson({ html, fingerprint, requiresSong, expectedSongPath, cover:coverImageUrl || emailAsset('cover-placeholder.png'),seal:emailAsset('seal.png'), title, recipient:order.email,
     subject:body.kind === 'print' ? PRINT_RELEASED_SUBJECT : pdfDeliverySubject(edition === 'basic' || edition === 'supreme' || (isGiftCreation(book.creations) && edition !== 'digital'), order.display_id || book.order_id) })

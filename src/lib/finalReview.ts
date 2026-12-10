@@ -23,6 +23,7 @@ import { hasSingleFinalOrderLine } from '@/lib/final-review-batch-approval'
 import {
   buildPersonalizedBookPdfFileName,
   isStandardPhysicalBook,
+  standardStoryTitle,
   resolveFinalJobDisplayTitle,
 } from '@/lib/personalized-book-title'
 import { isFinalJobReleased } from '@/lib/purchase-state'
@@ -192,6 +193,7 @@ export async function releaseFinalJob(params: {
     .select(
       `
         final_job_id,
+        upgrade_id,
         job_id,
         order_id,
         cart_item_id,
@@ -286,7 +288,7 @@ export async function releaseFinalJob(params: {
 
   const { data: order, error: orderError } = await supabaseAdmin
     .from('orders')
-    .select('display_id, email, order_status, first_name:shipping_address->>firstName')
+    .select('display_id, email, order_status, created_at, checkout_currency, first_name:shipping_address->>firstName')
     .eq('order_id', finalJob.order_id)
     .maybeSingle()
 
@@ -406,19 +408,27 @@ export async function releaseFinalJob(params: {
     // Edition-specific copy belongs to the delivered book, not any other item in the order.
     const { data: deliveryItem, error: deliveryItemError } = await supabaseAdmin
       .from('cart_items')
-      .select('product_type, package_type, creations:creations(customize_snapshot)')
+      .select('product_type, package_type, quantity, creations:creations(customize_snapshot)')
       .eq('cart_item_id', finalJob.cart_item_id)
       .eq('order_id', finalJob.order_id)
       .maybeSingle()
     if (deliveryItemError) throw new Error('Could not read the delivered book format for this email')
-    const bookFormat = purchasedLineEdition(deliveryItem?.product_type, deliveryItem?.package_type)
+    const bookFormat = finalJob.upgrade_id ? 'supreme' : purchasedLineEdition(deliveryItem?.product_type, deliveryItem?.package_type)
+    const standardPhysical = isStandardPhysicalBook(bookFormat, deliveryItem?.creations)
+    const offer = bookFormat === 'basic' && deliveryItem && !gift && process.env.BOOK_UPGRADE_LAUNCH_AT
+      ? await (await import('@/lib/book-upgrade-offer')).deliveryOffer(
+          order, deliveryItem.quantity, standardPhysical ? standardStoryTitle(finalJob.creations) : displayTitle,
+        )
+      : undefined
     const songDownloadUrl = songPath ? await signStorageUrl(songPath, FINAL_PDF_DELIVERY_LINK_TTL_SECONDS, 'Christmas song.mp3') : undefined
     if (gift && !songDownloadUrl) throw new Error('Could not sign the published Christmas song')
     const emailResult = await sendOrderDeliveryEmail({
       songDownloadUrl: songDownloadUrl || undefined,
       firstName: order.first_name,
       bookFormat,
-      standardPhysical: isStandardPhysicalBook(bookFormat, deliveryItem?.creations),
+      standardPhysical,
+      itemId: finalJob.cart_item_id,
+      upgradeOffer: offer,
       to: orderEmail,
       orderId: finalJob.order_id,
       displayId: order.display_id ?? null,

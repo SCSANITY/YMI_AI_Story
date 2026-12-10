@@ -16,6 +16,14 @@ function fixture() {
   }
   const calls = []
   const db = {
+    from(table) {
+      assert.equal(table, 'orders')
+      return {
+        select(fields) { assert.equal(fields, 'customer_id'); return this },
+        eq(field, value) { assert.equal(field, 'order_id'); assert.equal(value, orderId); return this },
+        async maybeSingle() { return { data: { customer_id: customerId } } },
+      }
+    },
     async rpc(name, args) {
       calls.push(name)
       if (name === 'read_book_upgrade_quote') {
@@ -61,7 +69,7 @@ function fixture() {
     'server-only': {}, 'node:crypto': crypto, 'next/server': { NextResponse: Response },
     '@/lib/checkout-owner': owner, '@/lib/supabaseAdmin': { supabaseAdmin: db },
     '@/lib/stripe': { getStripeServer: () => ({ checkout: { sessions } }) },
-  }, { process: { env }, URL })
+  }, { process: { env }, URL, URLSearchParams, Buffer })
   async function post(action, fields = {}) {
     const result = await route.POST(new Request('https://example.invalid/api', {
       method: 'POST', headers: { 'content-type': 'application/json' },
@@ -160,4 +168,31 @@ test('a stale Stripe create response cannot publish a URL that has already expir
   assert.equal(result.status, 409)
   assert.equal(result.url, undefined)
   assert.equal(h.snapshot.active, null)
+})
+
+test('email grant is restricted to one order, line and current proof, without account access', async () => {
+  const h = fixture()
+  h.owner.resolveCheckoutOwner = async () => null
+  h.env.BOOK_UPGRADE_LINK_SECRET = crypto.randomBytes(32).toString('hex')
+  const links = loadUi('src/lib/book-upgrade-link.ts', { 'server-only': {}, 'node:crypto': crypto },
+    { process: { env: h.env }, URL, URLSearchParams, Buffer })
+  const url = new URL(links.upgradeLink({ orderId, itemId, source: h.snapshot.source, revision: 1 }))
+  assert.equal(url.search, '')
+  const grant = new URLSearchParams(url.hash.slice(1)).get('grant')
+  assert.ok(grant)
+  assert.equal(links.verifyUpgradeLink(crypto.randomUUID(), itemId, grant), null)
+  assert.equal((await h.post('quote')).status, 401)
+  assert.equal((await h.post('quote', { grant, itemId: crypto.randomUUID() })).status, 403)
+  assert.equal((await h.post('quote', { grant: grant + 'x' })).status, 403)
+  assert.equal(h.calls.length, 0)
+  const { quote } = await h.post('quote', { grant })
+  assert.equal(quote.totalMinor, 60000)
+  h.snapshot.revision++
+  assert.equal((await h.post('start', { grant, version: quote.version })).status, 409)
+  h.snapshot.revision--
+  const result = await h.post('start', { grant, version: quote.version })
+  assert.equal(result.status, 200)
+  h.snapshot.source = crypto.randomUUID()
+  assert.equal((await h.post('cancel', { grant, attempt: h.snapshot.active.id })).status, 409)
+  assert.equal(h.session.status, 'open')
 })

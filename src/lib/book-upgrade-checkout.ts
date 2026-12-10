@@ -1,12 +1,13 @@
 import 'server-only'
 import type Stripe from 'stripe'
 import { createHash } from 'node:crypto'
-import { convertUsdToCurrency, fromMinorUnit, normalizeCheckoutCurrency, toMinorUnit } from '@/lib/locale-pricing'
+import { upgradeTotal } from '@/lib/book-upgrade-offer'
+import { normalizeCheckoutCurrency } from '@/lib/locale-pricing'
 import { getSiteUrl } from '@/lib/site-url'
 import { getStripeServer } from '@/lib/stripe'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 
-type Purchase = { orderId: string; itemId: string; customerId: string; launch: string }
+type Purchase = { orderId: string; itemId: string; customerId: string; launch: string; proof?: { source: string; revision: number } }
 type Reservation = {
   id: string; session: string | null; createdAt: string; currency: string; amount: number
 }
@@ -35,8 +36,7 @@ function price(snapshot: Snapshot, requested: unknown) {
   const unitHkdMinor = active?.unitHkdMinor ?? snapshot.unitHkdMinor
   const totalHkd = unitHkdMinor * quantity
   if (!Number.isSafeInteger(totalHkd) || totalHkd <= 0) throw new UpgradeConflict('invalid_price')
-  const usd = fromMinorUnit(totalHkd, 'HKD') / convertUsdToCurrency(1, 'HKD')
-  const totalMinor = active?.amount ?? toMinorUnit(convertUsdToCurrency(usd, currency), currency)
+  const totalMinor = active?.amount ?? upgradeTotal(unitHkdMinor, quantity, currency)
   if (!Number.isSafeInteger(totalMinor) || totalMinor <= 0) throw new UpgradeConflict('invalid_price')
   const version = createHash('sha256').update(JSON.stringify([
     snapshot.source, snapshot.revision, snapshot.deliveredAt, active?.priceVersion ?? snapshot.priceVersion,
@@ -107,6 +107,10 @@ export async function bookUpgradeCheckout(purchase: Purchase, input: Input) {
     p_order: purchase.orderId, p_item: purchase.itemId, p_customer: purchase.customerId, p_launch: purchase.launch,
   }
   const snapshot = await rpc<Snapshot>('read_book_upgrade_quote', scope)
+  const proof = purchase.proof
+  if (proof && (snapshot.source !== proof.source || snapshot.revision !== proof.revision)) {
+    throw new UpgradeConflict('proof_changed')
+  }
   const active = snapshot.active
   if (input.action === 'cancel') {
     if (!active?.session || active.id !== input.attempt) throw new UpgradeConflict('checkout_changed')

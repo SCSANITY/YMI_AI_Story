@@ -167,7 +167,7 @@ function makeHarness() {
       configUrl:'synthetic-config', finalPageIndices:pages.map(p=>p.page_index),
       finalOutputAssets:{schema_version:3,asset_layout:'single-page',pages},
     }) },
-    '@/lib/locale-pricing': { normalizeCheckoutCurrency: v => v, convertUsdToCurrency: v => v, fromMinorUnit: v => v / 100 },
+    '@/lib/locale-pricing': { normalizeCheckoutCurrency: v => v, convertUsdToCurrency: v => v, fromMinorUnit: v => v / 100, toMinorUnit: v => Math.round(v * 100) },
     '@/lib/email': {
       FINAL_PDF_DELIVERY_LINK_TTL_SECONDS: 259200,
       sendOrderConfirmationEmail: async params => { confirmations.push(params) },
@@ -950,4 +950,32 @@ test('a physical repeat purchase uses only its own frozen production source and 
   await pay(fourthOrder)
   assert.notEqual(fourth.final_job_id, first.final_job_id)
   assert.equal(h.rows.jobs.length, 4 + changed.length)
+})
+
+test('delivery attaches an offer only to the new Hardcover line and sends Voice after upgrade', async t => {
+  const previous = process.env.BOOK_UPGRADE_LAUNCH_AT
+  t.after(() => {
+    if (previous === undefined) delete process.env.BOOK_UPGRADE_LAUNCH_AT
+    else process.env.BOOK_UPGRADE_LAUNCH_AT = previous
+  })
+  process.env.BOOK_UPGRADE_LAUNCH_AT = '2026-01-01T00:00:00Z'
+  const h = makeHarness()
+  h.rows.upgrade_prices = [{ source_package: 'basic', target_package: 'supreme', unit_hkd_minor: 20000 }]
+  const image = await makePng('#f62626')
+  for (const id of ['new', 'old', 'upgraded']) {
+    h.addBook(id, 'basic', image)
+    h.rows.cart_items.at(-1).quantity = 3
+    if (id === 'upgraded') h.rows.final_jobs.at(-1).upgrade_id = 'settled'
+    Object.assign(h.rows.orders[0], { created_at: id === 'old' ? '2025-12-01' : '2026-01-02', checkout_currency: 'HKD' })
+    const result = await h.route('approve-all-release', id, undefined, { releaseMode: 'manual' })
+    assert.equal(result.status, 200, JSON.stringify(result.body))
+    assert.ok(result.body.emailSentAt, JSON.stringify(result.body))
+    const message = h.mail.at(-1)
+    assert.equal(message.itemId, id + '-line')
+    assert.equal(message.bookFormat, id === 'upgraded' ? 'supreme' : 'basic')
+    if (id === 'new') {
+      assert.equal(message.upgradeOffer.quantity, 3)
+      assert.equal(message.upgradeOffer.amount, 'HK$600')
+    } else assert.ok(!message.upgradeOffer)
+  }
 })

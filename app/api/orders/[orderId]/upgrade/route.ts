@@ -1,5 +1,7 @@
 import { bookUpgradeCheckout, UpgradeConflict } from '@/lib/book-upgrade-checkout'
 import { checkoutOwnerErrorResponse, requireCheckoutOrderAccess, resolveCheckoutOwner } from '@/lib/checkout-owner'
+import { verifyUpgradeLink } from '@/lib/book-upgrade-link'
+import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { noStoreJson } from '@/lib/http-response'
 import { isUuid } from '@/lib/validators'
 
@@ -21,12 +23,21 @@ export async function POST(request: Request, context: { params: Promise<{ orderI
     return noStoreJson({ error: 'invalid_request' }, 400)
   }
   try {
-    const owner = await resolveCheckoutOwner(request, { requireCustomer: true })
-    if (!owner) return noStoreJson({ error: 'unauthorized' }, 401)
-    const order = await requireCheckoutOrderAccess(orderId, owner)
-    if (!order.customer_id) return noStoreJson({ error: 'upgrade_unavailable' }, 409)
+    const proof = verifyUpgradeLink(orderId, body.itemId, body.grant)
+    let customerId: string | null
+    if (body.grant !== undefined) {
+      if (!proof) return noStoreJson({ error: 'forbidden' }, 403)
+      const { data, error } = await supabaseAdmin.from('orders').select('customer_id').eq('order_id', orderId).maybeSingle()
+      if (error) throw error
+      customerId = data?.customer_id
+    } else {
+      const owner = await resolveCheckoutOwner(request, { requireCustomer: true })
+      if (!owner) return noStoreJson({ error: 'unauthorized' }, 401)
+      customerId = (await requireCheckoutOrderAccess(orderId, owner)).customer_id
+    }
+    if (!customerId) return noStoreJson({ error: 'upgrade_unavailable' }, 409)
     const result = await bookUpgradeCheckout({
-      orderId: order.order_id, itemId: body.itemId, customerId: order.customer_id, launch: new Date(launch).toISOString(),
+      orderId, itemId: body.itemId, customerId, proof: proof ?? undefined, launch: new Date(launch).toISOString(),
     }, body)
     return noStoreJson(result)
   } catch (error) {

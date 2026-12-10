@@ -373,6 +373,7 @@ export async function renderEmailTemplatePreview(
           downloadUrl="https://www.ymistory.com/api/orders/sample-order/download"
           coverImageUrl={coverImageUrl}
           firstName="Sophie"
+          upgradeOffer={format === 'basic' ? { title: 'Boy and the Christmas Lantern', quantity: 1, amount: 'HK$200' } : undefined}
           voiceUpgradeUrl={format === 'basic' ? '#signature-voice-upgrade' : undefined}
           voiceMaterialsUrl={format === 'supreme' ? orderUrl + '/materials' : undefined}
           privacyUrl="https://www.ymistory.com/privacy"
