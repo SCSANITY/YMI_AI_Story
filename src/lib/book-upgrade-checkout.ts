@@ -27,7 +27,7 @@ async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
   return data
 }
 
-function price(snapshot: Snapshot, requested: unknown) {
+export function priceUpgrade(snapshot: Snapshot, requested?: unknown) {
   const { active, quantity } = snapshot
   const selected = requested ?? active?.currency ?? snapshot.currency
   const currency = normalizeCheckoutCurrency(selected)
@@ -45,7 +45,9 @@ function price(snapshot: Snapshot, requested: unknown) {
   return { quantity, unitHkdMinor, currency, totalMinor, version, attempt: active?.id ?? null }
 }
 
-function verifySession(session: Stripe.Checkout.Session, reservation: Reservation) {
+type CheckoutBinding = Pick<Reservation, 'id' | 'session' | 'amount' | 'currency'>
+
+function verifySession(session: Stripe.Checkout.Session, reservation: CheckoutBinding) {
   if (session.metadata?.book_upgrade_id !== reservation.id || session.mode !== 'payment' ||
       (reservation.session && session.id !== reservation.session) ||
       session.amount_total !== reservation.amount || session.currency?.toUpperCase() !== reservation.currency) {
@@ -53,9 +55,24 @@ function verifySession(session: Stripe.Checkout.Session, reservation: Reservatio
   }
 }
 
+function paymentInFlight(session: Stripe.Checkout.Session) {
+  const intent = session.payment_intent
+  return session.status === 'complete' || session.payment_status !== 'unpaid' ||
+    !!intent && (typeof intent === 'string' || ['processing', 'succeeded', 'requires_capture'].includes(intent.status))
+}
+
+// Only the signed payment event can settle the purchase.
+export async function upgradePaymentPending(binding: CheckoutBinding) {
+  if (!binding.session) return false
+  const session = await getStripeServer().checkout.sessions.retrieve(binding.session, { expand: ['payment_intent'] })
+  verifySession(session, binding)
+  return paymentInFlight(session)
+}
+
 async function closeCheckout(stripe: Stripe, session: Stripe.Checkout.Session, reservation: Reservation) {
   verifySession(session, reservation)
-  if (session.status === 'open' && session.payment_status === 'unpaid') {
+  if (paymentInFlight(session)) throw new UpgradeConflict('payment_unresolved')
+  if (session.status === 'open') {
     await stripe.checkout.sessions.expire(session.id)
   }
   const current = await stripe.checkout.sessions.retrieve(session.id, { expand: ['payment_intent'] })
@@ -124,10 +141,11 @@ export async function bookUpgradeCheckout(purchase: Purchase, input: Input) {
   if (input.action === 'cancel') {
     if (!active?.session || active.id !== input.attempt) throw new UpgradeConflict('checkout_changed')
     const stripe = getStripeServer()
-    await closeCheckout(stripe, await stripe.checkout.sessions.retrieve(active.session), active)
+    const session = await stripe.checkout.sessions.retrieve(active.session, { expand: ['payment_intent'] })
+    await closeCheckout(stripe, session, active)
     return { canceled: true }
   }
-  const quote = price(snapshot, input.currency)
+  const quote = priceUpgrade(snapshot, input.currency)
   if (input.action === 'quote') return { quote, deliveredAt: snapshot.deliveredAt }
   if (input.action !== 'start' || input.version !== quote.version ||
       (input.attempt != null && input.attempt !== active?.id)) throw new UpgradeConflict('quote_changed')
@@ -145,7 +163,7 @@ export async function bookUpgradeCheckout(purchase: Purchase, input: Input) {
     await closeCheckout(stripe, session, reservation)
     throw new UpgradeConflict('checkout_expired')
   }
-  if (session.status !== 'open' || session.payment_status !== 'unpaid' || !session.url) {
+  if (session.status !== 'open' || paymentInFlight(session) || !session.url) {
     throw new UpgradeConflict('payment_unresolved')
   }
   if (!reservation.session) {

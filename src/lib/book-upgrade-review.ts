@@ -1,5 +1,5 @@
 import 'server-only'
-import { bookUpgradeCheckout, readUpgradeSnapshot, UpgradeConflict, type Purchase } from './book-upgrade-checkout'
+import { priceUpgrade, readUpgradeSnapshot, upgradePaymentPending, UpgradeConflict, type Purchase } from './book-upgrade-checkout'
 import { upgradeLink } from './book-upgrade-link'
 import { createGeneratedPreviewCoverMap, getGeneratedPreviewCover } from './order-covers'
 import { isStandardPhysicalBook, resolveFinalJobDisplayTitle, standardStoryTitle } from './personalized-book-title'
@@ -38,17 +38,24 @@ export async function orderUpgradeEntries(order: {
 export async function reviewUpgrade(purchase: Purchase & { proof: NonNullable<Purchase['proof']> }) {
   let state
   try {
-    const result = await bookUpgradeCheckout(purchase, { action: 'quote' })
-    state = { status: 'available', quote: result.quote, deliveredAt: result.deliveredAt }
+    const snapshot = await readUpgradeSnapshot(purchase)
+    if (snapshot.active && await upgradePaymentPending(snapshot.active)) return { status: 'pending' }
+    state = { status: 'available', quote: priceUpgrade(snapshot), deliveredAt: snapshot.deliveredAt }
   } catch (error) {
     if (!(error instanceof UpgradeConflict) || error.message !== 'upgrade_unavailable') throw error
     const { data, error: readError } = await supabaseAdmin.from('book_upgrades')
-      .select('amount_minor,currency,quantity,unit_hkd_minor')
+      .select('amount_minor,currency,quantity,unit_hkd_minor,paid_at,upgrade_id,checkout_session_id')
       .eq('cart_item_id', purchase.itemId).eq('source_final_id', purchase.proof.source)
       .eq('source_revision', purchase.proof.revision).eq('target_package', 'supreme')
-      .not('paid_at', 'is', null).maybeSingle()
+      .is('expired_at', null).maybeSingle()
     if (readError) throw readError
     if (!data) return { status: 'unavailable' }
+    if (!data.paid_at) {
+      const pending = await upgradePaymentPending({
+        id: data.upgrade_id, session: data.checkout_session_id, currency: data.currency, amount: data.amount_minor,
+      })
+      return { status: pending ? 'pending' : 'unavailable' }
+    }
     // A settled proof can be revisited long after delivery. Never re-sign private artwork here.
     return { status: 'paid', quote: { totalMinor: data.amount_minor, currency: data.currency,
       quantity: data.quantity, unitHkdMinor: data.unit_hkd_minor } }

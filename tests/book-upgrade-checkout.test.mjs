@@ -115,6 +115,20 @@ test('Checkout commits the exact quote, scopes both Stripe objects and caps the 
   assert.equal((await h.post('quote', { currency: 'USD' })).quote.totalMinor, 7692)
 })
 
+test('a stale device cannot expire checkout while payment is processing elsewhere', async () => {
+  const h = fixture()
+  const started = await h.post('start', (await h.post('quote')).quote)
+  let expanded = false
+  h.sessions.retrieve = async (_, options) => {
+    expanded = options?.expand?.includes('payment_intent')
+    return { ...h.session, payment_intent: { status: 'processing' } }
+  }
+  assert.equal((await h.post('cancel', started)).status, 409)
+  assert.equal(expanded, true)
+  assert.equal(h.session.status, 'open')
+  assert.equal(h.snapshot.active.id, started.attempt)
+})
+
 test('recheck after cancel refuses a payment that won the race', async () => {
   const h = fixture()
   const started = await h.post('start', (await h.post('quote')).quote)

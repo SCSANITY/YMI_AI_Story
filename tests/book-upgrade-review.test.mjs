@@ -13,7 +13,7 @@ const purchase = { orderId, itemId, customerId, proof, launch }
 function fixture() {
   const state = {
     snapshot: { ...proof, deliveredAt: new Date().toISOString(), quantity: 2, currency: 'HKD', unitHkdMinor: 20000, active: null },
-    receipt: null, tables: [], signed: 0,
+    session: null, reads: 0, receipt: null, tables: [], signed: 0,
   }
   const db = {
     async rpc(name, args) {
@@ -28,8 +28,8 @@ function fixture() {
       return {
         select() { return this },
         eq(key, value) { filters[key] = value; return this },
-        not(field, operator, value) {
-          assert.deepEqual([field, operator, value], ['paid_at', 'is', null])
+        is(field, value) {
+          assert.deepEqual([field, value], ['expired_at', null])
           return this
         },
         async maybeSingle() {
@@ -50,7 +50,13 @@ function fixture() {
   }
   const api = loadUi('src/lib/book-upgrade-review.ts', {
     'server-only': {}, 'node:crypto': crypto, '@/lib/supabaseAdmin': { supabaseAdmin: db },
-    '@/lib/stripe': {}, './supabaseAdmin': { supabaseAdmin: db },
+    '@/lib/stripe': { getStripeServer: () => ({ checkout: { sessions: {
+      async retrieve(id) {
+        assert.equal(id, 'cs_bound')
+        state.reads++
+        return state.session
+      },
+    } } }) }, './supabaseAdmin': { supabaseAdmin: db },
     './order-covers': {
       createGeneratedPreviewCoverMap: async () => { state.signed++; return new Map() },
       getGeneratedPreviewCover: (_, id) => ({ url: 'cover/' + id }),
@@ -95,11 +101,35 @@ test('expired and paid links never read child details or sign a cover again', as
   const { reviewUpgrade, state } = fixture()
   state.snapshot = null
   assert.equal((await reviewUpgrade(purchase)).status, 'unavailable')
-  state.receipt = { amount_minor: 5128, currency: 'USD', quantity: 2, unit_hkd_minor: 20000 }
+  state.receipt = { paid_at: new Date().toISOString(), amount_minor: 5128, currency: 'USD', quantity: 2, unit_hkd_minor: 20000 }
   const result = await reviewUpgrade(purchase)
   assert.equal(result.status, 'paid')
   assert.equal(result.quote.totalMinor, 5128)
   assert.deepEqual(Object.keys(result).sort(), ['quote', 'status'])
   assert.deepEqual(state.tables, ['book_upgrades', 'book_upgrades'])
   assert.equal(state.signed, 0)
+})
+
+test('another device sees payment processing across cutoff until the signed event settles it', async () => {
+  const { reviewUpgrade, state } = fixture()
+  const id = crypto.randomUUID()
+  state.snapshot.active = { id, session: 'cs_bound', amount: 40000, currency: 'HKD', unitHkdMinor: 20000 }
+  state.session = { id: 'cs_bound', metadata: { book_upgrade_id: id }, mode: 'payment',
+    amount_total: 40000, currency: 'hkd', status: 'open', payment_status: 'unpaid' }
+  assert.equal((await reviewUpgrade(purchase)).quote.attempt, id)
+  state.session.payment_intent = { status: 'processing' }
+  assert.equal((await reviewUpgrade(purchase)).status, 'pending')
+  Object.assign(state.session, { status: 'complete', payment_status: 'paid', payment_intent: null })
+  assert.equal((await reviewUpgrade(purchase)).status, 'pending')
+  state.snapshot = null
+  state.receipt = { upgrade_id: id, checkout_session_id: 'cs_bound', amount_minor: 40000, currency: 'HKD' }
+  assert.equal((await reviewUpgrade(purchase)).status, 'pending')
+  state.session.amount_total++
+  await assert.rejects(reviewUpgrade(purchase), /checkout_mismatch/)
+  Object.assign(state.session, { amount_total: 40000, status: 'expired', payment_status: 'unpaid' })
+  assert.equal((await reviewUpgrade(purchase)).status, 'unavailable')
+  state.receipt.paid_at = new Date().toISOString()
+  assert.equal((await reviewUpgrade(purchase)).status, 'paid')
+  assert.equal(state.reads, 6)
+  assert.equal(state.signed, 1)
 })
