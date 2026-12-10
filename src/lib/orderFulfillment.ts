@@ -107,7 +107,7 @@ type CartItemForFinal = {
   cart_item_id: string
   creation_id: string | null
   final_job_id: string | null
-  current_final: { upgrade_id: string | null } | null
+  current_final: { upgrade_id: string | null; correction_source: string | null } | null
   price_at_purchase: number | null
   quantity: number | null
   creations: {
@@ -194,6 +194,7 @@ async function loadFinalJobIdsByCartItem(cartItemIds: string[]) {
     .select('job_id, cart_item_id')
     .eq('job_type', 'final')
     .is('upgrade_id', null)
+    .is('input_snapshot->>correction_source', null)
     .in('cart_item_id', cartItemIds)
 
   if (error) throw new Error(`Failed to recover existing Final jobs: ${error.message}`)
@@ -258,7 +259,8 @@ async function loadReusableFinalJobs(items: CartItemForFinal[]) {
   const [worker, review] = await Promise.all([
     supabaseAdmin.from('jobs')
       .select('job_id, creation_id, template_id, selected_book_type, created_at, input_snapshot')
-      .eq('job_type', 'final').is('upgrade_id', null).in('creation_id', creationIds),
+      .eq('job_type', 'final').is('upgrade_id', null)
+      .is('input_snapshot->>correction_source', null).in('creation_id', creationIds),
     supabaseAdmin.from('final_jobs')
       .select('job_id, pdf_only, review_status, released_at, created_at')
       .in('creation_id', creationIds),
@@ -311,7 +313,7 @@ async function loadOrderItemsForFinal(orderId: string, cartItemIds?: string[]): 
         cart_item_id,
         creation_id,
         final_job_id,
-        current_final:jobs!fk_final_job(upgrade_id),
+        current_final:jobs!fk_final_job(upgrade_id,correction_source:input_snapshot->>correction_source),
         product_type,
         package_type,
         price_at_purchase,
@@ -724,8 +726,9 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
     console.error('[email] order confirmation failed', error)
   }
 
-  // A replay of the original payment cannot prepare a replacement Voice proof.
-  const originalPurchases = purchasedItems.filter(item => !item.current_final?.upgrade_id)
+  // Later upgrades and independent corrections own their own production state.
+  const originalPurchases = purchasedItems.filter(item =>
+    !item.current_final?.upgrade_id && !item.current_final?.correction_source)
   const cartItems = originalPurchases.filter(item => item.creations?.customize_snapshot?.edition !== 'original')
   for (const item of originalPurchases) {
     if (item.creations?.customize_snapshot?.edition === 'original') {
@@ -945,7 +948,7 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
       const creation = item.creations
       const frozenJob = jobId ? frozenJobById.get(jobId) : null
       if (jobId && !frozenJob) throw new Error('Frozen Final job not found')
-      if (frozenJob?.upgrade_id) continue
+      if (frozenJob?.upgrade_id || frozenJob?.input_snapshot?.correction_source) continue
       const productionMode = getFrozenFinalProductionMode(frozenJob?.input_snapshot)
       const pageIndices = productionMode === 'manual'
         ? parseFinalPageMetadataContract({ outputAssets: frozenJob?.output_assets, totalPages: FINAL_PAGE_SOURCE_COUNT }).pages.map((page) => page.page_index)

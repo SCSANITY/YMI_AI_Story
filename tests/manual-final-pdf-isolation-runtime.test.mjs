@@ -65,10 +65,13 @@ function makeHarness() {
         if (sortKey) selected.sort((a, b) => a[sortKey] - b[sortKey])
         const matching = selected.slice(0, limit)
         if (includeCurrentFinal) {
-          return ok(matching.map(row => ({
-            ...structuredClone(row),
-            current_final: rows.jobs.find(job => job.job_id === row.final_job_id) ?? null,
-          })))
+          return ok(matching.map(row => {
+            const job = rows.jobs.find(job => job.job_id === row.final_job_id)
+            return {
+              ...structuredClone(row),
+              current_final: job ? { upgrade_id: job.upgrade_id, correction_source: job.input_snapshot?.correction_source } : null,
+            }
+          }))
         }
         if (patch) {
           for (const row of matching) Object.assign(row, structuredClone(patch))
@@ -79,7 +82,7 @@ function makeHarness() {
       const query = {
         select(fields, options) {
           countRequested = options?.count === 'exact'
-          includeCurrentFinal = table === 'cart_items' && fields?.includes('current_final:jobs!fk_final_job(upgrade_id)')
+          includeCurrentFinal = table === 'cart_items' && fields?.includes('current_final:jobs!fk_final_job(upgrade_id,correction_source:input_snapshot->>correction_source)')
           return query
         },
         eq(key, value) { filters.push((row) => row[key] === value); return query },
@@ -87,7 +90,13 @@ function makeHarness() {
         or(predicate) { assert.equal(predicate,'released_at.is.null,proof_draft_open.eq.true')
           filters.push(row => row.released_at == null || row.proof_draft_open); return query },
         neq(key, value) { filters.push((row) => row[key] !== value); return query },
-        is(key, value) { filters.push((row) => (row[key] ?? null) === value); return query },
+        is(key, value) {
+          filters.push(row => {
+            const field = key === 'input_snapshot->>correction_source' ? row.input_snapshot?.correction_source : row[key]
+            return (field ?? null) === value
+          })
+          return query
+        },
         not(key, operator, value) { assert.equal(operator, 'is'); filters.push((row) => row[key] != value); return query },
         in(key, values) { filters.push((row) => values.includes(row[key])); return query },
         insert(value) {
@@ -728,7 +737,11 @@ test('original payment replay leaves upgraded editions alone and reconciles ordi
     h.rows.jobs.push({ job_id: line.final_job_id, cart_item_id: line.cart_item_id, job_type: 'final', upgrade_id: randomUUID() })
     if (edition === 'original') assert.equal((await pay()).hasBookMaterials, true)
   }
-  const upgraded = structuredClone(h.rows.jobs)
+  const corrected = addBook('personalised')
+  corrected.final_job_id = randomUUID()
+  h.rows.jobs.push({ job_id: corrected.final_job_id, cart_item_id: corrected.cart_item_id,
+    job_type: 'final', input_snapshot: { correction_source: randomUUID() } })
+  const protectedJobs = structuredClone(h.rows.jobs)
   const result = await pay()
   assert.equal(result.hasBookMaterials, true)
   assert.deepEqual(result.cartItemIds, h.rows.cart_items.map(line => line.cart_item_id))
@@ -736,13 +749,15 @@ test('original payment replay leaves upgraded editions alone and reconciles ordi
   h.rows.templates = [{ template_id: 'story', default_config_path: 'synthetic' }]
   const sibling = addBook('personalised')
   await pay()
-  assert.deepEqual(h.rows.jobs.slice(0, 2), upgraded)
+  assert.deepEqual(h.rows.jobs.slice(0, protectedJobs.length), protectedJobs)
   assert.equal(h.rows.final_jobs.length, 1)
   assert.equal(h.rows.final_jobs[0].job_id, sibling.final_job_id)
   assert.ok(sibling.final_job_id)
   const ordinaryJob = sibling.final_job_id
   sibling.final_job_id = null
   h.rows.jobs.push({ job_id: randomUUID(), cart_item_id: sibling.cart_item_id, job_type: 'final', upgrade_id: randomUUID() })
+  h.rows.jobs.push({ job_id: randomUUID(), cart_item_id: sibling.cart_item_id, job_type: 'final',
+    input_snapshot: { correction_source: randomUUID() } })
   await pay()
   assert.equal(sibling.final_job_id, ordinaryJob)
   assert.equal(h.rows.final_jobs.length, 1)
