@@ -1641,19 +1641,20 @@ export function FinalReviewPanel({
               releaseDisabledReason={releaseDisabledReason}
               printDisabledReason={printDisabledReason}
               onRestore={async () => { await refresh() }}
-              onReopen={async () => {
+              onReopen={async (itemId) => {
                 if (!activeDetail) return
                 const book = activeDetail.finalJob
-                try {
-                  const response = await fetch('/api/admin/final-jobs/' + book.final_job_id + '/reopen', {
-                    method: 'POST', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ revision: book.proof_revision }),
-                  })
-                  const result = await response.json()
-                  if (!response.ok) throw new Error(result.error || 'Unable to reopen proof')
+                const response = await fetch('/api/admin/final-jobs/' + book.final_job_id + '/reopen', {
+                  method: 'POST', headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ revision: book.proof_revision, itemId }),
+                })
+                const result = await response.json().catch(() => null)
+                if (!response.ok || !result?.ok) throw new Error(result?.error || 'Unable to confirm the draft. Retry to check.')
+                if (result.draftId) {
+                  if (selectedJobIdRef.current === book.final_job_id) initialFinalJobIdRef.current = result.draftId
+                  await loadJobs(true)
+                } else {
                   await refresh()
-                } catch (err) {
-                  setError(err instanceof Error ? err.message : 'Could not reopen this proof.')
                 }
               }}
               onReleasePdf={(note,song) => void releaseJob(note,song)}

@@ -158,6 +158,7 @@ function makeHarness() {
     },
   }
   const stubs = {
+    '@/lib/http-response': { noStoreJson: (body, init) => ({ body, status: init?.status ?? 200 }) },
     '@/lib/supabaseAdmin': { supabaseAdmin },
     '@/lib/adminAuth': { requireAdminCustomer: async () => ({ customer_id: 'synthetic-admin' }) },
     '@/lib/order-production-transition-store': { advanceOrdersToProductionAfterPdfRelease: async () => ({promotedOrderIds: []}) },
@@ -714,6 +715,90 @@ test('new purchases honour the artwork switch and replays finish the frozen work
     assert.equal(h.rows.cart_items[0].final_job_id,job.job_id)
     assert.equal(h.writes.filter(write => write.table==='jobs' && write.patch.status==='queued').length,eligible?1:0)
   }
+})
+
+test('only a verified purchase-specific copy can open an independent correction, including after an interrupted copy', async () => {
+  const h = makeHarness()
+  const source = randomUUID()
+  const order = randomUUID()
+  const item = randomUUID()
+  const creation = randomUUID()
+  const job = randomUUID()
+  const root = 'orders/' + order + '/final/books/' + source
+  const pdf = root + '/pdf/' + randomUUID() + '.pdf'
+  const pages = Array.from({ length: 31 }, (_, index) => {
+    const path = root + '/pages/manual/page_' + String(index).padStart(2, '0') + '_' + randomUUID() + '.png'
+    h.objects.set(path, Buffer.from('page ' + index))
+    return { page_index: index, approved_output_path: path }
+  })
+  const assets = {
+    schema_version: 3, asset_layout: 'single-page',
+    pages: h.load('src/lib/final-page-metadata.fixture.ts').createFinalV3Metadata(n => (n + 3) % 31),
+    pdf_composition: { schema_version: 3, mode: 'v3-front-cover-plus-interior-spreads',
+      source_page_count: 31, expected_pdf_page_count: 16, pdf_page_count: 16 },
+  }
+  h.rows.final_proof_releases.push({ final_job_id: source, revision: 1, pages, output_assets: assets, pdf_path: pdf })
+  h.rows.final_jobs.push({ final_job_id: source, job_id: job, order_id: order, cart_item_id: randomUUID(),
+    creation_id: creation, proof_revision: 1, released_at: new Date().toISOString(), pdf_path: pdf })
+  h.rows.jobs.push({ job_id: job, selected_book_type: 'Classic', customer_id: 'customer' })
+  const line = { final_job_id: job, order_id: randomUUID(), creation_id: creation, cart_item_id: item,
+    status: 'ordered', product_type: 'physical', package_type: 'basic', payment_id: 'paid', customer_id: 'customer',
+    orders: { display_id: 'B', order_status: 'paid', payment_id: 'paid', paid_at: new Date().toISOString(), customer_id: 'customer' } }
+  h.rows.cart_items.push(line)
+  h.rows.book_upgrades = [{ cart_item_id: item, expired_at: null }]
+  h.rows.final_print_artifacts = []
+  const open = () => h.route('reopen', source, null, { revision: 1, itemId: item })
+  const choices = await h.load(adminRoute + 'reopen/route.ts').GET(new Request('https://example.test/?revision=1'),
+    { params: Promise.resolve({ finalJobId: source }) })
+  assert.equal(choices.body.choices[0].pending, true)
+  assert.equal((await open()).status, 409)
+  h.rows.book_upgrades = []
+  h.rows.final_print_artifacts.push({ cart_item_id: item, status: 'released' })
+  assert.equal((await open()).status, 409)
+  h.rows.final_print_artifacts = []
+  line.orders.customer_id = 'other'
+  assert.equal((await open()).status, 409)
+  line.orders.customer_id = 'customer'
+  const legacy = 'orders/' + order + '/final/pages/manual/page_01_' + randomUUID() + '.png'
+  h.objects.set(legacy, Buffer.from('manual page'))
+  pages[0].approved_output_path = legacy
+  h.rows.final_job_pages.push({ final_job_id: randomUUID(), page_index: 0, approved_source: 'manual',
+    manual_output_path: legacy, approved_output_path: legacy })
+  assert.equal((await open()).status, 409)
+  h.rows.final_job_pages.push({ final_job_id: source, page_index: 0, approved_source: 'manual',
+    manual_output_path: 'other', approved_output_path: legacy })
+  assert.equal((await open()).status, 409)
+  h.rows.final_job_pages[1].manual_output_path = legacy
+  assert.equal(h.writes.length, 0)
+  let commits = 0
+  h.supabaseAdmin.rpc = async (name, args) => {
+    assert.equal(name, 'open_independent_proof')
+    assert.equal(args.p_item, item)
+    assert.equal(args.p_order, line.order_id)
+    assert.equal(h.writes.length, 32)
+    commits++
+    line.final_job_id = randomUUID()
+    h.rows.final_jobs.push({ job_id: line.final_job_id, final_job_id: args.p_destination, source_final_id: source,
+      source_proof_revision: 1, cart_item_id: item })
+    return { data: args.p_destination }
+  }
+  assert.equal((await open()).status, 503)
+  assert.equal(line.final_job_id, job)
+  assert.equal(h.writes.length, 31)
+  h.objects.set(pdf, Buffer.from('original PDF'))
+  const firstCopy = h.writes[0].copy
+  const saved = h.objects.get(firstCopy)
+  h.objects.set(firstCopy, Buffer.from('wrong bytes'))
+  assert.equal((await open()).status, 409)
+  assert.equal(commits, 0)
+  h.objects.set(firstCopy, saved)
+  const result = await open()
+  assert.equal(result.status, 200)
+  assert.equal((await open()).body.draftId, result.body.draftId)
+  assert.equal(commits, 1)
+  assert.equal(h.writes.length, 32)
+  assert.ok(h.writes.every(write => write.copy.startsWith('orders/' + line.order_id + '/final/books/' + result.body.draftId + '/')))
+  assert.equal(h.objects.get(pdf).toString(), 'original PDF')
 })
 
 test('original payment replay leaves upgraded editions alone and reconciles ordinary siblings', async () => {

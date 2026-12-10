@@ -187,7 +187,7 @@ export async function GET(
   }
 
   let sharedFinal = false
-  if (finalJob.released_at && !finalJob.print_released_at) {
+  if (finalJob.released_at) {
     const links = await supabaseAdmin.from('cart_items').select('cart_item_id').eq('final_job_id',finalJob.job_id)
       .eq('status','ordered').limit(2)
     if (links.error) return jsonNoStore({ error: 'Could not verify order lines' }, { status: 503 })
