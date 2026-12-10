@@ -35,8 +35,14 @@ export async function POST(request: Request, context: { params: Promise<{ finalJ
   if (!Number.isSafeInteger(body?.revision) || body.revision < 1) {
     return noStoreJson({ error: 'Select the published revision' }, { status: 400 })
   }
+  if (!isUuid(finalJobId) || (body.itemId !== undefined && !isUuid(body.itemId))) {
+    return noStoreJson({ error: 'Select a book' }, { status: 400 })
+  }
+  const cleanup = await supabaseAdmin.rpc('retire_unpublished_checkout', {
+    p_source: finalJobId, p_item: body.itemId ?? null,
+  })
+  if (cleanup.error) return correctionError(cleanup.error)
   if (body.itemId !== undefined) {
-    if (!isUuid(finalJobId) || !isUuid(body.itemId)) return noStoreJson({ error: 'Select a book' }, { status: 400 })
     try {
       const draftId = await openIndependentProof(finalJobId.toLowerCase(), body.revision, body.itemId.toLowerCase(), admin.customer_id)
       return noStoreJson({ ok: true, draftId })

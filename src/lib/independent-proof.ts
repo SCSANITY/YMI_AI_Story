@@ -40,11 +40,14 @@ export async function correctionChoices(source: string, revision: number) {
   const ids = items.map(item => item.cart_item_id)
   const [prints, upgrades] = await Promise.all([
     supabaseAdmin.from('final_print_artifacts').select('cart_item_id').in('cart_item_id', ids).eq('status', 'released'),
-    supabaseAdmin.from('book_upgrades').select('cart_item_id').in('cart_item_id', ids).is('expired_at', null),
+    supabaseAdmin.from('book_upgrades').select('cart_item_id,checkout_session_id,created_at').in('cart_item_id', ids).is('expired_at', null),
   ])
   if (prints.error || upgrades.error) throw new Error('Unable to verify purchase status')
   const printed = new Set(prints.data.map(row => row.cart_item_id))
-  const pending = new Set(upgrades.data.map(row => row.cart_item_id))
+  // The write path retires abandoned, never-published reservations using the DB clock.
+  const pending = new Set(upgrades.data.filter(row =>
+    row.checkout_session_id || !(Date.parse(row.created_at) + 31 * 60000 <= Date.now())
+  ).map(row => row.cart_item_id))
   if (book.print_released_at || book.print_status === 'released') printed.add(book.cart_item_id)
   const choices = items.flatMap(item => {
     const order = Array.isArray(item.orders) ? item.orders[0] : item.orders

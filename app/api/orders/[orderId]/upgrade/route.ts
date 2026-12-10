@@ -1,0 +1,36 @@
+import { bookUpgradeCheckout, UpgradeConflict } from '@/lib/book-upgrade-checkout'
+import { checkoutOwnerErrorResponse, requireCheckoutOrderAccess, resolveCheckoutOwner } from '@/lib/checkout-owner'
+import { noStoreJson } from '@/lib/http-response'
+import { isUuid } from '@/lib/validators'
+
+export const runtime = 'nodejs'
+
+export async function POST(request: Request, context: { params: Promise<{ orderId: string }> }) {
+  const launch = process.env.BOOK_UPGRADE_LAUNCH_AT
+  if (!launch || !Number.isFinite(Date.parse(launch)) || Date.parse(launch) > Date.now()) {
+    return noStoreJson({ error: 'upgrade_unavailable' }, 404)
+  }
+  const origin = request.headers.get('origin')
+  if (origin && origin !== new URL(request.url).origin) return noStoreJson({ error: 'forbidden' }, 403)
+  if (request.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') {
+    return noStoreJson({ error: 'invalid_request' }, 400)
+  }
+  const body = await request.json().catch(() => null)
+  const { orderId } = await context.params
+  if (!isUuid(orderId) || !isUuid(body?.itemId) || !['quote','start','cancel'].includes(body.action)) {
+    return noStoreJson({ error: 'invalid_request' }, 400)
+  }
+  try {
+    const owner = await resolveCheckoutOwner(request, { requireCustomer: true })
+    if (!owner) return noStoreJson({ error: 'unauthorized' }, 401)
+    const order = await requireCheckoutOrderAccess(orderId, owner)
+    if (!order.customer_id) return noStoreJson({ error: 'upgrade_unavailable' }, 409)
+    const result = await bookUpgradeCheckout({
+      orderId: order.order_id, itemId: body.itemId, customerId: order.customer_id, launch: new Date(launch).toISOString(),
+    }, body)
+    return noStoreJson(result)
+  } catch (error) {
+    if (error instanceof UpgradeConflict) return noStoreJson({ error: error.message }, 409)
+    return checkoutOwnerErrorResponse(error) ?? noStoreJson({ error: 'upgrade_unavailable' }, 503)
+  }
+}

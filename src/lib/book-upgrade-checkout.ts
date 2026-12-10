@@ -1,0 +1,144 @@
+import 'server-only'
+import type Stripe from 'stripe'
+import { createHash } from 'node:crypto'
+import { convertUsdToCurrency, fromMinorUnit, normalizeCheckoutCurrency, toMinorUnit } from '@/lib/locale-pricing'
+import { getSiteUrl } from '@/lib/site-url'
+import { getStripeServer } from '@/lib/stripe'
+import { supabaseAdmin } from '@/lib/supabaseAdmin'
+
+type Purchase = { orderId: string; itemId: string; customerId: string; launch: string }
+type Reservation = {
+  id: string; session: string | null; createdAt: string; currency: string; amount: number
+}
+type Snapshot = {
+  source: string; revision: number; quantity: number; currency: string; priceVersion: number
+  unitHkdMinor: number; deliveredAt: string
+  active: (Reservation & { unitHkdMinor: number; priceVersion: number }) | null
+}
+type Input = { action: 'quote' | 'start' | 'cancel'; currency?: unknown; version?: unknown; attempt?: unknown }
+
+export class UpgradeConflict extends Error {}
+
+async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabaseAdmin.rpc(name, args)
+  if (error?.code === 'PT409' || (!error && !data)) throw new UpgradeConflict('upgrade_unavailable')
+  if (error) throw new Error('Upgrade request failed')
+  return data
+}
+
+function price(snapshot: Snapshot, requested: unknown) {
+  const { active, quantity } = snapshot
+  const selected = requested ?? active?.currency ?? snapshot.currency
+  const currency = normalizeCheckoutCurrency(selected)
+  if (typeof selected !== 'string' || currency !== selected.toUpperCase()) throw new UpgradeConflict('invalid_currency')
+  if (active && active.currency !== currency) throw new UpgradeConflict('cancel_checkout_first')
+  const unitHkdMinor = active?.unitHkdMinor ?? snapshot.unitHkdMinor
+  const totalHkd = unitHkdMinor * quantity
+  if (!Number.isSafeInteger(totalHkd) || totalHkd <= 0) throw new UpgradeConflict('invalid_price')
+  const usd = fromMinorUnit(totalHkd, 'HKD') / convertUsdToCurrency(1, 'HKD')
+  const totalMinor = active?.amount ?? toMinorUnit(convertUsdToCurrency(usd, currency), currency)
+  if (!Number.isSafeInteger(totalMinor) || totalMinor <= 0) throw new UpgradeConflict('invalid_price')
+  const version = createHash('sha256').update(JSON.stringify([
+    snapshot.source, snapshot.revision, snapshot.deliveredAt, active?.priceVersion ?? snapshot.priceVersion,
+    unitHkdMinor, quantity, currency, totalMinor,
+  ])).digest('hex')
+  return { quantity, unitHkdMinor, currency, totalMinor, version, attempt: active?.id ?? null }
+}
+
+function verifySession(session: Stripe.Checkout.Session, reservation: Reservation) {
+  if (session.metadata?.book_upgrade_id !== reservation.id || session.mode !== 'payment' ||
+      (reservation.session && session.id !== reservation.session) ||
+      session.amount_total !== reservation.amount || session.currency?.toUpperCase() !== reservation.currency) {
+    throw new UpgradeConflict('checkout_mismatch')
+  }
+}
+
+async function closeCheckout(stripe: Stripe, session: Stripe.Checkout.Session, reservation: Reservation) {
+  verifySession(session, reservation)
+  if (session.status === 'open' && session.payment_status === 'unpaid') {
+    await stripe.checkout.sessions.expire(session.id)
+  }
+  const current = await stripe.checkout.sessions.retrieve(session.id, { expand: ['payment_intent'] })
+  verifySession(current, reservation)
+  const intent = current.payment_intent
+  if (current.id !== session.id || current.status !== 'expired' || current.payment_status !== 'unpaid' ||
+      (intent && (typeof intent === 'string' || intent.status !== 'canceled'))) {
+    throw new UpgradeConflict('payment_unresolved')
+  }
+  if (reservation.session) {
+    await rpc('close_unpaid_book_upgrade', { p_upgrade: reservation.id, p_session: current.id })
+  } else {
+    await rpc('close_unbound_book_upgrade', { p_upgrade: reservation.id })
+  }
+}
+
+async function createSession(stripe: Stripe, purchase: Purchase, reservation: Reservation, cutoff: number) {
+  const metadata = { book_upgrade_id: reservation.id }
+  const returnUrl = getSiteUrl() + '/orders/' + purchase.orderId
+  // Freeze every Stripe parameter across retries. Leave a minute for network latency
+  // above Stripe's 30-minute minimum, capped by the absolute payment deadline.
+  const expires = Math.min(Date.parse(reservation.createdAt) + 31 * 60000, cutoff + 30 * 60000)
+  try {
+    return await stripe.checkout.sessions.create({
+      mode: 'payment', adaptive_pricing: { enabled: false },
+      metadata, payment_intent_data: { metadata },
+      success_url: returnUrl, cancel_url: returnUrl,
+      expires_at: Math.floor(expires / 1000),
+      line_items: [{
+        quantity: 1,
+        price_data: {
+          currency: reservation.currency.toLowerCase(), unit_amount: reservation.amount,
+          product_data: { name: 'Hardcover + Voice upgrade' },
+        },
+      }],
+    }, { idempotencyKey: 'book_upgrade_checkout:' + reservation.id })
+  } catch (error) {
+    // A network error, conflict or provider outage can conceal a created session.
+    if (error && typeof error === 'object' && 'type' in error && error.type === 'StripeInvalidRequestError' &&
+        'statusCode' in error && error.statusCode === 400) {
+      await rpc('close_unbound_book_upgrade', { p_upgrade: reservation.id })
+    }
+    throw error
+  }
+}
+
+export async function bookUpgradeCheckout(purchase: Purchase, input: Input) {
+  const scope = {
+    p_order: purchase.orderId, p_item: purchase.itemId, p_customer: purchase.customerId, p_launch: purchase.launch,
+  }
+  const snapshot = await rpc<Snapshot>('read_book_upgrade_quote', scope)
+  const active = snapshot.active
+  if (input.action === 'cancel') {
+    if (!active?.session || active.id !== input.attempt) throw new UpgradeConflict('checkout_changed')
+    const stripe = getStripeServer()
+    await closeCheckout(stripe, await stripe.checkout.sessions.retrieve(active.session), active)
+    return { canceled: true }
+  }
+  const quote = price(snapshot, input.currency)
+  if (input.action === 'quote') return { quote }
+  if (input.action !== 'start' || input.version !== quote.version ||
+      (input.attempt != null && input.attempt !== active?.id)) throw new UpgradeConflict('quote_changed')
+  const cutoff = Date.parse(snapshot.deliveredAt) + 54 * 3600000
+  const stripe = getStripeServer()
+  const reservation = await rpc<Reservation>('reserve_book_upgrade', {
+    ...scope, p_expected: snapshot, p_currency: quote.currency, p_amount: quote.totalMinor,
+  })
+  // An idempotent create can replay the original open response after expiry.
+  const sessionId = reservation.session ?? (await createSession(stripe, purchase, reservation, cutoff)).id
+  const session = await stripe.checkout.sessions.retrieve(sessionId, { expand: ['payment_intent'] })
+  if (session.id !== sessionId) throw new UpgradeConflict('checkout_mismatch')
+  verifySession(session, reservation)
+  if (session.status === 'expired' || session.created * 1000 >= cutoff) {
+    await closeCheckout(stripe, session, reservation)
+    throw new UpgradeConflict('checkout_expired')
+  }
+  if (session.status !== 'open' || session.payment_status !== 'unpaid' || !session.url) {
+    throw new UpgradeConflict('payment_unresolved')
+  }
+  if (!reservation.session) {
+    await rpc('bind_book_upgrade_checkout', {
+      p_upgrade: reservation.id, p_session: session.id, p_created: new Date(session.created * 1000).toISOString(),
+    })
+  }
+  return { url: session.url, attempt: reservation.id }
+}

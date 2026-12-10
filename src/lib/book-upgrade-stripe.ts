@@ -20,9 +20,13 @@ export async function handleUpgradeEvent(stripe: Stripe, event: Stripe.Event): P
   const { data: quote, error } = await supabaseAdmin.from('book_upgrades')
     .select('checkout_session_id,amount_minor,currency,paid_at,expired_at')
     .eq('upgrade_id', upgradeId).maybeSingle()
-  if (error || !quote?.checkout_session_id) throw new Error('Missing bound upgrade session')
-  const session = await stripe.checkout.sessions.retrieve(quote.checkout_session_id, { expand: ['payment_intent'] })
-  if (session.id !== quote.checkout_session_id || session.metadata?.book_upgrade_id !== upgradeId ||
+  if (error || !quote) throw new Error('Missing upgrade quote')
+  // A create interrupted before binding can still emit a signed expiry event.
+  // Never infer a successful payment binding from that event.
+  const sessionId = quote.checkout_session_id ?? (event.type === 'checkout.session.expired' ? event.data.object.id : null)
+  if (!sessionId) throw new Error('Missing bound upgrade session')
+  const session = await stripe.checkout.sessions.retrieve(sessionId, { expand: ['payment_intent'] })
+  if (session.id !== sessionId || session.metadata?.book_upgrade_id !== upgradeId ||
       session.livemode !== event.livemode || session.mode !== 'payment' ||
       session.amount_total !== quote.amount_minor || session.currency?.toUpperCase() !== quote.currency) {
     throw new Error('Mismatched upgrade session')
@@ -35,7 +39,9 @@ export async function handleUpgradeEvent(stripe: Stripe, event: Stripe.Event): P
     const failed = event.type === 'checkout.session.async_payment_failed' && session.status === 'complete' &&
       intent && typeof intent !== 'string' && intent.status === 'canceled'
     if (session.payment_status !== 'unpaid' || !(expired || failed)) throw new Error('Upgrade payment is unresolved')
-    const closed = await supabaseAdmin.rpc('close_unpaid_book_upgrade', { p_upgrade: upgradeId, p_session: session.id })
+    const closed = quote.checkout_session_id
+      ? await supabaseAdmin.rpc('close_unpaid_book_upgrade', { p_upgrade: upgradeId, p_session: session.id })
+      : await supabaseAdmin.rpc('close_unbound_book_upgrade', { p_upgrade: upgradeId })
     if (closed.error || closed.data !== true) throw new Error('Could not close unpaid upgrade')
     return true
   }

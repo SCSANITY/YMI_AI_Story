@@ -17,7 +17,7 @@ function fixture() {
   const quote = { checkout_session_id: session.id, amount_minor: 20000, currency: 'HKD' }
   const stripe = new Stripe('sk_test_local_fixture')
   stripe.checkout.sessions.retrieve = async id => {
-    assert.equal(id, quote.checkout_session_id)
+    assert.equal(id, session.id)
     return session
   }
   const db = {
@@ -103,6 +103,15 @@ test('only confirmed unpaid expiry closes a reservation', async () => {
   h.session.payment_intent = null
   assert.equal((await expire()).status, 200)
   assert.equal(h.calls.at(-1).name, 'close_unpaid_book_upgrade')
+})
+
+test('signed expiry recovers an unpublished Checkout without admitting an unbound payment', async () => {
+  const h = fixture()
+  h.quote.checkout_session_id = null
+  assert.equal((await h.send()).status, 500)
+  Object.assign(h.session, { status: 'expired', payment_status: 'unpaid', payment_intent: null })
+  assert.equal((await h.send('checkout.session.expired', h.session)).status, 200)
+  assert.equal(h.calls.at(-1).name, 'close_unbound_book_upgrade')
 })
 
 test('failed settlement never dispatches, uncertain mail acceptance is not retried', async () => {

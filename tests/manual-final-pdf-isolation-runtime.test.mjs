@@ -35,6 +35,7 @@ function makeHarness() {
   const ok = (data) => ({ data, error: null })
   const supabaseAdmin = {
     async rpc(name, args) {
+      if (name === 'retire_unpublished_checkout') return ok(null)
       if (name === 'set_order_book_progress') {
         assert.ok(rows.orders.some(order => order.order_id === args.p_order_id))
         return ok('confirmed')
@@ -752,6 +753,12 @@ test('only a verified purchase-specific copy can open an independent correction,
     { params: Promise.resolve({ finalJobId: source }) })
   assert.equal(choices.body.choices[0].pending, true)
   assert.equal((await open()).status, 409)
+  h.rows.book_upgrades[0].created_at = new Date(Date.now() - 32 * 60000).toISOString()
+  const recheck = () => h.load(adminRoute + 'reopen/route.ts').GET(new Request('https://example.test/?revision=1'),
+    { params: Promise.resolve({ finalJobId: source }) })
+  assert.equal((await recheck()).body.choices[0].pending, false)
+  h.rows.book_upgrades[0].checkout_session_id = 'still-bound'
+  assert.equal((await recheck()).body.choices[0].pending, true)
   h.rows.book_upgrades = []
   h.rows.final_print_artifacts.push({ cart_item_id: item, status: 'released' })
   assert.equal((await open()).status, 409)
@@ -772,6 +779,11 @@ test('only a verified purchase-specific copy can open an independent correction,
   assert.equal(h.writes.length, 0)
   let commits = 0
   h.supabaseAdmin.rpc = async (name, args) => {
+    if (name === 'retire_unpublished_checkout') {
+      assert.equal(args.p_item, item)
+      assert.equal(args.p_source, source)
+      return { error: null }
+    }
     assert.equal(name, 'open_independent_proof')
     assert.equal(args.p_item, item)
     assert.equal(args.p_order, line.order_id)
