@@ -24,6 +24,7 @@ import type { purchasedLineEdition } from '@/lib/package-pricing'
 import { SITE_URL } from '@/lib/seo'
 import { LogisticsUpdateEmail } from '@/components/emails/LogisticsUpdateEmail'
 import { PrintReleasedEmail, PRINT_RELEASED_SUBJECT } from '@/components/emails/PrintReleasedEmail'
+import { BookUpgradeEmail, BOOK_UPGRADE_SUBJECT } from '@/components/emails/BookUpgradeEmail'
 import { CheckoutCurrency, normalizeCheckoutCurrency } from '@/lib/locale-pricing'
 import {
   buildSupportReplyEmailText,
@@ -243,6 +244,28 @@ async function sendEmail({
   }
 
   return response
+}
+
+export async function sendClaimedUpgradeNotice(params: {
+  to: string; orderId: string; itemId: string; bookTitle: string; amount: string; idempotencyKey: string
+}) {
+  const sender = resolveSender('EMAIL_FROM_DELIVERY')
+  if (!sender.isValid) throw new EmailNotAcceptedError('Delivery mailbox is not configured')
+  let recordingUrl: string
+  try {
+    const path = await issueOrderMaterialLink(params.orderId, [params.itemId])
+    recordingUrl = buildAbsoluteUrl(path) || SITE_URL + path
+  } catch {
+    throw new EmailNotAcceptedError('Could not prepare the recording link')
+  }
+  const response = await sendEmail({
+    to: params.to, from: sender.normalizedValue, idempotencyKey: params.idempotencyKey,
+    subject: BOOK_UPGRADE_SUBJECT,
+    react: <BookUpgradeEmail bookTitle={params.bookTitle} amount={params.amount} recordingUrl={recordingUrl} />,
+  })
+  const id = response.data?.id || (response as { id?: string }).id
+  if (!id) throw new Error('Unable to confirm upgrade email receipt')
+  return id
 }
 
 // This event was reserved by the release transaction and claimed by the dispatcher.

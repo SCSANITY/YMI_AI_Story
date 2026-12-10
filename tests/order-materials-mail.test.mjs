@@ -19,7 +19,7 @@ function mailHarness(skip=false,voiceReady=false,names=['Alston'],originalFormat
     '@/components/emails/PrintReleasedEmail':{PRINT_RELEASED_SUBJECT:'Your YMI Story Book Is Approved!',PrintReleasedEmail:()=>null},
     '@/lib/order-materials-server':{
       loadTrustedOrderMaterials:async id=>{reads.push(['read',id]);return {items:names.map((name,index)=>({cart_item_id:'synthetic-line-'+index,child_name:name,...(originalFormat && {edition}),package_type:originalFormat ?? 'supreme',voice_ready:voiceReady,can_submit_voice:true,can_edit_dedication:true}))}},
-      issueOrderMaterialLink:async id=>{reads.push(['issue',id]);return `/orders/${id}/materials#token=${model}`},
+      issueOrderMaterialLink:async (id,items)=>{reads.push(['issue',id,Array.from(items)]);return `/orders/${id}/materials#token=${model}`},
     },
     '@/lib/locale-pricing':{normalizeCheckoutCurrency:()=> 'USD'},
     '@/lib/emailEvents':{
@@ -44,6 +44,16 @@ function mailHarness(skip=false,voiceReady=false,names=['Alston'],originalFormat
   return {api:fixtureModule.exports,events,sent,reads,logs,model}
 }
 const input={to:'synthetic@example.test',orderId:'synthetic-order',total:89,items:[]}
+test('upgrade confirmation issues one private grant for the upgraded book', async () => {
+  const h = mailHarness()
+  const idempotencyKey = 'book_upgrade_confirmed:upgrade'
+  await h.api.sendClaimedUpgradeNotice({ ...input, itemId:'book-a', bookTitle:'Lantern', amount:'HKD 200.00', idempotencyKey })
+  assert.deepEqual(h.reads, [['issue', input.orderId, ['book-a']]])
+  assert.equal(h.sent[0].to, input.to)
+  assert.equal(h.sent[0].options.idempotencyKey, idempotencyKey)
+  assert.equal(h.sent[0].react.props.recordingUrl, 'https://example.test/orders/synthetic-order/materials#token=' + h.model)
+  assert.equal(JSON.stringify([h.events,h.logs]).includes(h.model), false)
+})
 test('claimed print notice reaches the mail provider with its order, recipient and per-book key',async()=>{
   const h=mailHarness()
   const id=await h.api.sendClaimedPrintNotice({...input,firstName:'Alex',bookTitle:'The Lantern Trail',idempotencyKey:'print_released:book-a'})
