@@ -4,14 +4,20 @@ import test from 'node:test'
 import vm from 'node:vm'
 import ts from 'typescript'
 import React from 'react'
-import {loadUi} from './helpers/preview-uiux-harness.mjs'
+import {hookHarness, loadUi, uiText} from './helpers/preview-uiux-harness.mjs'
 import { readFileSync } from 'node:fs'
 
 const materialHelpers=loadUi('src/lib/order-materials-client.ts',{'@/lib/userAssetsStorage':loadUi('src/lib/userAssetsStorage.ts')})
 function mailHarness(skip=false,voiceReady=false,names=['Alston'],originalFormat=null,edition='original') {
   const events=[],sent=[],reads=[],logs=[],fixtureModule={exports:{}}
   const model='a'.repeat(43)
+  const env = {RESEND_API_KEY:'synthetic-test-value',NEXT_PUBLIC_SITE_URL:'https://example.test',EMAIL_FROM_ORDERS:'orders@example.test'}
+  const globals = {process:{env},URL,URLSearchParams,Buffer}
+  const links = loadUi('src/lib/book-upgrade-link.ts',{'server-only':{},'node:crypto':cryptoModule},globals)
   const injections={
+    '@/lib/book-upgrade-link':links,
+    '@/lib/pdf-delivery-link':loadUi('src/lib/pdf-delivery-link.ts',{},globals),
+    '@/lib/order-email-subjects':loadUi('src/lib/order-email-subjects.ts'),
     '@/lib/release-template-snapshot':{releaseRenderNote:async note=>note},
     '@/lib/order-materials':loadUi('src/lib/order-materials.ts',{'@/lib/validators':{},'@/lib/dedication':{}}),
     react:React,'@/lib/order-materials-client':materialHelpers,
@@ -31,7 +37,7 @@ function mailHarness(skip=false,voiceReady=false,names=['Alston'],originalFormat
     compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React,esModuleInterop:true},
   }).outputText,{
     module:fixtureModule,exports:fixtureModule.exports,
-    process:{env:{RESEND_API_KEY:'synthetic-test-value',NEXT_PUBLIC_SITE_URL:'https://example.test',EMAIL_FROM_ORDERS:'orders@example.test'}},
+    process:{env},
     console:{info:(...value)=>logs.push(value),error:(...value)=>logs.push(value),warn:(...value)=>logs.push(value)},
     require(name){
       if (Object.hasOwn(injections,name)) return injections[name]
@@ -41,7 +47,7 @@ function mailHarness(skip=false,voiceReady=false,names=['Alston'],originalFormat
       throw new Error('Unexpected mail dependency:'+name)
     },
   })
-  return {api:fixtureModule.exports,events,sent,reads,logs,model}
+  return {api:fixtureModule.exports,events,sent,reads,logs,model,env,links}
 }
 const input={to:'synthetic@example.test',orderId:'synthetic-order',total:89,items:[]}
 test('upgrade confirmation issues one private grant for the upgraded book', async () => {
@@ -149,4 +155,51 @@ test('personalised PDF confirmation sends the receipt without issuing a material
   assert.equal(h.sent[0].react.props.pdfOnly,true)
   assert.equal(h.sent[0].react.props.materialNotice,undefined)
   assert.deepEqual(h.reads.map(([action])=>action),['read'])
+})
+
+test('an emailed proof opens on a fresh device and Checkout return waits for settlement', async () => {
+  const h = mailHarness()
+  h.env.BOOK_UPGRADE_LAUNCH_AT = '2020-01-01T00:00:00Z'
+  h.env.BOOK_UPGRADE_LINK_SECRET = cryptoModule.randomBytes(32).toString('hex')
+  const orderId = cryptoModule.randomUUID(), itemId = cryptoModule.randomUUID(), source = cryptoModule.randomUUID()
+  const payload = Buffer.from(JSON.stringify({exp:2000000000})).toString('base64url')
+  await h.api.sendOrderDeliveryEmail({ ...input, orderId, itemId, finalJobId:source, proofRevision:2,
+    downloadUrl:'https://storage.example.test/pdf?token=x.'+payload+'.x', bookFormat:'basic',
+    upgradeOffer:{title:'Lantern',quantity:1,amount:'HK$200'} })
+  const href = h.sent[0].react.props.voiceUpgradeUrl
+  const back = new URL('/orders/'+orderId+'/upgrade?item='+itemId+'&result=success',href)
+  let settled = false, requests = 0
+  async function open(url, store) {
+    const location = {href:url}
+    const page = hookHarness('app/orders/[orderID]/upgrade/UpgradeReview.tsx','UpgradeReview',{
+      stubs:{'./UpgradeEntry':{ReviewClock:()=>null}},
+      globals:{URL,URLSearchParams,location,
+        history:{replaceState(_state,_title,next){location.href=next.href}},
+        sessionStorage:{getItem:k=>store.get(k),removeItem:k=>store.delete(k),setItem:(k,v)=>store.set(k,v)},
+        async fetch(path,options){
+          requests++
+          const body = JSON.parse(options.body)
+          assert.equal(path,'/api/orders/'+orderId+'/upgrade')
+          assert.equal(body.action,'review')
+          assert.equal(body.itemId,itemId)
+          assert.deepEqual({...h.links.verifyUpgradeLink(orderId,itemId,body.grant)},{source,revision:2})
+          return Response.json({status:settled?'paid':'available',title:'Lantern',deliveredAt:new Date().toISOString(),
+            quote:{quantity:1,currency:'HKD',totalMinor:20000,unitHkdMinor:20000}})
+        }},
+    })
+    page.render({orderId})
+    await new Promise(resolve=>setImmediate(resolve))
+    const text = uiText(page.render())
+    page.unmount()
+    assert.equal(new URL(location.href).hash,'')
+    return text
+  }
+  const first = new Map(), second = new Map()
+  assert.match(await open(href,first),/Continue to payment/)
+  assert.match(await open(back.href,first),/Confirming your payment/)
+  assert.match(await open(back.href,second),/reopen your upgrade link/i)
+  assert.equal(requests,2)
+  settled = true
+  assert.match(await open(href,second),/upgrade is confirmed/i)
+  assert.match(await open(back.href,first),/upgrade is confirmed/i)
 })
