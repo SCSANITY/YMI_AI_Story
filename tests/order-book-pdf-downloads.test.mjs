@@ -76,7 +76,14 @@ test('only the upgraded purchase can keep its delivered PDF until Voice release'
   const readsBeforeRelease = lookups
   job.review_status = 'released'
   job.pdf_path = 'orders/reorder/final/books/voice/pdf/' + file
+  job.proof_revision = 2
+  job.prints = [
+    {cart_item_id:'line',proof_revision:1,status:'released'},
+    {cart_item_id:'line',proof_revision:2,status:'uploaded'},
+    {cart_item_id:'sibling',proof_revision:2,status:'released'},
+  ]
   const current = (await load([job.job_id], [line])).get(job.job_id)
+  assert.deepEqual([...current.releasedLines], ['sibling'])
   assert.equal(current.pdfPath, job.pdf_path)
   assert.equal(current.hardcoverSource, undefined)
   assert.equal(lookups, readsBeforeRelease)

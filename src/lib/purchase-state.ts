@@ -13,6 +13,7 @@ type PurchaseState = 'purchased' | 'refunded' | 'unpurchased'
 type ReleasedFinalPdfAsset = {
   finalJobId: string
   printReleased: boolean
+  releasedLines?: ReadonlySet<string>
   hardcoverSource?: boolean
   creationId: string | null
   orderId: string
@@ -152,7 +153,7 @@ export async function loadReleasedFinalPdfAssetsByJobId(
 
   const { data: finalJobs, error: finalJobsError } = await supabaseAdmin
     .from('final_jobs')
-    .select('job_id, final_job_id, upgrade_id, order_id, cart_item_id, creation_id, pdf_path, review_status, released_at, print_status, print_released_at')
+    .select('job_id,final_job_id,upgrade_id,order_id,cart_item_id,creation_id,pdf_path,review_status,released_at,print_status,print_released_at,proof_revision,prints:final_print_artifacts!final_print_artifacts_final_job_id_fkey(cart_item_id,proof_revision,status)')
     .in('job_id', uniqueJobIds)
 
   if (finalJobsError) {
@@ -184,6 +185,10 @@ export async function loadReleasedFinalPdfAssetsByJobId(
     const { order_id: orderId, final_job_id: finalJobId, cart_item_id: cartItemId } = finalJob
     if (!await ownsReleasedPdf(finalJob, pdfPath)) continue
     assetsByJobId.set(jobId, { finalJobId, orderId, cartItemId, creationId: finalJob.creation_id, pdfPath,
+      releasedLines: new Set((finalJob.prints ?? [])
+        .filter((row: { status: string; proof_revision: number }) =>
+          row.status === 'released' && row.proof_revision === finalJob.proof_revision)
+        .map((row: { cart_item_id: string }) => row.cart_item_id)),
       printReleased: Boolean(finalJob.print_released_at || finalJob.print_status === 'released'),
     })
   }

@@ -23,6 +23,7 @@ export type OrderGroup = AdminOrderView
 export const READONLY_GROUPS = READONLY_ADMIN_ORDER_VIEWS
 
 export type OrderBook = {
+  upgrade?: import('@/lib/order-upgrade-payment').PaidUpgrade & { reference:string; stage?:string }
   personalisation?: import('@/lib/personalized-book-title').PersonalisationLabel | null
   itemId: string
   title: string
@@ -36,6 +37,7 @@ export type OrderBook = {
 }
 
 export type OrderRow = {
+  originalPaymentRef?:string | null
   order_id: string
   display_id: string | null
   book_progress?: string | null

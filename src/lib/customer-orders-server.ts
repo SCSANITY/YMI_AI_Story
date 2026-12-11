@@ -1,4 +1,5 @@
 import 'server-only'
+import { paidTotals, paidUpgrade } from '@/lib/order-upgrade-payment'
 import { readGiftOrderAmounts } from '@/lib/christmas-gift-pricing'
 import { isGiftCreation, scopedSongPath } from '@/lib/gift-song'
 
@@ -64,6 +65,7 @@ const CUSTOMER_ORDER_SELECT = `
     package_type,
     quantity,
     price_at_purchase,
+    book_upgrades(currency,amount_minor,paid_at),
     creations:creations (
       creation_id,
       template_id,
@@ -211,7 +213,8 @@ export async function loadCustomerOrders(options: LoadCustomerOrdersOptions) {
     if (!matchesBook || (asset.hardcoverSource && (asset.orderId !== orderId || asset.cartItemId !== item.cart_item_id))) continue
     if (!asset.hardcoverSource) publishedLines.add(item.cart_item_id)
     // A reusable customer PDF does not establish print release for a repeat purchase.
-    if (asset.orderId === orderId && asset.cartItemId === item.cart_item_id && asset.printReleased) {
+    if (asset.releasedLines?.has(item.cart_item_id) ||
+        (asset.orderId === orderId && asset.cartItemId === item.cart_item_id && asset.printReleased)) {
       printedLines.add(item.cart_item_id)
     }
     if (!options.reference) continue
@@ -283,6 +286,7 @@ export async function loadCustomerOrders(options: LoadCustomerOrdersOptions) {
         cart_item_id: item.cart_item_id,
         creation_id: item.creation_id,
         package_type: item.package_type ?? null,
+        upgrade: paidUpgrade(item.book_upgrades),
         quantity,
         price_at_purchase: item.price_at_purchase ?? null,
         display_unit_price: displayUnitPrice,
@@ -301,6 +305,7 @@ export async function loadCustomerOrders(options: LoadCustomerOrdersOptions) {
       }
     })
 
+    const settledUpgrades = detailedItems.flatMap(item => item.upgrade ? [item.upgrade] : [])
     const purchasedItems = items.filter(item => item.status === 'ordered')
     const pdfOrderStage = digitalOrderIds.has(order.order_id)
       ? digitalOrderStage(order.order_status, order.book_progress, purchasedItems.every(item => publishedLines.has(item.cart_item_id)))
@@ -325,6 +330,7 @@ export async function loadCustomerOrders(options: LoadCustomerOrdersOptions) {
       created_at: order.created_at,
       email: order.email ?? null,
       total: displayTotal,
+      paid_totals: payment && settledUpgrades.length ? paidTotals(payment.amount,displayCurrency,settledUpgrades) : undefined,
       checkout_currency: checkoutCurrency,
       discount_amount_usd: Number(order.discount_amount_usd ?? 0),
       shipping_discount_amount_usd: Number(order.shipping_discount_amount_usd ?? 0),
@@ -381,6 +387,7 @@ export function toCustomerOrderSummary(order: CustomerOrderReadModel) {
     pdf_order_stage: order.pdf_order_stage,
     created_at: order.created_at,
     total: order.total,
+    paid_totals: order.paid_totals,
     display_currency: order.display_currency,
     item_count: order.item_count,
     cover_url: order.cover_url,

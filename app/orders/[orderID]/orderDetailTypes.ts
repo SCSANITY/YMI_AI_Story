@@ -4,6 +4,7 @@ import type { ShippingDetails } from '@/lib/order-shipping'
 import type { OrderProgress } from '@/lib/order-progress'
 
 export type OrderItem = {
+  upgrade?: import('@/lib/order-upgrade-payment').PaidUpgrade | null
   cart_item_id: string
   final_song_url?: string | null
   final_pdf_url?: string | null
@@ -35,6 +36,7 @@ export type OrderDetail = {
   created_at?: string | null
   email?: string | null
   cover_url?: string | null
+  paid_totals?: import('@/lib/order-upgrade-payment').PaidAmount[]
   total?: number
   final_pdf_url?: string | null
   display_currency?: CheckoutCurrency

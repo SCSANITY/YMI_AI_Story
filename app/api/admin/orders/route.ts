@@ -1,3 +1,4 @@
+import { paidUpgrade } from '@/lib/order-upgrade-payment'
 import { normalizePurchasePackageType } from '@/lib/purchase-configuration'
 import { purchasedLineEdition } from '@/lib/package-pricing'
 import { templateStorageUrl } from '@/lib/book-catalog'
@@ -30,6 +31,7 @@ const ORDER_SELECT = `
   book_progress_manual,
   book_release_counts,
   payment_id,
+  payment:payments!orders_payment_id_fkey(provider_ref),
   customer_id,
   email,
   created_at,
@@ -118,7 +120,7 @@ export async function GET(request: Request) {
     return jsonNoStore({ error: error.message }, { status: 500 })
   }
 
-  type OrderResult = { book_release_counts: BookReleaseCounts; book_progress: string | null; order_id: string; customer_id: string | null; order_status: string; shipping_address: unknown }
+  type OrderResult = { payment:{provider_ref:string|null}|null; book_release_counts: BookReleaseCounts; book_progress: string | null; order_id: string; customer_id: string | null; order_status: string; shipping_address: unknown }
   const orders = (data ?? []) as unknown as OrderResult[]
   const orderIds = orders.map((order) => String(order.order_id))
   const customerIds = Array.from(
@@ -154,7 +156,7 @@ export async function GET(request: Request) {
   if (orderIds.length > 0) {
     const { data: cartItems, error: cartItemsError } = await supabaseAdmin
       .from('cart_items')
-      .select('cart_item_id, order_id, creation_id, final_job_id, product_type, package_type, quantity, creations:creations(template_id, customize_snapshot, templates:templates(name,cover_image_path))')
+      .select('cart_item_id, order_id, creation_id, final_job_id, product_type, package_type, quantity, book_upgrades(currency,amount_minor,paid_at,payment_ref), creations:creations(template_id, customize_snapshot, templates:templates(name,cover_image_path))')
       .in('order_id', orderIds)
       .eq('status', 'ordered')
 
@@ -174,7 +176,10 @@ export async function GET(request: Request) {
       }
       const creation = Array.isArray(item.creations) ? item.creations[0] : item.creations
       const template = Array.isArray(creation?.templates) ? creation.templates[0] : creation?.templates
+      const upgrade = paidUpgrade(item.book_upgrades)
+      const paid = item.book_upgrades?.find(row => row.paid_at)
       bookByItem.set(normalizedItem.cart_item_id, {
+        ...(upgrade && paid ? {upgrade:{...upgrade,reference:paid.payment_ref}} : {}),
         itemId: normalizedItem.cart_item_id,
         personalisation: bookPersonalisationLabel(creation),
         title: resolveFinalJobDisplayTitle({ creations: creation }),
@@ -193,23 +198,25 @@ export async function GET(request: Request) {
     }
   }
 
-  const reviewByGeneration = new Map<string, { id: string; creation: string | null; order: string; line: string | null; upgraded:boolean; dueAt: number | null }>()
-  const printedItems = new Set<string>()
+  const reviewByGeneration = new Map<string, { id: string; creation: string | null; order: string; line: string | null; upgraded:boolean; pdfReady:boolean; dueAt: number | null }>()
+  const printedItems = new Map<string, Set<string>>()
   if (linkedGenerationJobIds.size > 0) {
-    const prints = await supabaseAdmin.from('final_print_artifacts').select('cart_item_id')
-      .in('cart_item_id',Array.from(bookByItem.keys())).eq('status','released')
-    if (prints.error) return jsonNoStore({error:'Could not verify book print releases'},503)
-    for (const row of prints.data ?? []) printedItems.add(row.cart_item_id)
     const { data: jobRows, error: finalJobsError } = await supabaseAdmin
       .from('final_jobs')
-      .select('final_job_id, upgrade_id, job_id, order_id, cart_item_id, creation_id, released_at,email_sent_at,proof_draft_open,pdf_only,print_released_at,print_status')
+      .select('final_job_id, upgrade_id, job_id, order_id, cart_item_id, creation_id, released_at,email_sent_at,proof_draft_open,pdf_only,print_released_at,print_status,proof_revision,prints:final_print_artifacts!final_print_artifacts_final_job_id_fkey(cart_item_id,proof_revision,status)')
       .in('job_id', Array.from(linkedGenerationJobIds))
 
     if (finalJobsError) {
       return jsonNoStore({ error: finalJobsError.message }, { status: 500 })
     }
     for (const job of jobRows ?? []) {
-      reviewByGeneration.set(job.job_id, { id: job.final_job_id, creation: job.creation_id, order: job.order_id, line: job.cart_item_id, upgraded:!!job.upgrade_id, dueAt: proofReplyDueAt(job) })
+      const released = new Set<string>()
+      if (job.print_released_at || job.print_status === 'released') released.add(job.cart_item_id)
+      for (const artifact of job.prints ?? []) {
+        if (artifact.status === 'released' && artifact.proof_revision === job.proof_revision) released.add(artifact.cart_item_id)
+      }
+      printedItems.set(job.job_id, released)
+      reviewByGeneration.set(job.job_id, { id: job.final_job_id, creation: job.creation_id, order: job.order_id, line: job.cart_item_id, upgraded:!!job.upgrade_id, pdfReady:!!job.released_at && !job.proof_draft_open, dueAt: proofReplyDueAt(job) })
     }
   }
 
@@ -219,6 +226,7 @@ export async function GET(request: Request) {
     const cartItems = cartItemsByOrderId.get(orderId) ?? []
     return {
       ...order,
+      originalPaymentRef:order.payment?.provider_ref,
       customer_display_name: customer?.display_name ?? null,
       customer_account_email: customer?.email ?? null,
       production_progress: aggregateAdminOrderProgress(cartItems, order.book_release_counts),
@@ -228,11 +236,16 @@ export async function GET(request: Request) {
         const original = review?.order === orderId && review.line === item.cart_item_id
         const matchesLine = Boolean(review && (review.creation ? review.creation === item.creation_id : original) &&
           (!review.upgraded || original))
+        const printed = !!item.generation_job_id && printedItems.get(item.generation_job_id)?.has(item.cart_item_id)
+        const book = bookByItem.get(item.cart_item_id)!
         return {
-          ...bookByItem.get(item.cart_item_id)!,
+          ...book,
+          ...(book.upgrade ? {upgrade:{...book.upgrade,stage:
+            !matchesLine || !review?.upgraded ? 'Check production link' : printed
+              ? 'Released for print' : review.pdfReady ? 'Voice PDF released' : 'Preparing Voice PDF'}} : {}),
           ...(matchesLine && review?.upgraded ? {edition:'supreme' as const} : {}),
           finalJobId: matchesLine && review ? review.id : null,
-          replyDueAt: matchesLine && !printedItems.has(item.cart_item_id) && item.product_type === 'physical' ? review?.dueAt : null,
+          replyDueAt: matchesLine && !printed && item.product_type === 'physical' ? review?.dueAt : null,
           needsLineCheck: Boolean(review) && !matchesLine,
         }
       }),

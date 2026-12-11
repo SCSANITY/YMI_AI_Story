@@ -15,10 +15,10 @@ function load(path,injections={},globals={}) {
  return mod.exports
 }
 
-function reader({fail=false, releases=[], orderStatus='paid', lineStatuses=['ordered','ordered'], digital=[], signingAvailable=true, bookProgress=null}={}) {
+function reader({fail=false, releases=[], orderStatus='paid', lineStatuses=['ordered','ordered'], upgrades={}, digital=[], signingAvailable=true, bookProgress=null}={}) {
  const queries=[]
  const order={order_id:'order-a',customer_id:'owner-a',order_status:orderStatus,book_progress:bookProgress,payment_id:'payment-a',checkout_currency:'USD',
-  cart_items:['one','two'].map((id,index)=>({cart_item_id:id,creation_id:'creation-'+id,final_job_id:'final-'+id,status:lineStatuses[index],product_type:digital.includes(id)?'ebook':'physical',package_type:digital.includes(id)?'digital':'supreme',quantity:1,price_at_purchase:89,
+  cart_items:['one','two'].map((id,index)=>({cart_item_id:id,book_upgrades:upgrades[id],creation_id:'creation-'+id,final_job_id:'final-'+id,status:lineStatuses[index],product_type:digital.includes(id)?'ebook':'physical',package_type:digital.includes(id)?'digital':'supreme',quantity:1,price_at_purchase:89,
    creations:{creation_id:'creation-'+id,template_id:'story-'+id,preview_job_id:'job-'+id,templates:{name:'Book '+id}}}))}
  const supabaseAdmin={from(table){
   const q={table,filters:[]};queries.push(q)
@@ -40,6 +40,9 @@ function reader({fail=false, releases=[], orderStatus='paid', lineStatuses=['ord
  }}
  const signed=[]
  const api=load('src/lib/customer-orders-server.ts',{
+  '@/lib/order-upgrade-payment':load('src/lib/order-upgrade-payment.ts',{
+   './locale-pricing':load('src/lib/locale-pricing.ts',{'@/lib/i18n-config':{DEFAULT_EXCHANGE_RATES:{}}})
+  }),
   'server-only':{},'@/lib/supabaseAdmin':{supabaseAdmin},
   '@/lib/christmas-gift-pricing':{readGiftOrderAmounts:()=>null},
   '@/lib/order-shipping-server':{readOrderShippingDetails:()=>{throw Error('Unexpected shipping read')}},
@@ -296,4 +299,16 @@ test('shipment precheck omits only the original line actually printed with stand
  assert.equal(ready.queries.some(q=>q.table==='signature_voice_narration_tracks'),false)
  const sibling=voiceReader({original:true,printed:['other-line']})
  await assert.rejects(sibling.fulfillment.stampSignatureVoiceShipmentIntegrity({orderId:'order-a',adminCustomerId:'admin'}),/incomplete/)
+})
+
+test('upgrade receipts belong to their purchase line and preserve each paid currency', async () => {
+ const paid = {paid_at:'2026-12-11T01:00:00Z',currency:'JPY',amount_minor:4000}
+ for (const [currency, expected] of [['USD',[['USD',21800]]], ['JPY',[['USD',17800],['JPY',4000]]]]) {
+  const r = reader({upgrades:{one:[{...paid,paid_at:null}],two:[{...paid,currency}]}})
+  const {orders:[order]} = await r.loadCustomerOrders({reference:{column:'order_id',value:'order-a'}})
+  assert.equal(order.items[0].upgrade,null)
+  assert.equal(order.items[1].upgrade.minor,4000)
+  assert.deepEqual(Array.from(order.paid_totals,x=>[x.currency,x.minor]),expected)
+  assert.equal(order.total,178)
+ }
 })

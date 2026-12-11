@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { AdminAnchoredPopover } from '@/components/admin/AdminAnchoredPopover'
 import { ArrowUpRight, BookOpen, ChevronDown, ChevronRight, Mail, Phone } from 'lucide-react'
 import styles from './OrderDetails.module.css'
+import { formatPaidAmount } from '@/lib/order-upgrade-payment'
 import { isPdfOnlyOrder, type OrderBook, type OrderRow } from './types'
 
 export const editionName = { digital: 'PDF only', softcover: 'Softcover', basic: 'Hardcover', supreme: 'Hardcover + Voice' } as const
@@ -26,6 +27,11 @@ function BookLine({ book, orderId, now }: { book: OrderBook; orderId?: string; n
       <img src={book.cover} loading="lazy" alt="" className="h-10 w-10 rounded-lg object-cover" />
     ) : <BookOpen aria-hidden className="h-10 w-10 rounded-lg bg-[var(--admin-panel-2)] p-2" />}
     <div className="min-w-24 flex-1 text-sm"><strong>{book.title}</strong>{now !== undefined && (book.replyDueAt ?? Infinity) <= now && <small className="block text-xs font-semibold text-amber-800">Reply check due</small>}<div className="text-xs text-[var(--admin-muted)]">{book.personalisation && <>{book.personalisation} · </>}{book.edition ? editionName[book.edition] : 'Book'} × {book.quantity}</div></div>
+    {orderId && book.upgrade && <dl className="w-full space-y-1 text-xs text-[var(--admin-muted)]">
+      <div><dt className="inline font-semibold">Hardcover → Hardcover + Voice</dt><dd>Paid {formatPaidAmount(book.upgrade)} · {orderTime(book.upgrade.paidAt)}</dd></div>
+      <div><dt className="inline">Production · </dt><dd className="inline">{book.upgrade.stage}</dd></div>
+      <div className="break-all"><dt className="inline">Upgrade transaction · </dt><dd className="inline">{book.upgrade.reference}</dd></div>
+    </dl>}
     {orderId && (book.finalJobId ? <div className={styles.bookActions}>
       <a href={href('pdf')} aria-label={`Open PDF for ${book.title}`}>PDF <ArrowUpRight size={13}/></a>
       {book.physical && <a href={href('print')} aria-label={`Open Print for ${book.title}`}>Print <ArrowUpRight size={13}/></a>}
@@ -83,6 +89,7 @@ export function BookAndShippingDetails({ order, now }: { order: OrderRow; now: n
   return <div className={styles.spread}>
     <details open className={styles.books}>
       <summary><ChevronRight size={16}/>Books <span>· {order.production_progress.itemCount}</span></summary>
+      {order.originalPaymentRef && order.books?.some(book => book.upgrade) && <p className="break-all text-xs text-[var(--admin-muted)]">Original transaction · {order.originalPaymentRef}</p>}
       <ul>{order.books?.map(book => <BookLine key={book.itemId} book={book} orderId={order.order_id} now={now}/>)}</ul>
     </details>
     {!isPdfOnlyOrder(order) && <section className={styles.recipient}>

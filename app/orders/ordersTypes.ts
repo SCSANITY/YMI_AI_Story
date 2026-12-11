@@ -8,6 +8,7 @@ export type OrderSummary = {
   book_progress?: string | null
   order_status?: string | null
   created_at?: string | null
+  paid_totals?: import('@/lib/order-upgrade-payment').PaidAmount[]
   total?: number
   display_currency?: CheckoutCurrency
   item_count?: number

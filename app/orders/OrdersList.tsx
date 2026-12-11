@@ -5,6 +5,7 @@ import styles from './OrderMaterialsAttention.module.css'
 import { BookOpen, ChevronRight, Feather, Loader2, Mic } from 'lucide-react'
 import { Button } from '@/components/Button'
 import OrderCoverImage from '@/components/OrderCoverImage'
+import { formatPaidAmount } from '@/lib/order-upgrade-payment'
 import { formatMajorCurrencyValue } from '@/lib/locale-pricing'
 import {
   getOrderStatusLabelKey,
@@ -104,7 +105,7 @@ export function OrdersList({
                   </div>
                   <div className="text-xs text-gray-500">
                     {order.item_count ?? 0} item{(order.item_count ?? 0) === 1 ? '' : 's'} |{' '}
-                    {formatMajorCurrencyValue(Number(order.total ?? 0), order.display_currency ?? 'USD')}
+                    {order.paid_totals?.map(formatPaidAmount).join(' + ') || formatMajorCurrencyValue(Number(order.total ?? 0), order.display_currency ?? 'USD')}
                   </div>
                   <div className="text-xs mt-1 text-amber-700 font-semibold">
                     {t(order.pdf_order_stage
