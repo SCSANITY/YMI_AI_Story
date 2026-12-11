@@ -11,6 +11,7 @@ import {
   UploadCloud,
 } from 'lucide-react'
 import type {
+  FinalJobDetail,
   FinalJobPageRow,
   FinalJobSummary,
   FinalPageContractSummary,
@@ -34,6 +35,8 @@ import { ProductionMaterialsPanel } from './ProductionMaterials'
 import type { LineSelector } from '@/lib/admin-production-materials'
 
 type Props = {
+  hardcoverSource?: FinalJobDetail['hardcover_source']
+  downloadHardcover: () => Promise<void>
   faceSwapOnly?: boolean
   frozen: boolean
   materialLine?: LineSelector
@@ -86,6 +89,23 @@ export function PdfVersionReview(props: Props) {
   const [exportSelection, setExportSelection] = useState<number[]>([])
   const [exportBusy, setExportBusy] = useState<'single' | 'zip' | null>(null)
   const [exportError, setExportError] = useState('')
+  const [sourceBusy, setSourceBusy] = useState(false)
+  const [sourceMessage, setSourceMessage] = useState('')
+
+  async function downloadSource() {
+    setSourceBusy(true)
+    setSourceMessage('')
+    try {
+      await props.downloadHardcover()
+      setSourceMessage('ZIP ready.')
+    } catch (error) {
+      if (!(error instanceof Error && error.name === 'AbortError')) {
+        setSourceMessage('Could not download the source ZIP. Please try again.')
+      }
+    } finally {
+      setSourceBusy(false)
+    }
+  }
   const selectedItem =
     workspace.items.find((item) => item.page.final_job_page_id === selectedPageId) ??
     workspace.items.find((item) => item.page.status !== 'approved') ??
@@ -141,6 +161,22 @@ export function PdfVersionReview(props: Props) {
         key={selectedJob.final_job_id} job={selectedJob.final_job_id} reviewPages={pages} selected={selectedItem?.page.page_index}
         onSelect={index => { const item = workspace.items.find(i => i.page.page_index === index); if (item) setSelectedPageId(item.page.final_job_page_id) }} />
         : <>
+      {props.hardcoverSource && <section aria-label="Hardcover source" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--admin-card-line)] bg-[var(--admin-panel-2)] p-4">
+        <div className="flex items-center gap-3">
+          <Archive aria-hidden="true" className="h-5 w-5 text-[var(--admin-muted)]" />
+          <div><h3 className="font-semibold">Hardcover source</h3>
+            <p className="text-sm text-[var(--admin-muted)]">Proof v{props.hardcoverSource.revision}
+              {props.hardcoverSource.deliveredAt && ' · Delivered ' + new Intl.DateTimeFormat('en-GB', {
+                day: 'numeric', month: 'short', timeZone: 'Asia/Hong_Kong',
+              }).format(new Date(props.hardcoverSource.deliveredAt))} · 31 pages</p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2"><span role="status" className="text-sm">{sourceMessage}</span>
+          <button type="button" disabled={sourceBusy} onClick={downloadSource} className="inline-flex items-center gap-2 rounded-xl bg-[var(--admin-ink)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
+            <Download aria-hidden="true" className="h-4 w-4" />{sourceBusy ? 'Downloading…' : 'Download source ZIP'}
+          </button>
+        </div>
+      </section>}
       {!props.frozen && <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center">
         <input
           value={reviewNote}

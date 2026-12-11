@@ -1140,12 +1140,13 @@ export function FinalReviewPanel({
 
   const exportApprovedSources = async (
     pageIndices: number[],
-    mode: 'single' | 'zip'
+    mode: 'single' | 'zip',
+    hardcover = false
   ) => {
     if (!selectedJobId || !selectedJob) throw new Error('Select a final job first')
     const destination = mode === 'zip'
       ? requestApprovedSourceZipDestination(
-          `${buildSafeBookDownloadBaseName(selectedJob.display_title)} Approved Sources.zip`
+          `${buildSafeBookDownloadBaseName(selectedJob.display_title)} ${hardcover ? 'Hardcover source' : 'Approved Sources'}.zip`
         )
       : null
     destination?.catch(() => undefined)
@@ -1155,7 +1156,7 @@ export function FinalReviewPanel({
       credentials: 'include',
       cache: 'no-store',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pageIndices }),
+      body: JSON.stringify(hardcover ? { source: 'hardcover' } : { pageIndices }),
     })
     const payload = (await response.json().catch(() => ({}))) as ApiResponse<ApprovedSourceExportResponse>
     if (!response.ok) throw new Error(payload.error || 'Failed to prepare approved source export')
@@ -1594,6 +1595,8 @@ export function FinalReviewPanel({
                 markNeedsFix={markNeedsFix}
                 rerunPage={rerunPage}
                 approveAllPages={approveAllPages}
+                hardcoverSource={activeDetail?.hardcover_source}
+                downloadHardcover={() => exportApprovedSources([], 'zip', true)}
                 exportApprovedSources={exportApprovedSources}
                 openReplacementPicker={(page) => {
                   if (!selectedJobId) return

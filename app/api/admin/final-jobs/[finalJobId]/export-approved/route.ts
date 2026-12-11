@@ -1,3 +1,4 @@
+import { hardcoverExportPlan } from '@/lib/hardcover-source'
 import { noStoreJson as jsonNoStore } from '@/lib/http-response'
 import {
   ApprovedSourceExportError,
@@ -25,7 +26,7 @@ export async function POST(
     .from('final_jobs')
     .select(`
       final_job_id,
-      job_id,
+      job_id, upgrade_id, cart_item_id, order_id,
       template_id,
       total_pages,
       creations:creations(
@@ -40,38 +41,42 @@ export async function POST(
     return jsonNoStore({ error: finalJobError?.message || 'Final job not found' }, { status: 404 })
   }
 
-  const [linkedJobResult, pagesResult] = await Promise.all([
-    supabaseAdmin
-      .from('jobs')
-      .select('output_assets')
-      .eq('job_id', finalJob.job_id)
-      .maybeSingle(),
-    supabaseAdmin
-      .from('final_job_pages')
-      .select('page_index, status, approved_output_path, approved_source, reviewed_at')
-      .eq('final_job_id', finalJobId),
-  ])
-  if (linkedJobResult.error || !linkedJobResult.data) {
-    return jsonNoStore(
-      { error: linkedJobResult.error?.message || 'Linked Final job not found' },
-      { status: 500 }
-    )
-  }
-  if (pagesResult.error) {
-    return jsonNoStore({ error: pagesResult.error.message || 'Failed to load Final pages' }, { status: 500 })
-  }
-
   let plan
   try {
-    plan = buildApprovedSourceExportPlan({
-      finalJobId,
-      displayTitle: resolveFinalJobDisplayTitle(finalJob),
-      generatedAt: new Date().toISOString(),
-      outputAssets: linkedJobResult.data.output_assets,
-      totalPages: Number(finalJob.total_pages || 0),
-      reviewPages: (pagesResult.data ?? []) as ApprovedSourceReviewPage[],
-      selectedPageIndices,
-    })
+    if (body?.source === 'hardcover') {
+      if (!finalJob.upgrade_id) throw new ApprovedSourceExportError('This book has no Hardcover upgrade source.')
+      plan = await hardcoverExportPlan(finalJob, resolveFinalJobDisplayTitle(finalJob))
+    } else {
+      const [linkedJobResult, pagesResult] = await Promise.all([
+        supabaseAdmin
+          .from('jobs')
+          .select('output_assets')
+          .eq('job_id', finalJob.job_id)
+          .maybeSingle(),
+        supabaseAdmin
+          .from('final_job_pages')
+          .select('page_index, status, approved_output_path, approved_source, reviewed_at')
+          .eq('final_job_id', finalJobId),
+      ])
+      if (linkedJobResult.error || !linkedJobResult.data) {
+        return jsonNoStore(
+          { error: linkedJobResult.error?.message || 'Linked Final job not found' },
+          { status: 500 }
+        )
+      }
+      if (pagesResult.error) {
+        return jsonNoStore({ error: pagesResult.error.message || 'Failed to load Final pages' }, { status: 500 })
+      }
+      plan = buildApprovedSourceExportPlan({
+        finalJobId,
+        displayTitle: resolveFinalJobDisplayTitle(finalJob),
+        generatedAt: new Date().toISOString(),
+        outputAssets: linkedJobResult.data.output_assets,
+        totalPages: Number(finalJob.total_pages || 0),
+        reviewPages: (pagesResult.data ?? []) as ApprovedSourceReviewPage[],
+        selectedPageIndices,
+      })
+    }
   } catch (error) {
     return jsonNoStore(
       { error: error instanceof Error ? error.message : 'Invalid approved source export' },

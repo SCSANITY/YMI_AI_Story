@@ -1,3 +1,4 @@
+import { hardcoverSummary } from '@/lib/hardcover-source'
 import { loadTrustedOrderLineDedications } from '@/lib/order-materials-server'
 import { noStoreJson as jsonNoStore } from '@/lib/http-response'
 import {
@@ -46,7 +47,7 @@ export async function GET(
     .from('final_jobs')
     .select(
       `
-        final_job_id,
+        final_job_id, upgrade_id,
         job_id,
         order_id,
         cart_item_id,
@@ -206,6 +207,7 @@ export async function GET(
   const dedicationSnapshot=materials.find(item=>item.cartItemId===finalJob.cart_item_id) ?? null
 
   return jsonNoStore({
+    hardcover_source: finalJob.upgrade_id ? await hardcoverSummary(finalJob) : null,
     finalJob: finalJobSummary,
     gift_song: giftSong,
     face_swap_only: linkedJob.input_snapshot?.final_artwork_mode === (giftSong ? 'book_song_v1' : 'purchased_preview_v1'),

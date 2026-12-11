@@ -1,10 +1,11 @@
+import { publishedPageSources } from '@/lib/published-page-sources'
 import { createHash } from 'node:crypto'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { assertFinalOutputAssetsReleasable, readStructuredFinalPdfReleaseProof } from '@/lib/finalReleaseContract'
 import { parseFinalPageMetadataContract } from '@/lib/final-page-metadata'
 import {
-  FinalArtifactConflict, getFinalPageRevisionPath, isLegacyFinalManualPage,
-  isScopedFinalApprovedPage, isScopedFinalPdf,
+  FinalArtifactConflict, getFinalPageRevisionPath,
+  isScopedFinalPdf,
 } from '@/lib/final-review-artifact-paths'
 
 // A retry must reach exactly the same immutable objects, even after a timeout.
@@ -103,28 +104,9 @@ export async function openIndependentProof(source: string, revision: number, ite
   const assets = release.output_assets
   assertFinalOutputAssetsReleasable(assets, readStructuredFinalPdfReleaseProof(assets))
   parseFinalPageMetadataContract({ outputAssets: assets, totalPages: 31, pageIndices: release.pages.map(page => page.page_index) })
-  const manualPaths = new Map<number, string>()
-  if (release.pages.some(page => typeof page?.approved_output_path === 'string' &&
-      isLegacyFinalManualPage(book.order_id, page.approved_output_path))) {
-    const manual = await supabaseAdmin.from('final_job_pages')
-      .select('page_index,manual_output_path,approved_output_path').eq('final_job_id', source).eq('approved_source', 'manual')
-    if (manual.error) throw manual.error
-    for (const row of manual.data) {
-      if (row.manual_output_path && row.approved_output_path === row.manual_output_path) {
-        manualPaths.set(row.page_index, row.manual_output_path)
-      }
-    }
-  }
+  const paths = await publishedPageSources(scope, release.pages)
   const target = { orderId: line.orderId, finalJobId: destination }
-  const files = release.pages.map((page, index) => {
-    const path = page?.approved_output_path
-    if (page?.page_index !== index || typeof path !== 'string' ||
-        !(isScopedFinalApprovedPage(scope, path) ||
-          (isLegacyFinalManualPage(book.order_id, path) && manualPaths.get(index) === path))) {
-      throw new FinalArtifactConflict('Cannot verify the published page source.')
-    }
-    return { path, target: getFinalPageRevisionPath(target, index, 'manual', destination) }
-  })
+  const files = paths.map((path, index) => ({ path, target: getFinalPageRevisionPath(target, index, 'manual', destination) }))
   files.push({ path: release.pdf_path, target: 'orders/' + line.orderId + '/final/books/' + destination + '/pdf/' + destination + '.pdf' })
   // Bound memory for large originals and wait for both transfers before retry.
   for (let offset = 0; offset < files.length; offset += 2) {

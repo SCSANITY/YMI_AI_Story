@@ -114,6 +114,7 @@ export type StandardNarrationChoice = {
 }
 
 export type FinalJobDetail = {
+  hardcover_source?: { revision: number; deliveredAt: string | null } | null
   gift_song?: boolean
   face_swap_only?: boolean
   original_artwork?: boolean
