@@ -58,11 +58,15 @@ export async function GET(request: Request) {
   const page = normalizeAdminOrderPage(params.get('page'))
   const pageSize = 40
   const searchEmbed = search ? ',search_order:orders(),search_creation:creations(search_template:templates())' : ''
-  const editionEmbed = edition ? ',edition_line:cart_items!final_jobs_cart_item_id_fkey!inner()' : ''
+  // Voice includes a native purchase or a paid upgrade Final. Keep both eligible before pagination.
+  const editionEmbed = edition === 'supreme' ? ',edition_line:cart_items!final_jobs_cart_item_id_fkey()'
+    : edition ? ',edition_line:cart_items!final_jobs_cart_item_id_fkey!inner()' : ''
   let query = supabaseAdmin.from('final_jobs').select(FINAL_JOB_SELECT + searchEmbed + editionEmbed, { count: 'exact' })
   if (edition) {
     if (!['digital', 'softcover', 'basic', 'supreme'].includes(edition)) return jsonNoStore({ error: 'Invalid book type' }, { status: 400 })
     query = query.eq('edition_line.product_type', edition === 'digital' ? 'ebook' : 'physical').eq('edition_line.package_type', edition).eq('edition_line.status', 'ordered')
+    if (edition === 'supreme') query = query.or('upgrade_id.not.is.null,edition_line.not.is.null')
+    if (edition === 'basic') query = query.is('upgrade_id', null)
   }
   if (stage === 'reply_check') query = query.eq('pdf_only',false).eq('proof_draft_open',false)
     .not('released_at','is',null).is('print_released_at',null).or('print_status.is.null,print_status.neq.released')
