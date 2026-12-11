@@ -1,9 +1,10 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { AdminAnchoredPopover } from '@/components/admin/AdminAnchoredPopover'
-import { ArrowUpRight, BookOpen, ChevronDown, ChevronRight, Mail, Phone } from 'lucide-react'
+import { ArrowUpRight, AudioLines, FileText, Printer, ReceiptText, BookOpen, ChevronDown, ChevronRight, Mail, Phone } from 'lucide-react'
 import styles from './OrderDetails.module.css'
+import receiptStyles from './BookReceipt.module.css'
 import { formatPaidAmount } from '@/lib/order-upgrade-payment'
 import { isPdfOnlyOrder, type OrderBook, type OrderRow } from './types'
 
@@ -17,25 +18,145 @@ export function orderTime(value: string) {
   }).format(date) + ' HKT'
 }
 
-function BookLine({ book, orderId, now }: { book: OrderBook; orderId?: string; now?: number }) {
-  const href = (version: string) => '/admin/finals?' + new URLSearchParams({
-    job: book.finalJobId!, version, order: orderId!, item: book.itemId,
-  })
+function BookLine({ book }: { book: OrderBook }) {
   return <li className="flex flex-wrap items-center gap-2 border-b border-[var(--admin-card-line)] py-2 last:border-0">
     {book.cover ? (
       // eslint-disable-next-line @next/next/no-img-element
       <img src={book.cover} loading="lazy" alt="" className="h-10 w-10 rounded-lg object-cover" />
     ) : <BookOpen aria-hidden className="h-10 w-10 rounded-lg bg-[var(--admin-panel-2)] p-2" />}
-    <div className="min-w-24 flex-1 text-sm"><strong>{book.title}</strong>{now !== undefined && (book.replyDueAt ?? Infinity) <= now && <small className="block text-xs font-semibold text-amber-800">Reply check due</small>}<div className="text-xs text-[var(--admin-muted)]">{book.personalisation && <>{book.personalisation} · </>}{book.edition ? editionName[book.edition] : 'Book'} × {book.quantity}</div></div>
-    {orderId && book.upgrade && <dl className="w-full space-y-1 text-xs text-[var(--admin-muted)]">
-      <div><dt className="inline font-semibold">Hardcover → Hardcover + Voice</dt><dd>Paid {formatPaidAmount(book.upgrade)} · {orderTime(book.upgrade.paidAt)}</dd></div>
-      <div><dt className="inline">Production · </dt><dd className="inline">{book.upgrade.stage}</dd></div>
-      <div className="break-all"><dt className="inline">Upgrade transaction · </dt><dd className="inline">{book.upgrade.reference}</dd></div>
-    </dl>}
-    {orderId && (book.finalJobId ? <div className={styles.bookActions}>
-      <a href={href('pdf')} aria-label={`Open PDF for ${book.title}`}>PDF <ArrowUpRight size={13}/></a>
-      {book.physical && <a href={href('print')} aria-label={`Open Print for ${book.title}`}>Print <ArrowUpRight size={13}/></a>}
-    </div> : <span className="text-xs">{book.needsLineCheck ? 'Verify order line' : 'Final pending'}</span>)}
+    <div className="min-w-24 flex-1 text-sm"><strong>{book.title}</strong><div className="text-xs text-[var(--admin-muted)]">{book.personalisation && <>{book.personalisation} · </>}{book.edition ? editionName[book.edition] : 'Book'} × {book.quantity}</div></div>
+  </li>
+}
+
+function PaymentReceipt({ book, original, payment }: {
+  book: OrderBook
+  original?: string | null
+  payment: NonNullable<OrderBook['upgrade']>
+}) {
+  const trigger = useRef<HTMLButtonElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
+  const pinned = useRef(false)
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const [open, setOpen] = useState(false)
+  const id = useId()
+
+  function dismiss() {
+    clearTimeout(timer.current)
+    pinned.current = false
+    setOpen(false)
+  }
+
+  function reveal() {
+    clearTimeout(timer.current)
+    setOpen(true)
+  }
+
+  function leave() {
+    if (!pinned.current) {
+      clearTimeout(timer.current)
+      timer.current = setTimeout(dismiss, 160)
+    }
+  }
+
+  useEffect(() => () => clearTimeout(timer.current), [])
+  useEffect(() => {
+    const element = panel.current
+    const button = trigger.current
+    if (!open || !element || !button) return
+    element.showPopover?.()
+
+    function position() {
+      if (!element || !button) return
+      const rect = button.getBoundingClientRect()
+      element.style.left = Math.max(8, Math.min(innerWidth - element.offsetWidth - 8, rect.right - element.offsetWidth)) + 'px'
+      const below = rect.bottom + 6
+      element.style.top = (below + element.offsetHeight <= innerHeight - 6
+        ? below : Math.max(6, rect.top - element.offsetHeight - 6)) + 'px'
+    }
+    function outside(event: PointerEvent) {
+      if (!button?.contains(event.target as Node) && !element?.contains(event.target as Node)) dismiss()
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        dismiss()
+      }
+    }
+    position()
+    document.addEventListener('pointerdown', outside, true)
+    window.addEventListener('keydown', escape, true)
+    window.addEventListener('resize', position)
+    document.addEventListener('scroll', position, true)
+    return () => {
+      element.hidePopover?.()
+      document.removeEventListener('pointerdown', outside, true)
+      window.removeEventListener('keydown', escape, true)
+      window.removeEventListener('resize', position)
+      document.removeEventListener('scroll', position, true)
+    }
+  }, [open])
+
+  return <>
+    <button type="button" className={receiptStyles.icon} ref={trigger}
+      aria-label={`Payment details for ${book.title}`} aria-expanded={open} aria-controls={open ? id : undefined}
+      onPointerEnter={event => { if (event.pointerType === 'mouse') reveal() }}
+      onPointerLeave={leave} onFocus={reveal} onBlur={dismiss}
+      onClick={() => {
+        if (pinned.current) dismiss()
+        else { pinned.current = true; reveal() }
+      }}><ReceiptText size={17} aria-hidden /></button>
+    {open && <div className={receiptStyles.pop} popover="manual" ref={panel} id={id}
+      role="region" aria-label="Upgrade payment details" onPointerEnter={() => clearTimeout(timer.current)} onPointerLeave={leave}>
+      <strong>Upgrade payment</strong>
+      <div className={receiptStyles.date}>{orderTime(payment.paidAt)}</div>
+      <dl>
+        <dt>Edition change</dt><dd>Hardcover → Hardcover + Voice</dd>
+        {original && <><dt>Original transaction</dt><dd className={receiptStyles.reference}>{original}</dd></>}
+        <dt>Upgrade transaction</dt><dd className={receiptStyles.reference}>{payment.reference}</dd>
+      </dl>
+    </div>}
+  </>
+}
+
+function DetailBook({ book, orderId, original, now }: {
+  book: OrderBook; orderId: string; original?: string | null; now: number
+}) {
+  const payment = book.upgrade
+  function href(version: 'pdf' | 'print') {
+    return '/admin/finals?' + new URLSearchParams({ job: book.finalJobId!, version, order: orderId, item: book.itemId })
+  }
+  return <li className={`${receiptStyles.card} ${payment ? receiptStyles.voice : receiptStyles.plain}`}>
+    <div className={receiptStyles.top}>
+      <div className={receiptStyles.cover}>
+        {book.cover
+          // eslint-disable-next-line @next/next/no-img-element
+          ? <img src={book.cover} loading="lazy" alt="" />
+          : <BookOpen size={24} aria-hidden />}
+      </div>
+      <div className={receiptStyles.identity}>
+        <h4>{book.title}</h4>
+        <div className={receiptStyles.meta}>{[book.personalisation, book.edition ? editionName[book.edition] : 'Book',
+          `${book.quantity} ${book.quantity === 1 ? 'copy' : 'copies'}`].filter(Boolean).join(' · ')}</div>
+        {(book.replyDueAt ?? Infinity) <= now && <small className="font-semibold text-amber-800">Reply check due</small>}
+      </div>
+    </div>
+    {payment && <div className={receiptStyles.band}>
+      <div className={receiptStyles.stage}>
+        <span className={receiptStyles.stageIcon}><AudioLines size={18} aria-hidden /></span>
+        <div><small>Voice upgrade</small><strong>{payment.stage}</strong></div>
+      </div>
+      <div className={receiptStyles.pay}>
+        <div><small>Upgrade paid</small><b>{formatPaidAmount(payment)}</b></div>
+        <PaymentReceipt book={book} payment={payment} original={original} />
+      </div>
+    </div>}
+    <div className={receiptStyles.actions}>
+      {book.finalJobId ? <>
+        <a href={href('pdf')} aria-label={`Open PDF for ${book.title}`}><FileText size={14} />PDF <ArrowUpRight size={12} /></a>
+        {book.physical && <a href={href('print')} aria-label={`Open Print for ${book.title}`}><Printer size={14} />Print <ArrowUpRight size={12} /></a>}
+      </> : <span>{book.needsLineCheck ? 'Verify order line' : 'Final pending'}</span>}
+    </div>
   </li>
 }
 
@@ -89,8 +210,7 @@ export function BookAndShippingDetails({ order, now }: { order: OrderRow; now: n
   return <div className={styles.spread}>
     <details open className={styles.books}>
       <summary><ChevronRight size={16}/>Books <span>· {order.production_progress.itemCount}</span></summary>
-      {order.originalPaymentRef && order.books?.some(book => book.upgrade) && <p className="break-all text-xs text-[var(--admin-muted)]">Original transaction · {order.originalPaymentRef}</p>}
-      <ul>{order.books?.map(book => <BookLine key={book.itemId} book={book} orderId={order.order_id} now={now}/>)}</ul>
+      <ul>{order.books?.map(book => <DetailBook key={book.itemId} book={book} orderId={order.order_id} original={order.originalPaymentRef} now={now}/>)}</ul>
     </details>
     {!isPdfOnlyOrder(order) && <section className={styles.recipient}>
       <h3>Shipping details</h3>

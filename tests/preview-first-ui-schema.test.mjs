@@ -90,8 +90,8 @@ test('expanded order shows each book’s personalisation beside its own format a
   const html = renderToStaticMarkup(React.createElement(Details, {
     order: { order_id: 'synthetic', books, production_progress: { itemCount: 2 } }, now: 0,
   }))
-  assert.match(html, /Original · Hardcover \+ Voice × 1/)
-  assert.match(html, /Personalise · Hardcover \+ Voice × 2/)
+  assert.match(html, /Original · Hardcover \+ Voice · 1 copy/)
+  assert.match(html, /Personalise · Hardcover \+ Voice · 2 copies/)
 })
 
 test('actual PDF workspace keeps Rerun visible but disabled only for manual production', async () => {
