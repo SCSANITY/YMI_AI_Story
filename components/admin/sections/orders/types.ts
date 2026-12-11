@@ -22,8 +22,10 @@ export type OrderGroup = AdminOrderView
 
 export const READONLY_GROUPS = READONLY_ADMIN_ORDER_VIEWS
 
+export type UpgradeRefund = { refund_ref: string; amount_minor: number; print_hold: boolean }
+
 export type OrderBook = {
-  upgrade?: import('@/lib/order-upgrade-payment').PaidUpgrade & { reference:string; stage?:string }
+  upgrade?: import('@/lib/order-upgrade-payment').PaidUpgrade & { reference:string; stage?:string; refund?: UpgradeRefund | null }
   personalisation?: import('@/lib/personalized-book-title').PersonalisationLabel | null
   itemId: string
   title: string

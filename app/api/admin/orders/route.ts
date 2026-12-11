@@ -156,7 +156,7 @@ export async function GET(request: Request) {
   if (orderIds.length > 0) {
     const { data: cartItems, error: cartItemsError } = await supabaseAdmin
       .from('cart_items')
-      .select('cart_item_id, order_id, creation_id, final_job_id, product_type, package_type, quantity, book_upgrades(currency,amount_minor,paid_at,payment_ref), creations:creations(template_id, customize_snapshot, templates:templates(name,cover_image_path))')
+      .select('cart_item_id, order_id, creation_id, final_job_id, product_type, package_type, quantity, book_upgrades(currency,amount_minor,paid_at,payment_ref,refund:book_upgrade_refunds(refund_ref,amount_minor,print_hold)), creations:creations(template_id, customize_snapshot, templates:templates(name,cover_image_path))')
       .in('order_id', orderIds)
       .eq('status', 'ordered')
 
@@ -179,7 +179,7 @@ export async function GET(request: Request) {
       const upgrade = paidUpgrade(item.book_upgrades)
       const paid = item.book_upgrades?.find(row => row.paid_at)
       bookByItem.set(normalizedItem.cart_item_id, {
-        ...(upgrade && paid ? {upgrade:{...upgrade,reference:paid.payment_ref}} : {}),
+        ...(upgrade && paid ? {upgrade:{...upgrade,reference:paid.payment_ref,refund:Array.isArray(paid.refund) ? paid.refund[0] : paid.refund}} : {}),
         itemId: normalizedItem.cart_item_id,
         personalisation: bookPersonalisationLabel(creation),
         title: resolveFinalJobDisplayTitle({ creations: creation }),
