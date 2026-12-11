@@ -13,7 +13,7 @@ export async function printPurchases(finalId: string) {
   const final = proof.data
   const [purchases, artifacts] = await Promise.all([
     db.from('cart_items')
-      .select('cart_item_id,order_id,creation_id,quantity,package_type,orders!inner(display_id,order_status,paid_at,payment_id,shipped_at)')
+      .select('cart_item_id,order_id,creation_id,quantity,package_type,orders!orders_checkout_id_fkey!inner(display_id,order_status,paid_at,payment_id,shipped_at)')
       .eq('final_job_id',final.job_id).eq('status','ordered').eq('product_type','physical'),
     db.from('final_print_artifacts').select('cart_item_id,status')
       .eq('final_job_id',finalId).in('status',['verified','released']),

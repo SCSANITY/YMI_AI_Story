@@ -58,7 +58,7 @@ async function loadPaidSignatureVoiceItems(orderId: string, forShipment = false)
     `)
     .eq('order_id', orderId)
     .eq('status', 'ordered')
-    .eq('package_type', 'supreme')
+    .eq('fulfillment_package', 'supreme')
 
   if (error) throw new SignatureVoiceFulfillmentError(error.message)
   let items = data ?? []

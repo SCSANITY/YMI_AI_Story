@@ -78,7 +78,7 @@ export async function loadAdminSignatureVoiceWorkspace(
     `)
     .eq('order_id', orderId)
     .eq('status', 'ordered')
-    .eq('package_type', 'supreme')
+    .eq('fulfillment_package', 'supreme')
   if (cartItemId) itemQuery = itemQuery.eq('cart_item_id', cartItemId)
   const { data: cartItems, error: cartItemsError } = await itemQuery
   if (cartItemsError) throw new Error(cartItemsError.message)
@@ -338,7 +338,7 @@ export async function requireAdminSignatureVoiceOrderItem(input: {
     .eq('cart_item_id', input.cartItemId)
     .eq('order_id', input.orderId)
     .eq('creation_id', input.creationId)
-    .eq('package_type', 'supreme')
+    .eq('fulfillment_package', 'supreme')
     .eq('status', 'ordered')
     .maybeSingle()
   if (error) throw new Error(error.message)

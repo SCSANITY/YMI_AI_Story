@@ -101,7 +101,7 @@ test('Print voice workspace is scoped to the selected purchased book and exposes
   ])
 
   assert.doesNotMatch(card, /SignatureVoiceWorkspace/)
-  assert.match(panel, /activeVersion === 'print' && edition === 'supreme'[\s\S]*?<SignatureVoiceWorkspace/)
+  assert.match(panel, /activeVersion === 'print' && print.ready && print.selected\?.edition === 'Hardcover \+ Voice'[\s\S]*?<SignatureVoiceWorkspace/)
   assert.match(workspace, /item\.cartItemId === cartItemId && item\.creationId === creationId/)
   assert.match(workspace, /Technical usability/)
   assert.match(workspace, /Authorization review/)
@@ -111,7 +111,7 @@ test('Print voice workspace is scoped to the selected purchased book and exposes
   assert.match(workspace, /onDrop=/)
   assert.match(workspace, /uploadToSignedUrl/)
   assert.match(workspace, /item\.source\.playbackUrl/)
-  assert.match(server, /\.eq\('order_id', orderId\)[\s\S]*\.eq\('status', 'ordered'\)[\s\S]*\.eq\('package_type', 'supreme'\)/)
+  assert.match(server, /\.eq\('order_id', orderId\)[\s\S]*\.eq\('status', 'ordered'\)[\s\S]*\.eq\('fulfillment_package', 'supreme'\)/)
   assert.match(server, /pendingItems=signatureItems\.filter/);assert.match(workspace,/daysWaiting/)
 
   for (const source of [workspace, server]) {
@@ -237,7 +237,7 @@ test('S5 verifies all fifteen private narration objects before a Signature Voice
   ])
   const shipmentGate = sql.match(/create or replace function public\.enforce_signature_voice_shipment_readiness[\s\S]*?\n\$\$;/)?.[0] ?? ''
 
-  assert.match(fulfillment, /\.eq\('status', 'ordered'\)[\s\S]*\.eq\('package_type', 'supreme'\)/)
+  assert.match(fulfillment, /\.eq\('status', 'ordered'\)[\s\S]*\.eq\('fulfillment_package', 'supreme'\)/)
   assert.match(fulfillment, /rows\.length !== SIGNATURE_VOICE_NARRATION_SLOTS\.length/)
   assert.match(fulfillment, /Promise\.all\(rows\.map\(async \(row\)/)
   assert.match(fulfillment, /\.from\('raw-private'\)[\s\S]*\.download\(storagePath\)/)

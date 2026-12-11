@@ -212,7 +212,7 @@ test('Admin Voice direct order join retains line/order/Creation/edition/paid and
  const input={orderId:'order-a',cartItemId:'line-a',creationId:'creation-a',expectedAssetId:'source-a'}
  const r=voiceReader();const result=await r.admin.requireAdminSignatureVoiceOrderItem(input)
  assert.equal(result.voiceBinding.revision,3)
- assert.deepEqual(r.queries[0].filters,[['cart_item_id','line-a'],['order_id','order-a'],['creation_id','creation-a'],['package_type','supreme'],['status','ordered']])
+ assert.deepEqual(r.queries[0].filters,[['cart_item_id','line-a'],['order_id','order-a'],['creation_id','creation-a'],['fulfillment_package','supreme'],['status','ordered']])
  assert.match(r.queries[0].select,/orders!orders_checkout_id_fkey!inner\(/)
  for(const options of [{missing:true},{unpaid:true},{fail:true}])await assert.rejects(voiceReader(options).admin.requireAdminSignatureVoiceOrderItem(input))
  await assert.rejects(voiceReader().admin.requireAdminSignatureVoiceOrderItem({...input,expectedAssetId:'old-source'}))
@@ -221,7 +221,7 @@ test('Admin Voice direct order join retains line/order/Creation/edition/paid and
 test('fulfillment direct order join reaches line-scoped narration validation without bypassing its fence',async()=>{
  const r=voiceReader()
  await assert.rejects(r.fulfillment.verifySignatureVoiceOrderNarrationIntegrity('order-a'),/narration is incomplete/)
- assert.deepEqual(r.queries[0].filters,[['order_id','order-a'],['status','ordered'],['package_type','supreme']])
+ assert.deepEqual(r.queries[0].filters,[['order_id','order-a'],['status','ordered'],['fulfillment_package','supreme']])
  assert.match(r.queries[0].select,/orders!orders_checkout_id_fkey!inner\(/)
  assert.deepEqual(r.queries[1].filters,[['cart_item_id','line-a']])
  assert.equal(r.bindings[0].orderId,'order-a');assert.deepEqual(Array.from(r.bindings[0].lineIds),['line-a'])
