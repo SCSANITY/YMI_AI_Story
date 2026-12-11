@@ -1250,6 +1250,10 @@ export function FinalReviewPanel({
     ? printUploadErrorByJob[selectedJobId] ?? null
     : null
   const printReleased = print.ready && Boolean(print.selected?.released)
+  const selectedPrintStatus = !print.ready ? 'Select a book'
+    : printReleased ? 'released'
+    : !pdfReleased ? 'locked'
+    : printArtifact ? 'ready' : 'pending'
   const printReadyToRelease = Boolean(
     print.ready && pdfReleased && !printReleased && printArtifact?.status === 'verified'
   )
@@ -1663,6 +1667,7 @@ export function FinalReviewPanel({
           {showStage ? (
             <FinalReviewStage
               key={[selectedJobId,print.selected?.item].join(':')}
+              printStatus={activeVersion === 'print' ? selectedPrintStatus : undefined}
               printItem={print.selected?.item}
               printNoticeItem={print.scoped && !print.detail?.legacy ? print.selected?.item : undefined}
               detail={activeDetail}

@@ -46,3 +46,29 @@ test('release sends the file, purchase, revision and notice for B even when A ow
   assert.equal(calls[0][1].p_proof,2)
   assert.deepEqual(calls[1],['shared','B'])
 })
+
+test('mail preview uses the selected purchase for the recipient, greeting and order link',async () => {
+  const book={order_id:'A',cart_item_id:'first',proof_revision:2,
+    purchased_line:{order_id:'A',cart_item_id:'first',product_type:'physical',package_type:'basic'}}
+  let templateOrder
+  const db={from(table){return {select(){return this},eq(field,id){
+    const row = table==='final_jobs' ? book : {display_id:id,email:id+'@example.invalid',first_name:'Name '+id}
+    return {maybeSingle:async()=>({data:row})}
+  }}}}
+  const {POST}=loadUi('app/api/admin/final-jobs/[finalJobId]/mail-preview/route.ts',{
+    '@/lib/adminAuth':{requireAdminCustomer:async()=>({})},'@/lib/supabaseAdmin':{supabaseAdmin:db},
+    '@/lib/http-response':{noStoreJson:(data,status=200)=>({data,status})},
+    '@/lib/print-purchase-server':{resolvePrintTarget:async(job,item)=>item==='second'?{line:{order:'B'}}:null},
+    '@/lib/release-template-snapshot':{releaseTemplateSnapshot:async input=>{templateOrder=input;return {html:'template'}}},
+    '@/lib/personalized-book-title':{isStandardPhysicalBook:()=>false,resolveFinalJobDisplayTitle:()=>'Shared book'},
+    '@/lib/gift-song':{isGiftCreation:()=>false},'@/components/emails/EmailLayout':{emailAsset:x=>x},
+    '@/components/emails/PrintReleasedEmail':{PRINT_RELEASED_SUBJECT:'Print'},
+    '@/lib/order-email-subjects':{},'@/lib/final-review-artifact-paths':{},
+  })
+  const preview=item=>POST({json:async()=>({kind:'print',revision:2,note:'',item})},{params:{finalJobId:'shared'}})
+  const response=await preview('second')
+  assert.equal(response.data.recipient,'B@example.invalid')
+  assert.equal(templateOrder.firstName,'Name B')
+  assert.equal(templateOrder.orderId,'B')
+  assert.equal((await preview('missing')).status,409)
+})

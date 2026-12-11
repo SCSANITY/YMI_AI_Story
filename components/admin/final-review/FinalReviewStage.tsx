@@ -10,7 +10,7 @@ import { PrintNotificationStatus } from './PrintNotificationStatus'
 import { formatDate } from './reviewUi'
 
 export function FinalReviewStage({
-  detail, printItem, printNoticeItem,
+  detail, printItem, printNoticeItem, printStatus,
   approvedPageCount,
   totalPageCount,
   pdfReleased,
@@ -28,6 +28,7 @@ export function FinalReviewStage({
   onReleasePdf,
   onReleasePrint,
 }: {
+  printStatus?:string
   printNoticeItem?:string
   printItem?:string
   detail: FinalJobDetail | null
@@ -140,7 +141,7 @@ export function FinalReviewStage({
           title="Print version"
           icon={<PackageCheck className="h-4 w-4" />}
           tone="amber"
-          status={detail?.finalJob.print_status ?? (pdfReleased ? 'pending' : 'locked')}
+          status={printStatus ?? detail?.finalJob.print_status ?? (pdfReleased ? 'pending' : 'locked')}
           progress={printReleased ? 'Artifact locked' : printArtifactReady ? '1 verified PDF' : 'Awaiting upload'}
         >
           <AdminButton
