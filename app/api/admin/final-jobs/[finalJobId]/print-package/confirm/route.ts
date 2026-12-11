@@ -1,4 +1,5 @@
 import { noStoreJson as jsonNoStore } from '@/lib/http-response'
+import { resolvePrintTarget } from '@/lib/print-purchase-server'
 import { requireAdminCustomer } from '@/lib/adminAuth'
 import {
   MANUAL_PRINT_PDF_BUCKET,
@@ -34,6 +35,8 @@ export async function POST(
 
   const { finalJobId } = await Promise.resolve(context.params)
   const body = await request.json().catch(() => ({}))
+  const target = await resolvePrintTarget(finalJobId, body?.item).catch(() => null)
+  if (!target) return jsonNoStore({error:'Refresh and select the book to print.'},409)
   const artifactId = body?.artifactId
   if (!isUuid(artifactId)) {
     return jsonNoStore({ error: 'Invalid print PDF revision' }, { status: 400 })
@@ -53,6 +56,9 @@ export async function POST(
   }
 
   const row = artifact as ManualPrintArtifactRow
+  if ((row.cart_item_id ?? null) !== (target.scoped ? target.line?.item : null)) {
+    return jsonNoStore({error:'Print file belongs to another purchase.'},409)
+  }
   if (row.status === 'verified' || row.status === 'released') {
     try {
       return jsonNoStore({ artifact: await buildManualPrintArtifactClient(row) })
@@ -96,7 +102,10 @@ export async function POST(
     return jsonNoStore({ error: message }, { status: 409 })
   }
 
-  const { error: commitError } = await supabaseAdmin.rpc('materials_commit_print_artifact', {
+  const { error: commitError } = target.scoped && target.line
+    ? await supabaseAdmin.rpc('verify_line_print_upload',{p_item:target.line.item,p_final:finalJobId,
+        p_artifact:artifactId,p_actor:admin.customer_id,p_bytes:verified.sizeBytes,p_type:verified.contentType})
+    : await supabaseAdmin.rpc('materials_commit_print_artifact', {
     p_final_job_id: finalJobId,
     p_artifact_id: artifactId,
     p_verified_size_bytes: verified.sizeBytes,

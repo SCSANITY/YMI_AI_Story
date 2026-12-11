@@ -26,7 +26,7 @@ const FINAL_JOB_SELECT = `
   released_at,
   email_sent_at,
   pdf_only,
-  print_status,
+  print_status, purchase_print_stage,
   print_completed_pages,
   print_released_at,
   error_message,
@@ -69,11 +69,11 @@ export async function GET(request: Request) {
     if (edition === 'basic') query = query.is('upgrade_id', null)
   }
   if (stage === 'reply_check') query = query.eq('pdf_only',false).eq('proof_draft_open',false)
-    .not('released_at','is',null).is('print_released_at',null).or('print_status.is.null,print_status.neq.released')
+    .not('released_at','is',null).eq('purchase_print_stage','pending')
     .lte('email_sent_at',new Date(Date.now()-PROOF_REVIEW_WAIT_MS).toISOString())
   if (stage === 'pdf_review') query = query.or('proof_draft_open.eq.true,review_status.is.null,review_status.neq.released')
-  if (stage === 'print_pending') query = query.eq('pdf_only',false).eq('proof_draft_open',false).eq('review_status','released').or('print_status.is.null,print_status.neq.released')
-  if (stage === 'completed') query = query.eq('review_status','released').or('pdf_only.eq.true,print_status.eq.released')
+  if (stage === 'print_pending') query = query.eq('pdf_only',false).eq('proof_draft_open',false).eq('review_status','released').eq('purchase_print_stage','pending')
+  if (stage === 'completed') query = query.eq('review_status','released').or('pdf_only.eq.true,purchase_print_stage.eq.released')
   if (search) {
     const pattern = `*${search}*`
     const childFields = ['childName', 'child_name', 'name'].flatMap(key => [

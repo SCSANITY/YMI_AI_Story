@@ -10,7 +10,7 @@ import { PrintNotificationStatus } from './PrintNotificationStatus'
 import { formatDate } from './reviewUi'
 
 export function FinalReviewStage({
-  detail,
+  detail, printItem, printNoticeItem,
   approvedPageCount,
   totalPageCount,
   pdfReleased,
@@ -28,6 +28,8 @@ export function FinalReviewStage({
   onReleasePdf,
   onReleasePrint,
 }: {
+  printNoticeItem?:string
+  printItem?:string
   detail: FinalJobDetail | null
   approvedPageCount: number
   totalPageCount: number
@@ -160,14 +162,14 @@ export function FinalReviewStage({
             )}
             {printReleased ? 'Print Released' : 'Release print version'}
           </AdminButton>
-          {printReleased && detail && <PrintNotificationStatus key={detail.finalJob.final_job_id} jobId={detail.finalJob.final_job_id} />}
+          {printReleased && detail && <PrintNotificationStatus item={printNoticeItem} key={detail.finalJob.final_job_id} jobId={detail.finalJob.final_job_id} />}
         </StageCard>}
       </aside>
       {correction && correction.job===book?.final_job_id && correction.draft===revision &&
         <CorrectionConfirmation job={correction.job} draft={revision} published={book.proof_revision ?? 1} opening={correction.opening}
           shared={detail?.shared_final} close={()=>setCorrection(null)} reopen={onReopen} refresh={onRestore}/>}
       {compose && compose.job === book?.final_job_id && compose.revision === revision && (
-        <ReleaseMailConfirmation job={compose.job} kind={compose.kind} revision={revision}
+        <ReleaseMailConfirmation item={compose.kind === 'print' ? printItem : undefined} job={compose.job} kind={compose.kind} revision={revision}
           onCancel={() => setCompose(null)} onConfirm={(note,song) => {
             setCompose(null)
             if (compose.kind === 'pdf') onReleasePdf(note,song)

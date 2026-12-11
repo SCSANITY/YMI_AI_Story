@@ -10,8 +10,8 @@ import { encodeReleaseBody, readReleaseBody } from '@/lib/release-mail-body'
 import { releaseEditorSource } from './release-editor-source'
 
 type Preview = { expectedSongPath?:string; requiresSong?:boolean; fingerprint:string; html:string; title:string; subject:string; recipient:string; cover:string; seal:string }
-export function ReleaseMailConfirmation({ job,kind,revision,onCancel,onConfirm }: {
-  job:string; kind:'pdf'|'print'; revision:number; onCancel:()=>void; onConfirm:(note:string,song?:string)=>void
+export function ReleaseMailConfirmation({ job,kind,revision,item,onCancel,onConfirm }: {
+  item?:string; job:string; kind:'pdf'|'print'; revision:number; onCancel:()=>void; onConfirm:(note:string,song?:string)=>void
 }) {
   const dialog=useRef<HTMLDialogElement>(null)
   const [preview,setPreview]=useState<Preview>()
@@ -31,7 +31,7 @@ export function ReleaseMailConfirmation({ job,kind,revision,onCancel,onConfirm }
     const controller=new AbortController()
     async function load() {
       const res=await fetch('/api/admin/final-jobs/'+job+'/mail-preview',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({kind,revision,note:''}),cache:'no-store',signal:controller.signal})
+        body:JSON.stringify({kind,revision,item,note:''}),cache:'no-store',signal:controller.signal})
       const data=await res.json()
       if(!res.ok) throw new Error(data.error || 'Preview unavailable')
       const source=releaseEditorSource(data.html)
@@ -39,7 +39,7 @@ export function ReleaseMailConfirmation({ job,kind,revision,onCancel,onConfirm }
     }
     load().catch(e=>{if(!controller.signal.aborted)setError(e.message)})
     return ()=>controller.abort()
-  },[job,kind,revision,attempt])
+  },[job,kind,revision,item,attempt])
   const pristine=!!body && JSON.stringify(body)===initial
   const encoded=body && encodeReleaseBody(body,pristine?preview?.fingerprint:undefined)
   let validation=''

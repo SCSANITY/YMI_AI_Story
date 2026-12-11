@@ -11,6 +11,7 @@ import { PdfVersionReview } from '@/components/admin/final-review/PdfVersionRevi
 import { ProductionMaterialsPanel } from '@/components/admin/final-review/ProductionMaterials'
 import { StandardNarrationControl } from '@/components/admin/final-review/StandardNarrationControl'
 import { SignatureVoiceWorkspace } from '@/components/admin/sections/orders/SignatureVoiceWorkspace'
+import { usePrintPurchase } from '@/components/admin/final-review/usePrintPurchase'
 import { PrintVersionReview } from '@/components/admin/final-review/PrintVersionReview'
 import { ProofReplies } from './final-review/ProofReplies'
 import { proofReplyDueAt } from '@/lib/proof-review-clock'
@@ -101,13 +102,15 @@ function pickDefaultJob(jobs: FinalJobSummary[]) {
 }
 
 function jobMatchesQueueFilter(job: FinalJobSummary, filter: FinalReviewQueueFilter) {
+  const printStage = job.purchase_print_stage ?? job.print_status
+  if (filter === 'reply_check' && job.purchase_print_stage && job.purchase_print_stage !== 'pending') return false
   if (filter === 'reply_check') return (proofReplyDueAt(job) ?? Infinity) <= Date.now()
   if (filter === 'all') return true
   if (filter === 'pdf_review') return !!job.proof_draft_open || job.review_status !== 'released'
   if (filter === 'print_pending') {
-    return !job.pdf_only && !job.proof_draft_open && job.review_status === 'released' && job.print_status !== 'released'
+    return !job.pdf_only && !job.proof_draft_open && job.review_status === 'released' && printStage !== 'released' && printStage !== 'unlinked'
   }
-  return job.review_status === 'released' && (job.pdf_only === true || job.print_status === 'released')
+  return job.review_status === 'released' && (job.pdf_only === true || printStage === 'released')
 }
 
 function filterFinalJobs(jobs: FinalJobSummary[], filter: FinalReviewQueueFilter) {
@@ -194,6 +197,7 @@ export function FinalReviewPanel({
   const SUSPEND_LIMIT = 3
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const uploadTargetRef = useRef<UploadTarget | null>(null)
+  const printFileTarget = useRef<{job:string;item:string} | null>(null)
   const printPackageInputRef = useRef<HTMLInputElement | null>(null)
   const reviewIntentRef = useRef<Record<string, string>>({})
   const jobsRequestIntentRef = useRef(0)
@@ -976,7 +980,9 @@ export function FinalReviewPanel({
   }
 
   const uploadPrintPackage = async (file: File) => {
-    if (!selectedJobId) return
+    if (!selectedJobId || !print.ready || !print.selected) return
+    const item = print.selected.item
+    print.select(item)
     const finalJobId = selectedJobId
     const action = 'upload-print-package'
     setJobBusyAction(finalJobId, action)
@@ -1001,7 +1007,7 @@ export function FinalReviewPanel({
           cache: 'no-store',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            expectedDedicationRevision: detail?.dedication_snapshot?.revision,
+            item, expectedDedicationRevision: printDedication?.revision,
             expectedRevision: detail?.finalJob.proof_revision ?? 1,
             fileName: validated.fileName,
             sizeBytes: validated.sizeBytes,
@@ -1046,7 +1052,7 @@ export function FinalReviewPanel({
           credentials: 'include',
           cache: 'no-store',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ artifactId: uploadSpec.artifactId }),
+          body: JSON.stringify({ artifactId: uploadSpec.artifactId, item }),
         }
       )
       const confirmed = (await confirmResponse.json().catch(() => ({}))) as ApiResponse<{
@@ -1056,6 +1062,7 @@ export function FinalReviewPanel({
         throw new Error(confirmed.error || 'Failed to verify print PDF')
       }
 
+      if (print.scoped) { print.reload(); return }
       patchFinalJob(finalJobId, {
         print_package_artifact_id: confirmed.artifact.artifact_id,
         print_status: 'ready',
@@ -1080,9 +1087,11 @@ export function FinalReviewPanel({
   }
 
   const releasePrintVersion = async (deliveryNote = '') => {
-    if (!selectedJobId || !detail?.print_artifact) return
+    if (!selectedJobId || !detail || !printArtifact || !print.ready || !print.selected) return
+    const item = print.selected.item
+    print.select(item)
     const finalJobId = selectedJobId
-    const expectedArtifactId = detail.print_artifact.artifact_id
+    const expectedArtifactId = printArtifact.artifact_id
     const action = 'release-print'
     setJobBusyAction(finalJobId, action)
     setError('')
@@ -1093,11 +1102,17 @@ export function FinalReviewPanel({
         credentials: 'include',
         cache: 'no-store',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ expectedArtifactId, expectedRevision: detail.finalJob.proof_revision ?? 1, deliveryNote }),
+        body: JSON.stringify({ item, expectedArtifactId, expectedRevision: detail.finalJob.proof_revision ?? 1, deliveryNote }),
       })
       const payload = (await response.json().catch(() => ({}))) as ApiResponse<PrintReleaseResponse>
       if (!response.ok) {
         throw new Error(payload.error || 'Failed to release print version')
+      }
+      if (print.scoped) {
+        print.reload()
+        void loadJobs(true)
+        if (selectedJobIdRef.current === finalJobId) setMessage('Print version released for #' + print.selected.displayId + '.')
+        return
       }
       const updatedAt = payload.printReleasedAt || new Date().toISOString()
       patchFinalJob(finalJobId, (current) => ({
@@ -1173,6 +1188,8 @@ export function FinalReviewPanel({
   const pdfOnly = Boolean(activeDetail?.finalJob.pdf_only ?? selectedJob?.pdf_only)
   const activeVersion = pdfOnly ? 'pdf' : requestedVersion
   const materialLine = initialFinalJobId === selectedJobId ? initialMaterialLine : undefined
+  const print = usePrintPurchase(activeDetail && !activeDetail.finalJob.pdf_only && activeVersion === 'print' ? selectedJobId : null, materialLine)
+  const printDedication = !print.ready ? null : print.scoped ? print.detail?.dedication ?? null : activeDetail?.dedication_snapshot ?? null
   const edition = activeDetail && (!materialLine || (
     materialLine.order === activeDetail.finalJob.order_id && materialLine.item === activeDetail.finalJob.cart_item_id
   )) ? activeDetail.purchased_edition : null
@@ -1225,18 +1242,16 @@ export function FinalReviewPanel({
     activeDetail?.finalJob.released_at ||
       activeDetail?.finalJob.review_status === 'released'
   )
-  const printArtifact = activeDetail?.print_artifact ?? null
+  const printArtifact = !print.ready ? null : print.scoped ? print.detail?.artifact ?? null : activeDetail?.print_artifact ?? null
   const printUploadProgress = selectedJobId
     ? printUploadProgressByJob[selectedJobId] ?? null
     : null
   const printUploadError = selectedJobId
     ? printUploadErrorByJob[selectedJobId] ?? null
     : null
-  const printReleased =
-    activeDetail?.finalJob.print_status === 'released' ||
-    Boolean(activeDetail?.finalJob.print_released_at)
+  const printReleased = print.ready && Boolean(print.selected?.released)
   const printReadyToRelease = Boolean(
-    pdfReleased && !printReleased && printArtifact?.status === 'verified'
+    print.ready && pdfReleased && !printReleased && printArtifact?.status === 'verified'
   )
   const releaseDisabledReason = !selectedJobId
     ? 'Select a final job first.'
@@ -1249,7 +1264,7 @@ export function FinalReviewPanel({
       : busyAction !== null || hasReviewPending || hasUploadPending
         ? 'Wait for page review saves to finish before releasing.'
         : 'Release customer PDF and send delivery email.'
-  const printDisabledReason = !pdfReleased
+  const printDisabledReason = pdfReleased && !print.ready ? 'Open Print and select the book to release.' : !pdfReleased
     ? 'PDF version must be released before print production files can be prepared.'
     : printReleased
       ? 'Print version has already been released.'
@@ -1549,14 +1564,27 @@ export function FinalReviewPanel({
             aria-labelledby={activeVersion === 'pdf' ? 'final-pdf-tab' : 'final-print-tab'}
             className="p-4"
           >
-            {activeVersion === 'print' && selectedJobId && (
+            {activeVersion === 'print' && <section className="mb-4 rounded-xl border border-[var(--admin-card-line)] bg-[var(--admin-panel-2)] p-4">
+              <h4 className="font-semibold">Printing for</h4>
+              {print.error ? <p role="alert">{print.error} <button onClick={print.reload}>Retry</button></p> :
+                !print.loaded ? <p role="status">Loading orders...</p> : <>
+                  {print.lines.length > 1 && <select aria-label="Order and book to print" value={print.selected?.item ?? ''}
+                    disabled={!!busyAction} onChange={event => print.select(event.target.value)}>
+                    <option value="" disabled>Select an order and book</option>
+                    {print.lines.map(line => <option key={line.item} value={line.item}>#{line.displayId} &middot; {line.edition} &times; {line.quantity} &middot; {line.item.slice(0,8)}{line.released ? ' - Released' : ''}</option>)}
+                  </select>}
+                  {print.selected ? <p>#{print.selected.displayId} &middot; {selectedJob?.display_title} &middot; {print.selected.edition} &times; {print.selected.quantity}</p>
+                    : <p>{print.lines.length ? 'Choose the copy to upload and release.' : 'No print purchase linked to this proof.'}</p>}
+                </>}
+            </section>}
+            {activeVersion === 'print' && selectedJobId && print.ready && print.selected && (
               <ProductionMaterialsPanel
-                key={`print-materials-${selectedJobId}`}
+                key={`print-materials-${selectedJobId}-${print.selected.item}`}
                 job={selectedJobId}
-                line={materialLine}
+                line={print.selected}
               />
             )}
-            {activeVersion === 'print' && edition === 'supreme' && activeDetail?.standard_narration && (
+            {activeVersion === 'print' && print.ready && print.selected?.item === activeDetail?.finalJob.cart_item_id && edition === 'supreme' && activeDetail?.standard_narration && (
               <StandardNarrationControl
                 key={[activeDetail.finalJob.final_job_id, activeDetail.standard_narration.proofRevision, activeDetail.standard_narration.voiceRevision].join('-')}
                 job={activeDetail.finalJob.final_job_id}
@@ -1567,9 +1595,9 @@ export function FinalReviewPanel({
                 )}
               />
             )}
-            {activeVersion === 'print' && edition === 'supreme' && activeDetail?.finalJob.creation_id && activeDetail.finalJob.cart_item_id && (
+            {activeVersion === 'print' && print.ready && print.selected?.edition === 'Hardcover + Voice' && activeDetail?.finalJob.creation_id && (
               <SignatureVoiceWorkspace key={`voice-${activeDetail.finalJob.final_job_id}`}
-                orderId={activeDetail.finalJob.order_id} cartItemId={activeDetail.finalJob.cart_item_id}
+                orderId={print.selected.order} cartItemId={print.selected.item}
                 creationId={activeDetail.finalJob.creation_id} />
             )}
             {activeVersion === 'pdf' && activeDetail?.gift_song && <GiftSongControl
@@ -1605,20 +1633,24 @@ export function FinalReviewPanel({
                 }}
                 onImageLoadError={requestSignedUrlRefresh}
               />
-            ) : (
+            ) : print.ready ? (
               <PrintVersionReview
                 key={selectedJobId ?? 'no-final-job'}
                 loadingDetail={isDetailLoading}
-                pdfReleased={pdfReleased}
+                pdfReleased={pdfReleased && print.ready}
                 printReleased={printReleased}
                 artifact={printArtifact}
-                dedicationSnapshot={activeDetail?.dedication_snapshot ?? null}
+                dedicationSnapshot={printDedication}
                 uploading={busyAction === 'upload-print-package'}
                 uploadProgress={printUploadProgress}
                 uploadError={printUploadError}
-                onUploadPrintPdf={() => printPackageInputRef.current?.click()}
+                onUploadPrintPdf={() => {
+                  if (!selectedJobId || !print.selected) return
+                  printFileTarget.current = {job:selectedJobId,item:print.selected.item}
+                  printPackageInputRef.current?.click()
+                }}
               />
-            )}
+            ) : null}
           </div>
         </section>
 
@@ -1630,6 +1662,9 @@ export function FinalReviewPanel({
           >
           {showStage ? (
             <FinalReviewStage
+              key={[selectedJobId,print.selected?.item].join(':')}
+              printItem={print.selected?.item}
+              printNoticeItem={print.scoped && !print.detail?.legacy ? print.selected?.item : undefined}
               detail={activeDetail}
               approvedPageCount={approvedPageCount}
               totalPageCount={totalPageCount}
@@ -1694,7 +1729,9 @@ export function FinalReviewPanel({
         onChange={(event) => {
           const file = event.target.files?.[0]
           event.currentTarget.value = ''
-          if (!file) return
+          const target = printFileTarget.current
+          printFileTarget.current = null
+          if (!file || !target || target.job !== selectedJobId || target.item !== print.selected?.item) return
           void uploadPrintPackage(file)
         }}
       />

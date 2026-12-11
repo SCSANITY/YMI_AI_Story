@@ -1,3 +1,4 @@
+import { resolvePrintTarget } from '@/lib/print-purchase-server'
 import { isGiftCreation } from '@/lib/gift-song'
 import { emailAsset } from '@/components/emails/EmailLayout'
 import { proofEditRevision } from '@/lib/proof-edit-revision'
@@ -25,8 +26,11 @@ export async function POST(request: Request, context: { params: Promise<{ finalJ
   if (body.revision !== proofEditRevision(book)) {
     return noStoreJson({ error: 'Proof changed. Refresh this book.' }, { status: 409 })
   }
+  const target = body.kind === 'print' ? await resolvePrintTarget(finalJobId,body.item).catch(() => null) : null
+  if (body.kind === 'print' && !target) return noStoreJson({error:'Select the print purchase.'},409)
+  const orderId = target?.line?.order ?? book.order_id
   const { data: order } = await supabaseAdmin.from('orders').select('display_id,email,created_at,checkout_currency,first_name:shipping_address->>firstName')
-    .eq('order_id',book.order_id).maybeSingle()
+    .eq('order_id',orderId).maybeSingle()
   if (!order?.email) return noStoreJson({ error: 'Order recipient unavailable' }, { status: 409 })
   const purchase = Array.isArray(book.purchased_line) ? book.purchased_line[0] : book.purchased_line
   const edition = book.upgrade_id ? 'supreme' : purchase?.order_id === book.order_id && purchase.cart_item_id === book.cart_item_id
@@ -60,7 +64,7 @@ export async function POST(request: Request, context: { params: Promise<{ finalJ
   const upgradeOffer = body.kind === 'pdf' && edition === 'basic' && purchase && !isGiftCreation(book.creations) && process.env.BOOK_UPGRADE_LAUNCH_AT
     ? await (await import('@/lib/book-upgrade-offer')).deliveryOffer(order, purchase.quantity, title)
     : undefined
-  const {html,fingerprint}=await releaseTemplateSnapshot({upgradeOffer,kind:body.kind,orderId:book.order_id,displayId:order.display_id,
+  const {html,fingerprint}=await releaseTemplateSnapshot({upgradeOffer,kind:body.kind,orderId,displayId:order.display_id,
     gift:isGiftCreation(book.creations),standardPhysical,bookTitle:title,firstName:order.first_name,edition,coverImageUrl})
   return noStoreJson({ html, fingerprint, requiresSong, expectedSongPath, cover:coverImageUrl || emailAsset('cover-placeholder.png'),seal:emailAsset('seal.png'), title, recipient:order.email,
     subject:body.kind === 'print' ? PRINT_RELEASED_SUBJECT : pdfDeliverySubject(edition === 'basic' || edition === 'supreme' || (isGiftCreation(book.creations) && edition !== 'digital'), order.display_id || book.order_id) })

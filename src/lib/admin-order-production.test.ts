@@ -33,5 +33,7 @@ test('production snapshot jobs expose whether Print handoff applies', () => {
     'utf8'
   )
   assert.match(source, /requiresPrint:\s*cartItemRequiresPrint\(item\)/)
-  assert.match(source, /existing\.requiresPrint\s*=\s*existing\.requiresPrint\s*\|\|\s*cartItemRequiresPrint\(item\)/)
+  assert.match(source, /cartItemId: item.cart_item_id/)
+  assert.match(source, /key: `item:\${item.cart_item_id}`/)
+  assert.doesNotMatch(source, /seenFinalJobs/)
 })

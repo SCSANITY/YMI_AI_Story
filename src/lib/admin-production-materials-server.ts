@@ -19,8 +19,7 @@ export async function resolveMaterialLine(finalId: string, selector?: LineSelect
     !final?.order_id ||
     !final.cart_item_id ||
     !final.creation_id ||
-    !final.job_id ||
-    (selector && (selector.order !== final.order_id || selector.item !== final.cart_item_id))
+    !final.job_id
   )
     return null
 
@@ -35,7 +34,7 @@ export async function resolveMaterialLine(finalId: string, selector?: LineSelect
     db.from('jobs').select(jobFields).eq('job_id', final.job_id).maybeSingle(),
     db.from('orders')
       .select('customer_id,first_name:shipping_address->>firstName,last_name:shipping_address->>lastName')
-      .eq('order_id', final.order_id)
+      .eq('order_id', selector?.order ?? final.order_id)
       .maybeSingle(),
     db
       .from('creations')
@@ -55,8 +54,8 @@ export async function resolveMaterialLine(finalId: string, selector?: LineSelect
     !execution ||
     line.owner_type !== 'customer' ||
     line.customer_id !== owner ||
-    line.cart_item_id !== final.cart_item_id ||
-    line.order_id !== final.order_id ||
+    line.cart_item_id !== (selector?.item ?? final.cart_item_id) ||
+    line.order_id !== (selector?.order ?? final.order_id) ||
     line.creation_id !== final.creation_id ||
     book.owner_type !== 'customer' ||
     book.customer_id !== owner ||
@@ -65,7 +64,7 @@ export async function resolveMaterialLine(finalId: string, selector?: LineSelect
     execution.job_type !== 'final' ||
     execution.owner_type !== 'customer' ||
     execution.customer_id !== owner ||
-    execution.cart_item_id !== line.cart_item_id ||
+    execution.cart_item_id !== final.cart_item_id ||
     execution.creation_id !== book.creation_id ||
     execution.template_id !== book.template_id
   )

@@ -193,18 +193,23 @@ export async function GET(request: Request) {
     }
   }
 
-  const reviewByGeneration = new Map<string, { id: string; creation: string | null; order: string; line: string | null; dueAt: number | null }>()
+  const reviewByGeneration = new Map<string, { id: string; creation: string | null; order: string; line: string | null; upgraded:boolean; dueAt: number | null }>()
+  const printedItems = new Set<string>()
   if (linkedGenerationJobIds.size > 0) {
+    const prints = await supabaseAdmin.from('final_print_artifacts').select('cart_item_id')
+      .in('cart_item_id',Array.from(bookByItem.keys())).eq('status','released')
+    if (prints.error) return jsonNoStore({error:'Could not verify book print releases'},503)
+    for (const row of prints.data ?? []) printedItems.add(row.cart_item_id)
     const { data: jobRows, error: finalJobsError } = await supabaseAdmin
       .from('final_jobs')
-      .select('final_job_id, job_id, order_id, cart_item_id, creation_id, released_at,email_sent_at,proof_draft_open,pdf_only,print_released_at,print_status')
+      .select('final_job_id, upgrade_id, job_id, order_id, cart_item_id, creation_id, released_at,email_sent_at,proof_draft_open,pdf_only,print_released_at,print_status')
       .in('job_id', Array.from(linkedGenerationJobIds))
 
     if (finalJobsError) {
       return jsonNoStore({ error: finalJobsError.message }, { status: 500 })
     }
     for (const job of jobRows ?? []) {
-      reviewByGeneration.set(job.job_id, { id: job.final_job_id, creation: job.creation_id, order: job.order_id, line: job.cart_item_id, dueAt: proofReplyDueAt(job) })
+      reviewByGeneration.set(job.job_id, { id: job.final_job_id, creation: job.creation_id, order: job.order_id, line: job.cart_item_id, upgraded:!!job.upgrade_id, dueAt: proofReplyDueAt(job) })
     }
   }
 
@@ -220,12 +225,14 @@ export async function GET(request: Request) {
       shipping_address: normalizeShippingAddress(order.shipping_address),
       books: cartItems.map(item => {
         const review = item.generation_job_id ? reviewByGeneration.get(item.generation_job_id) : null
-        const matchesLine = Boolean(review && item.creation_id && review.creation === item.creation_id &&
-          review.order === orderId && review.line === item.cart_item_id)
+        const original = review?.order === orderId && review.line === item.cart_item_id
+        const matchesLine = Boolean(review && (review.creation ? review.creation === item.creation_id : original) &&
+          (!review.upgraded || original))
         return {
           ...bookByItem.get(item.cart_item_id)!,
+          ...(matchesLine && review?.upgraded ? {edition:'supreme' as const} : {}),
           finalJobId: matchesLine && review ? review.id : null,
-          replyDueAt: matchesLine && item.product_type === 'physical' ? review?.dueAt : null,
+          replyDueAt: matchesLine && !printedItems.has(item.cart_item_id) && item.product_type === 'physical' ? review?.dueAt : null,
           needsLineCheck: Boolean(review) && !matchesLine,
         }
       }),

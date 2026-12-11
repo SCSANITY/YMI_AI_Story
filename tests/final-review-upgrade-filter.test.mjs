@@ -22,7 +22,7 @@ test('Final Review filters native and upgraded Voice books before counting or pa
     const params = urls.pop()
     assert.equal(params.get('edition_line.package_type'), 'eq.' + edition)
     assert.equal(params.get('offset'), '40')
-    assert.ok(params.getAll('or').some(or => or.includes('print_status')))
+    assert.equal(params.get('purchase_print_stage'),'eq.pending')
     return params
   }
   const voice = await read('supreme')

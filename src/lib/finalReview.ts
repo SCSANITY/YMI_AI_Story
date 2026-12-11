@@ -59,6 +59,7 @@ export type FinalJobSummary = {
   release_mode: FinalReleaseMode
   released_at: string | null
   email_sent_at: string | null
+  purchase_print_stage?: 'pending' | 'released' | 'unlinked'
   print_status: 'locked' | 'pending' | 'in_review' | 'ready' | 'released'
   print_completed_pages: number
   print_released_at: string | null

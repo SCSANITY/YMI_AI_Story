@@ -20,8 +20,8 @@ async function requestStatus(url: string, method: 'GET' | 'POST', signal?: Abort
   return Object.hasOwn(labels, status) ? status as Status : 'unavailable'
 }
 
-export function PrintNotificationStatus({ jobId }: { jobId: string }) {
-  const url = `/api/admin/final-jobs/${jobId}/print-notification`
+export function PrintNotificationStatus({ jobId,item }: { jobId: string; item?:string }) {
+  const url = `/api/admin/final-jobs/${jobId}/print-notification` + (item ? '?item='+item : '')
   const [status,setStatus] = useState<Status>('none')
   const [busy,setBusy] = useState(false)
   useEffect(() => {

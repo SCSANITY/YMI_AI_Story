@@ -90,7 +90,7 @@ export async function GET(
     const { data: finalJobs, error: finalJobsError } = await supabaseAdmin
       .from('final_jobs')
       .select(`
-        final_job_id,
+        final_job_id, cart_item_id, order_id, upgrade_id, proof_revision,
         job_id,
         template_id,
         review_status,
@@ -152,7 +152,14 @@ export async function GET(
 
   const jobs: AdminOrderProductionSnapshotJob[] = []
   const thumbnailPathByKey = new Map<string, string>()
-  const seenFinalJobs = new Set<string>()
+  const receiptByLine = new Map<string,string>()
+  if (cartItems.length) {
+    const receipts = await supabaseAdmin.from('final_print_artifacts')
+      .select('cart_item_id,final_job_id,proof_revision,released_at')
+      .in('cart_item_id',cartItems.map(item => item.cart_item_id)).eq('status','released')
+    if (receipts.error) return jsonNoStore({error:'Unable to verify print progress'},503)
+    for (const row of receipts.data ?? []) receiptByLine.set([row.cart_item_id,row.final_job_id,row.proof_revision].join('/'), row.released_at)
+  }
 
   for (const item of cartItems) {
     const quantity = Number.isSafeInteger(Number(item.quantity)) && Number(item.quantity) > 0
@@ -197,16 +204,9 @@ export async function GET(
     }
     const finalJob = finalJobsByJobId.get(item.final_job_id)!
     const resolvedFinalJobId = String(finalJob.final_job_id)
-    if (seenFinalJobs.has(resolvedFinalJobId)) {
-      const existing = jobs.find((job) => job.finalJobId === resolvedFinalJobId)
-      if (existing) {
-        existing.cartItemId = null
-        existing.quantity += quantity
-        existing.requiresPrint = existing.requiresPrint || cartItemRequiresPrint(item)
-      }
-      continue
-    }
-    seenFinalJobs.add(resolvedFinalJobId)
+    const original = item.cart_item_id === finalJob.cart_item_id && orderId === finalJob.order_id
+    const lineReleased = receiptByLine.get([item.cart_item_id,resolvedFinalJobId,finalJob.proof_revision].join('/'))
+    const releasedAt = lineReleased || (original && finalJob.print_released_at ? String(finalJob.print_released_at) : null)
 
     const pages = pagesByFinalJobId.get(resolvedFinalJobId) ?? []
     let coverPage = pages[0] ?? null
@@ -227,12 +227,12 @@ export async function GET(
     if (thumbnailPath) thumbnailPathByKey.set(resolvedFinalJobId, thumbnailPath)
 
     jobs.push({
-      key: `job:${resolvedFinalJobId}`,
+      key: `item:${item.cart_item_id}`,
       finalJobId: resolvedFinalJobId,
       cartItemId: item.cart_item_id,
       displayTitle: resolveFinalJobDisplayTitle(finalJob),
       productType: item.product_type,
-      packageType: item.package_type,
+      packageType: finalJob.upgrade_id ? 'supreme' : item.package_type,
       requiresPrint: cartItemRequiresPrint(item),
       quantity,
       thumbnailUrl: null,
@@ -242,8 +242,8 @@ export async function GET(
       reviewStatus: String(finalJob.review_status || 'pending'),
       releasedAt: finalJob.released_at ? String(finalJob.released_at) : null,
       emailSentAt: finalJob.email_sent_at ? String(finalJob.email_sent_at) : null,
-      printStatus: String(finalJob.print_status || 'locked'),
-      printReleasedAt: finalJob.print_released_at ? String(finalJob.print_released_at) : null,
+      printStatus: releasedAt ? 'released' : original ? String(finalJob.print_status || 'locked') : 'pending',
+      printReleasedAt: releasedAt,
       errorMessage: finalJob.error_message ? String(finalJob.error_message) : null,
     })
   }
