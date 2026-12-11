@@ -153,8 +153,6 @@ export function OrderManagementCard({
   onCommitted: (order: OrderRow) => void
 }) {
   const [savedOrder, setSavedOrder] = useState(order)
-  const currentOrder = useRef(savedOrder)
-  currentOrder.current = savedOrder
   const [draft, setDraft] = useState<OrderDraft>(() => createOrderDraft(order))
   const [coversRequested, setCoversRequested] = useState(false)
   const [covers, setCovers] = useState<Record<string, { job: string; url: string }>>({})
@@ -479,15 +477,7 @@ export function OrderManagementCard({
           )}
 
           </section>
-          <BookAndShippingDetails now={now} order={displayedOrder} onRefund={(itemId, payment, refund) => {
-            const current = currentOrder.current
-            const next = {...current, books:current.books?.map(book =>
-              book.itemId === itemId && book.upgrade?.reference === payment
-                ? {...book, upgrade:{...book.upgrade, refund}} : book)}
-            currentOrder.current = next
-            setSavedOrder(next)
-            onCommitted(next)
-          }}/>
+          <BookAndShippingDetails now={now} order={displayedOrder} />
           {!digitalOnly && !READONLY_GROUPS.has(orderGroup) && (
             <details className={styles.fold} open={showShipping} onToggle={event => {
               setShowShipping(event.currentTarget.open)
