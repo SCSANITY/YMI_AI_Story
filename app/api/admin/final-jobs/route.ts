@@ -12,7 +12,7 @@ import { proofEditRevision } from '@/lib/proof-edit-revision'
 import { PROOF_REVIEW_WAIT_MS } from '@/lib/proof-review-clock'
 
 const FINAL_JOB_SELECT = `
-  final_job_id,
+  final_job_id, upgrade_id,
   job_id,
   order_id,
   cart_item_id,

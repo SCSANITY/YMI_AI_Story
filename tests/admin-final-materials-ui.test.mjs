@@ -26,7 +26,7 @@ test('Orders and Final Review keep book links, delivery events, recordings and d
   let server
   try {
     await build({
-      entryPoints: [fixture], bundle: true, jsx: 'automatic', outfile: path.join(dir, 'fixture.js'),
+      entryPoints: [fixture], external: ['/admin/studio-night.webp'], bundle: true, jsx: 'automatic', outfile: path.join(dir, 'fixture.js'),
       define: { 'process.env.NODE_ENV': '"development"' },
       plugins: [{
         name: 'isolated-supabase',

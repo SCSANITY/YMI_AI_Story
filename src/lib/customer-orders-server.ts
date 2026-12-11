@@ -186,7 +186,9 @@ export async function loadCustomerOrders(options: LoadCustomerOrdersOptions) {
 
   const [previewCoverMap, finalPdfAssetsByJobId] = await Promise.all([
     createGeneratedPreviewCoverMap(jobIds),
-    loadReleasedFinalPdfAssetsByJobId(finalJobIds),
+    loadReleasedFinalPdfAssetsByJobId(finalJobIds, options.reference ? downloadLines.map(({ orderId, item }) => ({
+      orderId, itemId: item.cart_item_id, jobId: item.final_job_id ?? null,
+    })) : []),
   ])
 
   const finalPdfRequests: Array<{
@@ -206,8 +208,8 @@ export async function loadCustomerOrders(options: LoadCustomerOrdersOptions) {
     const matchesBook = asset.creationId
       ? asset.creationId === item.creation_id
       : asset.orderId === orderId && asset.cartItemId === item.cart_item_id
-    if (!matchesBook) continue
-    publishedLines.add(item.cart_item_id)
+    if (!matchesBook || (asset.hardcoverSource && (asset.orderId !== orderId || asset.cartItemId !== item.cart_item_id))) continue
+    if (!asset.hardcoverSource) publishedLines.add(item.cart_item_id)
     // A reusable customer PDF does not establish print release for a repeat purchase.
     if (asset.orderId === orderId && asset.cartItemId === item.cart_item_id && asset.printReleased) {
       printedLines.add(item.cart_item_id)

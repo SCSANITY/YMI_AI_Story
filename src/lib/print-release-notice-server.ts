@@ -31,7 +31,7 @@ export async function dispatchPrintNotice(jobId: string) {
   const current = state(row)
   if (!row || (current !== 'queued' && current !== 'failed')) return current
   const { data: job, error } = await supabaseAdmin.from('final_jobs')
-    .select('job_id,order_id,creation_id,template_id,print_released_at,creations:creations(customize_snapshot,templates:templates(name)),purchased_line:cart_items!final_jobs_cart_item_id_fkey(order_id,creation_id,final_job_id,status,product_type,package_type)')
+    .select('job_id,upgrade_id,order_id,creation_id,template_id,print_released_at,creations:creations(customize_snapshot,templates:templates(name)),purchased_line:cart_items!final_jobs_cart_item_id_fkey(order_id,creation_id,final_job_id,status,product_type,package_type)')
     .eq('final_job_id',jobId).eq('order_id',row.order_id).maybeSingle()
   const format = job && finalPurchasedEdition(job, job.purchased_line)
   if (error || !job?.print_released_at || !format) {

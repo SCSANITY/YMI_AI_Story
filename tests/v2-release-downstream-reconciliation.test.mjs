@@ -27,7 +27,7 @@ test('one released customer PDF fact drives delivery, download, and the per-book
   assert.match(purchaseState, /loadReleasedFinalPdfAssetsByJobId[\s\S]*isFinalJobReleased\(finalJob\)/)
   assert.match(ordersList, /loadCustomerOrders/)
   assert.match(orderDetail, /loadCustomerOrders/)
-  assert.match(customerOrderReadModel, /loadReleasedFinalPdfAssetsByJobId\(finalJobIds\)/)
+  assert.match(customerOrderReadModel, /loadReleasedFinalPdfAssetsByJobId\(finalJobIds, options\.reference/)
   assert.match(customerOrderReadModel, /final_pdf_url:\s*finalPdfUrlMap/)
 })
 

@@ -13,7 +13,7 @@ async function component(entry, name) {
   const result = await build({ entryPoints: [fileURLToPath(new URL(`../${entry}`, import.meta.url))],
     bundle: true, write: false, outfile: 'render.cjs', platform: 'node', format: 'cjs', jsx: 'automatic',
     tsconfig: fileURLToPath(new URL('../tsconfig.json', import.meta.url)),
-    external: ['react', 'react-dom', 'react/jsx-runtime', 'lucide-react'] })
+    external: ['/admin/studio-night.webp', 'react', 'react-dom', 'react/jsx-runtime', 'lucide-react'] })
   const loaded = { exports: {} }
   runInNewContext(result.outputFiles[0].text, { module: loaded, exports: loaded.exports, require,
     console, URL, URLSearchParams, Blob, TextEncoder, TextDecoder,
@@ -60,6 +60,11 @@ test('Queue editions follow the purchased physical line and use distinct borderl
   const render = (value) => renderToStaticMarkup(React.createElement(badges, { mode: 'manual', edition: value }))
   assert.match(render(edition(job, line)), /bg-violet-100[^>]*>Hardcover \+ Voice/)
   assert.doesNotMatch(render(edition(job, line)), /sound buttons/)
+  const originalLine = { ...line, package_type: 'basic' }
+  const upgradedJob = { ...job, upgrade_id: 'settled-upgrade' }
+  assert.equal(edition(job, originalLine), 'basic')
+  assert.equal(edition(upgradedJob, originalLine), 'supreme')
+  assert.equal(edition(upgradedJob, { ...originalLine, final_job_id: 'shared-source' }), null)
   const label = await component('src/lib/personalized-book-title.ts', 'bookPersonalisationLabel')
   for (const [snapshot, expected] of [[{}, 'Personalise'], [{ source: 'christmas-gift' }, 'Personalise'], [{ edition: 'original' }, 'Original']]) {
     const personalisation = label({ customize_snapshot: snapshot })

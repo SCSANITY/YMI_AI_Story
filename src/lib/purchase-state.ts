@@ -13,6 +13,7 @@ type PurchaseState = 'purchased' | 'refunded' | 'unpurchased'
 type ReleasedFinalPdfAsset = {
   finalJobId: string
   printReleased: boolean
+  hardcoverSource?: boolean
   creationId: string | null
   orderId: string
   cartItemId: string
@@ -134,8 +135,16 @@ export async function loadCreationPhotoLockState(
   }
 }
 
+async function ownsReleasedPdf(job: { job_id: string; order_id: string; final_job_id: string; cart_item_id: string }, path: string) {
+  if (isScopedFinalPdf({ orderId: job.order_id, finalJobId: job.final_job_id }, path)) return true
+  const workerPath = /^jobs\/\d{4}\/\d{2}\/\d{2}\/([^/]+)\/(?:attempt_\d+\/)?output\/final_book\.pdf$/.exec(path)
+  if (workerPath) return workerPath[1] === job.job_id
+  return path === `orders/${job.order_id}/final/pdf/final.pdf` && await hasSingleFinalOrderLine(job.order_id, job.cart_item_id)
+}
+
 export async function loadReleasedFinalPdfAssetsByJobId(
-  jobIds: string[]
+  jobIds: string[],
+  customerLines: ReadonlyArray<{ orderId: string; itemId: string; jobId: string | null }> = [],
 ): Promise<Map<string, ReleasedFinalPdfAsset>> {
   const assetsByJobId = new Map<string, ReleasedFinalPdfAsset>()
   const uniqueJobIds = Array.from(new Set(jobIds.filter(Boolean)))
@@ -143,7 +152,7 @@ export async function loadReleasedFinalPdfAssetsByJobId(
 
   const { data: finalJobs, error: finalJobsError } = await supabaseAdmin
     .from('final_jobs')
-    .select('job_id, final_job_id, order_id, cart_item_id, creation_id, pdf_path, review_status, released_at, print_status, print_released_at')
+    .select('job_id, final_job_id, upgrade_id, order_id, cart_item_id, creation_id, pdf_path, review_status, released_at, print_status, print_released_at')
     .in('job_id', uniqueJobIds)
 
   if (finalJobsError) {
@@ -153,13 +162,27 @@ export async function loadReleasedFinalPdfAssetsByJobId(
   for (const finalJob of finalJobs ?? []) {
     const jobId = String(finalJob.job_id || '')
     const pdfPath = String(finalJob.pdf_path || '')
+    if (finalJob.upgrade_id && !isFinalJobReleased(finalJob) && !pdfPath &&
+        customerLines.some(line => line.jobId === jobId && line.orderId === finalJob.order_id && line.itemId === finalJob.cart_item_id)) {
+      const receipt = await supabaseAdmin.from('book_upgrades')
+        .select('source_final_id,proof:final_proof_releases(pdf_path,source:final_jobs!final_proof_releases_final_job_id_fkey(order_id,creation_id,job_id,final_job_id,cart_item_id))')
+        .eq('upgrade_id', finalJob.upgrade_id).eq('cart_item_id', finalJob.cart_item_id)
+        .eq('source_package', 'basic').eq('target_package', 'supreme').not('paid_at', 'is', null).maybeSingle()
+      if (receipt.error) throw new Error('Could not load the delivered Hardcover proof')
+      const proof = Array.isArray(receipt.data?.proof) ? receipt.data.proof[0] : receipt.data?.proof
+      const source = Array.isArray(proof?.source) ? proof.source[0] : proof?.source
+      if (receipt.data && source && source.final_job_id === receipt.data.source_final_id && source.order_id &&
+          finalJob.creation_id && source.creation_id === finalJob.creation_id &&
+          typeof proof?.pdf_path === 'string' && await ownsReleasedPdf(source, proof.pdf_path)) {
+        assetsByJobId.set(jobId, { orderId: finalJob.order_id, cartItemId: finalJob.cart_item_id,
+          finalJobId: receipt.data.source_final_id, creationId: finalJob.creation_id, pdfPath: proof.pdf_path,
+          hardcoverSource: true, printReleased: false })
+      }
+      continue
+    }
     if (!jobId || !pdfPath || !isFinalJobReleased(finalJob)) continue
     const { order_id: orderId, final_job_id: finalJobId, cart_item_id: cartItemId } = finalJob
-    const workerPath = /^jobs\/\d{4}\/\d{2}\/\d{2}\/([^/]+)\/(?:attempt_\d+\/)?output\/final_book\.pdf$/.exec(pdfPath)
-    const scoped = isScopedFinalPdf({ orderId, finalJobId }, pdfPath) || workerPath?.[1] === jobId
-    // The former order-wide key is unambiguous only for its original single-line order.
-    if (!scoped && !(pdfPath === `orders/${orderId}/final/pdf/final.pdf` &&
-        await hasSingleFinalOrderLine(orderId, cartItemId))) continue
+    if (!await ownsReleasedPdf(finalJob, pdfPath)) continue
     assetsByJobId.set(jobId, { finalJobId, orderId, cartItemId, creationId: finalJob.creation_id, pdfPath,
       printReleased: Boolean(finalJob.print_released_at || finalJob.print_status === 'released'),
     })
