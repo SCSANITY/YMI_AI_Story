@@ -177,15 +177,13 @@ export function OrderManagementCard({
   const manualProduction = inProduction && savedOrder.book_progress_manual === true
   const trackingDirty = !areOrderDraftsEqual({ ...draft, orderStatus: current }, createOrderDraft(savedOrder))
   const isDirty = !areOrderDraftsEqual(draft, createOrderDraft(savedOrder))
-  const isDirtyRef = useRef(isDirty)
-  isDirtyRef.current = isDirty
-
   useEffect(() => {
+    // The draft and its optimistic concurrency token share a baseline. Adopt a
+    // refreshed row only together, once edits are discarded or committed.
+    if (isDirty || saving || shippingEditing) return
     setSavedOrder(order)
-    if (!isDirtyRef.current && !saving) {
-      setDraft(createOrderDraft(order))
-    }
-  }, [order, saving])
+    setDraft(createOrderDraft(order))
+  }, [order, isDirty, saving, shippingEditing])
 
   useEffect(
     () => () => {

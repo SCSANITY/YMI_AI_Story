@@ -18,6 +18,7 @@ function Demo() {
 }
 
 export async function verifyOrderDetails(root, check, click, waitFor) {
+  let conflictPatch
   let saves = 0
   let resumes = 0
   const requests = []
@@ -38,6 +39,10 @@ export async function verifyOrderDetails(root, check, click, waitFor) {
     }
     if (url.pathname.endsWith('/logistics') && options.method === 'PATCH') {
       const patch = JSON.parse(options.body)
+      if (url.pathname.includes('/concurrent/')) {
+        conflictPatch = patch
+        return Response.json({ error: 'Order changed' }, { status: 409 })
+      }
       check(patch.expectedStatus === (saves ? 'shipped' : 'paid') && patch.orderStatus === (saves ? 'delivered' : 'shipped'), 'Incorrect persisted state or target')
       saves++
       return Response.json({ order: { ...order, order_status: patch.orderStatus, book_progress_manual: false }, emailStatus: 'failed', emailError: 'fixture' })
@@ -154,5 +159,29 @@ export async function verifyOrderDetails(root, check, click, waitFor) {
   await act(async () => root.render(<OrderManagementCard key="refunded" order={{...digital,order_status:'refunded'}} orderGroup="refunded" expanded onToggle={()=>{}} onCommitted={()=>{}}/>))
   const readonly = document.querySelector('[role=dialog]')
   check(!readonly.querySelector('select') && !readonly.textContent.includes('Shipping operations'), 'Read-only order exposed editing controls')
+  // A refresh while a draft is closed must not give stale edits a newer write token.
+  const original = { ...order, order_id: 'concurrent', order_status: 'shipped', tracking_number: 'FIRST', logistics_updated_at: '2026-11-20T08:00:00Z' }
+  const refreshed = { ...original, tracking_number: 'OTHER', logistics_updated_at: '2026-11-20T09:00:00Z' }
+  const show = (row, expanded) => act(async () => root.render(
+    <OrderManagementCard key="concurrent" now={Date.now()} order={row} orderGroup="active"
+      expanded={expanded} onToggle={() => {}} onCommitted={() => {}} />
+  ))
+  await show(original, true)
+  const tracking = () => document.querySelector('input[placeholder="Tracking number"]')
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(tracking(), 'MY-DRAFT')
+    tracking().dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await show(original, false)
+  await show(refreshed, false)
+  await show(refreshed, true)
+  const action = label => [...document.querySelectorAll('[role=dialog] button')].find(b => b.textContent.trim() === label)
+  check(tracking().value === 'MY-DRAFT', 'Refresh lost unsaved edits')
+  await click(action('Save changes'))
+  await waitFor(() => conflictPatch)
+  check(conflictPatch.expectedUpdatedAt === original.logistics_updated_at && conflictPatch.trackingNumber === 'MY-DRAFT',
+    'Refresh paired a dirty draft with another operator’s version')
+  await click(action('Discard'))
+  await waitFor(() => tracking().value === 'OTHER')
   check(!requests.some(p => p.includes('/signature-voice')), 'Orders accessed recordings')
 }
