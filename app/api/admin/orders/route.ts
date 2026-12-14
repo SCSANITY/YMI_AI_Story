@@ -31,7 +31,7 @@ const ORDER_SELECT = `
   book_progress_manual,
   book_release_counts,
   payment_id,
-  payment:payments!orders_payment_id_fkey(provider_ref),
+  payment:payments!checkouts_payment_id_fkey(provider_ref),
   customer_id,
   email,
   created_at,

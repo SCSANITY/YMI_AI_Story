@@ -564,6 +564,13 @@ test('Discounts keeps create, list, and row mutations in independent state islan
   assert.match(discountsApi, /instrument:\s*\{/)
 })
 
+test('Admin Orders reads the original payment through the optional order FK', async () => {
+  const route = await read('app/api/admin/orders/route.ts')
+  // The legacy orders_payment_id_fkey belongs to cart_items. Keep unpaid orders in the list.
+  assert.match(route, /payment:payments!checkouts_payment_id_fkey\(provider_ref\)/)
+  assert.doesNotMatch(route, /payments!orders_payment_id_fkey/)
+})
+
 test('Orders keeps drafts row-scoped and reconciles logistics side effects from the server', async () => {
   const section = await read('components/admin/sections/OrdersManagementSection.tsx')
   const card = await read('components/admin/sections/orders/OrderManagementCard.tsx')
