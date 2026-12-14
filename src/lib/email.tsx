@@ -171,6 +171,15 @@ export function getKolPartnershipSenderAddress(): string {
 
 export class EmailNotAcceptedError extends Error {}
 
+// Team mail never inherits customer links, recipients, CC or reply routing.
+export async function sendReservedTeamEmail(params: {
+  to: string; subject: string; html: string; idempotencyKey: string
+}) {
+  const sender = resolveRequiredSender('EMAIL_FROM_ORDERS')
+  if (!sender.isValid) throw new EmailNotAcceptedError('Invalid Orders sender')
+  return sendEmail({ ...params, from: sender.normalizedValue })
+}
+
 async function sendEmail({
   to,
   cc,

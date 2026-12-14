@@ -17,6 +17,8 @@ export const EMAIL_EVENT_KEY_OPTIONS = [
   'guest_otp',
   'newsletter_confirmation',
   'order_confirmation',
+  'team_new_order',
+  'team_voice_upgrade',
   'final_delivery',
   'book_upgrade_confirmed',
   'print_released',

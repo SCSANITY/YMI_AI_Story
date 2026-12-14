@@ -29,6 +29,8 @@ function evidence(event: Event) {
   return event.status
 }
 function title(event: Event) {
+  if (event.email_key === 'team_new_order') return 'Team only · New Order'
+  if (event.email_key === 'team_voice_upgrade') return 'Team only · Voice Upgrade'
   if (event.email_key === 'print_released') return 'Print approval'
   return event.email_key === 'final_delivery' ? 'PDF delivery' : event.email_key.replaceAll('_',' ')
 }

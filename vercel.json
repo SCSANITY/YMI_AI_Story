@@ -30,6 +30,10 @@
   ],
   "crons": [
     {
+      "path": "/api/internal/cron/team-notifications",
+      "schedule": "15 1 * * *"
+    },
+    {
       "path": "/api/internal/shipping-sync",
       "schedule": "0 2 * * *"
     },

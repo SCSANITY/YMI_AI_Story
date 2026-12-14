@@ -25,12 +25,12 @@ rollback, test-send, raw HTML, sender, or link-target control.
 ## Template authority
 
 `src/lib/email-template-catalog.tsx` is the single application registry for the
-14 outbound families:
+17 outbound families.
 
 - Security: Guest Checkout OTP, Supabase Account Signup OTP, and Supabase
   Password Recovery.
-- Orders: Order Confirmation, Stripe Payment Receipt, and Unpaid Checkout
-  Reminder.
+- Orders: Order Confirmation, Stripe Payment Receipt, Unpaid Checkout
+  Reminder, Team · New Order, and Team · Voice Upgrade.
 - Delivery: Final PDF Delivery, Book Print Approval, and Order Logistics Update
   for shipping, delivery, and tracking changes. A successful first print release
   queues one `print_released:<finalJobId>` event in the same transaction.
@@ -68,7 +68,7 @@ rollback, test-send, raw HTML, sender, or link-target control.
 - Subscriptions: Newsletter Confirmation and Weekly Cart Reminder.
 - Human Communication: Support Reply, Partnership Reply, and General Mail.
 
-Ten fixed YMI template families are locally previewable. Supabase owns two
+Thirteen fixed YMI template families are locally previewable. Supabase owns two
 Auth templates, Stripe owns its receipt, and General Mail is authored in the
 Admin composer. These four entries expose ownership and trigger facts but no
 local preview.
@@ -149,6 +149,43 @@ The original rows remain in the database.
   with a receipt number enters the list. The UI shows when the app verified
   the Stripe receipt and labels delivery unconfirmed. Checkout creation, unpaid
   orders and declined payments do not establish receipt evidence.
+
+## Team payment notifications
+
+The internal Orders templates use Traditional Chinese and English product and
+workflow labels. Template Library uses synthetic data and an inert link. To
+render both examples locally, run `npx tsx scripts/render-team-notifications.tsx <output-folder>`.
+Only a live, paid Checkout session matched to the recorded payment can
+generate a team message. The protected Admin order link grants no access.
+Both checkout completion paths schedule after the response. Voice upgrade
+settlement uses its own purchase ID before the customer confirmation.
+
+Activation requires server-side production configuration. Set
+`TEAM_ORDER_NOTIFICATION_EMAILS` to a comma-separated list of individual
+mailboxes and `TEAM_ORDER_NOTIFICATION_START_AT` to an explicit UTC ISO time
+with seconds and a Z suffix. Set the start to the intended cutover, including
+when adding recipients to prevent catch-up to new addresses. Check the existing
+Orders sender, Resend and cron authorization. Missing recipients disable the
+feature. Invalid configuration fails closed. No recipient settings live in Admin.
+
+The receipt displays paid amounts by currency, with the original product and
+shipping discounts, automatic offers and order-linked promo codes or voucher
+names. Labels come from the linked instruments. If the item and shipping
+calculation no longer matches payment, the receipt keeps the verified paid
+amount and marks the detail for checking. Upgrade messages show the affected
+purchase, production snapshot, original payment and cumulative amounts.
+No street, phone, personalized title, child image or private grant is sent.
+
+Delivery Events identifies `team_new_order` and `team_voice_upgrade`. Each
+recipient has a separate reservation keyed by order or upgrade and a digest of
+the normalized mailbox. Only intended recipients are stored in the standard
+event recipient field. Event context contains no message body or promo codes.
+The authenticated daily `/api/internal/cron/team-notifications` sweep checks
+the last 48 hours from activation, up to 50 payments and 50 upgrades per run.
+It verifies the linked Stripe session before sending missing messages or retrying
+definitive failures. A truncated or failed run returns 503. Investigate stale
+pending events against provider evidence before any manual action. An unknown
+send outcome is never automatically replayed.
 
 ## Unpaid order reminders
 

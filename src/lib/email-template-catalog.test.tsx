@@ -19,19 +19,34 @@ test('email catalog has one unique entry for every active outbound family', () =
   const ids = EMAIL_TEMPLATE_CATALOG.map((template) => template.id)
   const emailKeys = EMAIL_TEMPLATE_CATALOG.map((template) => template.emailKey)
 
-  assert.equal(EMAIL_TEMPLATE_CATALOG.length, 15)
+  assert.equal(EMAIL_TEMPLATE_CATALOG.length, 17)
   assert.equal(new Set(ids).size, ids.length)
   assert.equal(new Set(emailKeys).size, emailKeys.length)
   assert.doesNotMatch(emailKeys.join(','), /general_inbox_reply/)
 
   assert.deepEqual(getEmailTemplateCatalogSummary(), {
-    total: 15,
-    automatic: 9,
+    total: 17,
+    automatic: 11,
     workflow: 3,
     human: 3,
-    previewable: 11,
+    previewable: 13,
     providerManaged: 3,
   })
+})
+
+test('team previews show original discounts, separate the upgrade and use inert admin links', async () => {
+  for (const id of ['team-new-order','team-voice-upgrade']) {
+    const html = (await renderEmailTemplatePreview(id))?.replaceAll('<!-- -->','') ?? ''
+    assert.match(html,/lang="zh-Hant-HK"/)
+    assert.match(html,/優惠碼 · STORY30/)
+    assert.match(html,/優惠券 · 配送禮券/)
+    assert.match(html,/多本優惠/)
+    assert.match(html,/HKD 580.00/)
+    assert.match(html,/href="#sample-order"/)
+    assert.doesNotMatch(html,/\/admin\/orders|\/materials|\/download|private-token/)
+    assert.equal(html.includes('HKD 780.00'),id === 'team-voice-upgrade')
+    assert.equal(html.includes('本次升級款'),id === 'team-voice-upgrade')
+  }
 })
 
 test('print approval names the released book and opens its order page', async () => {

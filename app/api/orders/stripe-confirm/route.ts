@@ -3,6 +3,7 @@ import { getStripeServer, isStripeEnabled } from '@/lib/stripe'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { finalizeOrderPayment, resolveOrCreateCustomerByEmail } from '@/lib/orderFulfillment'
 import { markOrderDiscountsPaid } from '@/lib/discounts'
+import { scheduleTeamNotification } from '@/lib/team-notification-schedule'
 import { resolveShippingAddress } from '@/lib/shipping-address'
 import { fromMinorUnit, normalizeCheckoutCurrency } from '@/lib/locale-pricing'
 import { requireMatchingCheckoutSession } from '@/lib/checkout-session-lock'
@@ -95,6 +96,9 @@ export async function POST(request: Request) {
       currency,
       deferPostPaymentWork: fast,
     })
+    if (result.status === 'paid' || result.status === 'production') {
+      scheduleTeamNotification({ kind: 'order', id: orderId }, session)
+    }
     await markOrderDiscountsPaid(orderId)
 
     return NextResponse.json({

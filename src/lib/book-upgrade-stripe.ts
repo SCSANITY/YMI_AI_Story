@@ -1,6 +1,7 @@
 import 'server-only'
 import type Stripe from 'stripe'
 import { dispatchUpgradeNotice } from '@/lib/book-upgrade-notice'
+import { scheduleTeamNotification } from '@/lib/team-notification-schedule'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { isUuid } from '@/lib/validators'
 
@@ -60,6 +61,7 @@ export async function handleUpgradeEvent(stripe: Stripe, event: Stripe.Event): P
     p_paid: new Date(event.created * 1000).toISOString(),
   })
   if (result.error || !result.data) throw new Error('Upgrade settlement failed')
+  scheduleTeamNotification({ kind: 'upgrade', id: upgradeId }, session)
   // A retry reuses the settled purchase and the existing mail reservation.
   const notice = await dispatchUpgradeNotice(upgradeId)
   if (notice === 'failed') throw new Error('Upgrade confirmation was rejected')

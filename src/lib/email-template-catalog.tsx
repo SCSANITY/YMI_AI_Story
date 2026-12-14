@@ -1,6 +1,9 @@
 import { buildSupportThreadSubject, buildSupportReplySubject } from '@/lib/support-ticket'
 import { buildKolPartnershipThreadSubject, buildKolPartnershipReplySubject } from '@/lib/kol-partnership-email'
 import * as React from 'react'
+import { TeamNotificationEmail } from '@/components/emails/TeamNotificationEmail'
+import { sampleTeamMessage } from '@/lib/team-notification-sample'
+import { teamSubject } from '@/lib/team-notification'
 import { render } from '@react-email/render'
 import { confirmationSamples, deliverySamples, printSamples, sampleBooks, type SampleControls } from '@/lib/email-book-samples'
 import { hasBookMaterialFields } from '@/lib/order-materials'
@@ -111,6 +114,32 @@ export const EMAIL_TEMPLATE_CATALOG: readonly EmailTemplateDefinition[] = [
     sender: 'Orders mailbox',
     description: 'Confirms the purchase, order contents, total, delivery address, and next steps.',
     variants: confirmationSamples,
+  },
+  {
+    id: 'team-new-order',
+    emailKey: 'team_new_order',
+    name: 'Team · New Order',
+    category: 'orders',
+    ownership: 'web',
+    triggerMode: 'automatic',
+    trigger: 'Live checkout payment confirmed, once per order and team recipient.',
+    subject: teamSubject(sampleTeamMessage(false)),
+    sender: 'Orders mailbox',
+    description: 'Internal only · order lines, discounts, payment and delivery summary.',
+    variants: DEFAULT_VARIANT,
+  },
+  {
+    id: 'team-voice-upgrade',
+    emailKey: 'team_voice_upgrade',
+    name: 'Team · Voice Upgrade',
+    category: 'orders',
+    ownership: 'web',
+    triggerMode: 'automatic',
+    trigger: 'Live Signature Voice upgrade settled, once per upgrade and team recipient.',
+    subject: teamSubject(sampleTeamMessage(true)),
+    sender: 'Orders mailbox',
+    description: 'Internal only · changed book, production status, original discounts and cumulative totals.',
+    variants: DEFAULT_VARIANT,
   },
   {
     id: 'stripe-receipt',
@@ -323,6 +352,10 @@ export async function renderEmailTemplatePreview(
   let node: React.ReactElement | null = null
 
   switch (templateId) {
+    case 'team-new-order':
+    case 'team-voice-upgrade':
+      node = <TeamNotificationEmail message={sampleTeamMessage(templateId === 'team-voice-upgrade')} />
+      break
     case 'guest-otp':
       node = <OtpEmail code="482916" expiresInMinutes={10} />
       break
