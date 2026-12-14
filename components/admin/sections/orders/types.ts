@@ -30,6 +30,7 @@ export type OrderBook = {
   edition: 'digital' | 'softcover' | 'basic' | 'supreme' | null
   quantity: number
   cover: string | null
+  voiceNeeded?: boolean
   replyDueAt?: number | null
   needsLineCheck: boolean
   finalJobId: string | null

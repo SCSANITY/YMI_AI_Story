@@ -160,7 +160,7 @@ function DetailBook({ book, orderId, original, now }: {
   </li>
 }
 
-export function EditionChips({ books, onShowBooks, insideDialog = false }: { books: OrderBook[]; onShowBooks: () => void; insideDialog?: boolean }) {
+export function EditionChips({ books, onShowBooks, insideDialog = false, compact = false }: { compact?: boolean; books: OrderBook[]; onShowBooks: () => void; insideDialog?: boolean }) {
   const [open, setOpen] = useState<OrderBook['edition']>(null)
   const anchor = useRef<HTMLButtonElement>(null)
   const group = useRef<HTMLDivElement>(null)
@@ -187,13 +187,13 @@ export function EditionChips({ books, onShowBooks, insideDialog = false }: { boo
     <strong className="px-2 text-sm">{editionName[open]}</strong>
     <ul className="px-2">{books.filter(b => b.edition === open).map(book => <BookLine key={book.itemId} book={book}/>)}</ul>
   </>
-  return <div ref={group} className="flex flex-wrap gap-1.5">
+  return <div ref={group} className={compact ? "flex flex-wrap gap-x-2" : "flex flex-wrap gap-1.5"}>
     {(['digital','softcover','basic','supreme'] as const).map(type => {
       const rows = books.filter(book => book.edition === type)
       if (!rows.length) return null
       return <button type="button" key={type} aria-expanded={open === type} onClick={event => { anchor.current = event.currentTarget; onShowBooks(); setOpen(open === type ? null : type) }}
-        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${type === 'digital' ? 'bg-sky-100 text-sky-900' : type === 'basic' ? 'bg-[#F5E7D7] text-[#78512C]' : 'bg-[#EEE8F5] text-[#614877]'}`}>
-        {editionName[type]} × {rows.reduce((n,b) => n+b.quantity,0)} <ChevronDown size={12} />
+        className={compact ? "relative z-[2] hover:underline" : `inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${type === 'digital' ? 'bg-sky-100 text-sky-900' : type === 'basic' ? 'bg-[#F5E7D7] text-[#78512C]' : 'bg-[#EEE8F5] text-[#614877]'}`}>
+        {editionName[type]} × {rows.reduce((n,b) => n+b.quantity,0)} {!compact && <ChevronDown size={12} /> }
       </button>
     })}
     {open && (insideDialog
@@ -209,7 +209,7 @@ export function BookAndShippingDetails({ order, now }: { order: OrderRow; now: n
     [a.city, a.region, a.zip].filter(Boolean).join(', '), a.country].filter(Boolean)
   return <div className={styles.spread}>
     <details open className={styles.books}>
-      <summary><ChevronRight size={16}/>Books <span>· {order.production_progress.itemCount}</span></summary>
+      <summary><ChevronRight size={16}/>Books <span>· {order.books?.length ?? order.production_progress.assetCount}</span></summary>
       <ul>{order.books?.map(book => <DetailBook key={book.itemId} book={book} orderId={order.order_id} original={order.originalPaymentRef} now={now}/>)}</ul>
     </details>
     {!isPdfOnlyOrder(order) && <section className={styles.recipient}>

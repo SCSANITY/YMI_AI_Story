@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { Check, ChevronDown, ChevronRight, Clock3, Copy, Info, Save, Undo2 } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, Copy, Info, Save, Undo2 } from 'lucide-react'
 import {
   AdminButton,
   AdminNotice,
@@ -29,6 +29,8 @@ import { OrderEmailActivity } from './OrderEmailActivity'
 import { OrderShippingWorkspace } from '@/components/admin/sections/orders/OrderShippingWorkspace'
 
 import styles from './OrderDetails.module.css'
+import { OrderOverview } from './OrderOverview'
+import type { Attention } from './attention'
 
 function CopyOrderNumber({ number }: { number: string }) {
   const [message, setMessage] = useState('')
@@ -76,8 +78,6 @@ function OrderSummary({
   customerEmail,
   isReadOnly,
   isDirty,
-  expanded = false,
-  onToggle,
   onOpenProduction,
   onShowBooks,
 }: {
@@ -88,8 +88,6 @@ function OrderSummary({
   customerEmail: string
   isReadOnly: boolean
   isDirty: boolean
-  expanded?: boolean
-  onToggle?: () => void
   onOpenProduction: (mode: 'pdf' | 'print') => void
   onShowBooks: () => void
 }) {
@@ -97,13 +95,12 @@ function OrderSummary({
   const replyFlag = dueCount > 0 && <span className="inline-block rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-900">{dueCount} {dueCount===1?'book needs':'books need'} reply check</span>
   const progress = order.production_progress
   const upgraded = order.books?.filter(book => book.upgrade).length ?? 0
-  const counts = <div className={onToggle ? `studio-order-counts border-l border-[var(--admin-card-line)] pl-3 text-[11px] font-semibold text-[var(--admin-page-muted)] tabular-nums [&_b]:text-sm [&_b]:text-[var(--admin-page-ink)] mt-5 w-[clamp(4.5rem,9vw,7rem)] space-y-0.5` : styles.counts}>
-      <div className="flex items-center justify-between gap-2">{onToggle ? 'ITEMS' : 'Items'} <b>{progress.itemCount}</b></div>
-      <button className="flex w-full items-center justify-between gap-2 hover:underline" aria-label="Open PDF production snapshot" onClick={() => onOpenProduction('pdf')}>PDF <b>{progress.pdfReleasedCount}/{progress.pdfTotalCount}</b>{!onToggle && <ChevronRight size={13} aria-hidden/>}</button>
+  const counts = <div className={styles.counts}>
+      <div className="flex items-center justify-between gap-2">Copies <b>{progress.itemCount}</b></div>
+      <button className="flex w-full items-center justify-between gap-2 hover:underline" aria-label="Open PDF production snapshot" onClick={() => onOpenProduction('pdf')}>PDF <b>{progress.pdfReleasedCount}/{progress.pdfTotalCount}</b><ChevronRight size={13} aria-hidden/></button>
       {upgraded > 0 && <div className="flex justify-between gap-2">Upgraded <b>{upgraded}</b></div>}
-      {!isPdfOnlyOrder(order) && <button className="flex w-full items-center justify-between gap-2 hover:underline" disabled={!progress.printTotalCount} aria-label="Open Print production snapshot" onClick={() => onOpenProduction('print')}>{onToggle ? 'PRINT' : 'Print'} <b>{progress.printReleasedCount}/{progress.printTotalCount}</b>{!onToggle && <ChevronRight size={13} aria-hidden/>}</button>}
+      {!isPdfOnlyOrder(order) && <button className="flex w-full items-center justify-between gap-2 hover:underline" disabled={!progress.printTotalCount} aria-label="Open Print production snapshot" onClick={() => onOpenProduction('print')}>Print <b>{progress.printReleasedCount}/{progress.printTotalCount}</b><ChevronRight size={13} aria-hidden/></button>}
     </div>
-  if (!onToggle) {
     const number = order.display_id || order.order_id
     return <header className={styles.summary}>
       <div><div className={styles.number}><strong>{number}</strong><CopyOrderNumber number={number}/></div>
@@ -117,27 +114,12 @@ function OrderSummary({
         {progress.missingJobCount > 0 && <small>{progress.missingJobCount} job pending</small>}
       </div>
     </header>
-  }
-  const identity = <>
-    <div className="flex flex-wrap items-center gap-2"><strong className="break-all">{order.display_id || order.order_id}</strong>
-      <AdminStatusBadge tone={getStatusTone(order.order_status)}>{statusLabel}</AdminStatusBadge>
-      {!isReadOnly && isDirty && <AdminStatusBadge tone="warning">Unsaved</AdminStatusBadge>}
-
-    </div>
-    {replyFlag}
-    <p className="my-1.5 flex items-start gap-1.5 text-xs text-[var(--admin-page-muted)]"><Clock3 aria-hidden size={14} className="mt-px shrink-0" /><span>Placed {orderTime(order.created_at)}</span></p>
-    <h2 className="break-words font-bold">{customerName}</h2>
-    <p className="break-all text-xs text-[var(--admin-page-muted)]">{customerEmail}</p>
-  </>
-  return <div className="relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 p-4">
-    <button type="button" className="min-w-0 text-left" onClick={onToggle} aria-expanded={expanded}>{identity}<ChevronDown size={14} aria-hidden className="absolute right-4 top-4 text-[var(--admin-page-muted)]" /></button>
-    {counts}
-    <div className="col-span-2 border-t border-[var(--admin-card-line)] pt-2"><EditionChips books={order.books ?? []} onShowBooks={onShowBooks} /></div>
-    {progress.missingJobCount > 0 && <small className="col-span-2 text-[var(--admin-page-muted)]">{progress.missingJobCount} job pending</small>}
-  </div>
 }
 
 export function OrderManagementCard({
+  hidden = false,
+  list = false,
+  attention,
   now,
   order,
   orderGroup,
@@ -150,6 +132,9 @@ export function OrderManagementCard({
   orderGroup: OrderGroup
   expanded: boolean
   onToggle: () => void
+  hidden?: boolean
+  list?: boolean
+  attention?: Attention[]
   onCommitted: (order: OrderRow) => void
 }) {
   const [savedOrder, setSavedOrder] = useState(order)
@@ -333,20 +318,21 @@ export function OrderManagementCard({
   }) }
   return (
     <>
-    <article className="admin-v2-order-bubble admin-v2-order-bubble--interactive studio-order-card min-w-0 before:hidden">
-      <OrderSummary now={now}
-        order={displayedOrder}
-        statusLabel={statusLabel}
-        customerName={customerName}
-        customerEmail={customerEmail}
-        isReadOnly={isReadOnly}
-        isDirty={isDirty}
-        expanded={expanded}
-        onToggle={onToggle}
-        onShowBooks={() => setCoversRequested(true)}
-        onOpenProduction={openProductionSnapshot}
-      />
-    </article>
+    <OrderOverview hidden={hidden}
+      className="admin-v2-order-bubble--v1"
+      order={displayedOrder}
+      now={now}
+      list={list}
+      attention={attention}
+      statusLabel={statusLabel}
+      customerName={customerName}
+      customerEmail={customerEmail}
+      dirty={!isReadOnly && isDirty}
+      aria-expanded={expanded}
+      onToggle={onToggle}
+      onShowBooks={() => setCoversRequested(true)}
+      onOpenProduction={openProductionSnapshot}
+    />
 
       {expanded ? (
         <AdminFloatingDialog

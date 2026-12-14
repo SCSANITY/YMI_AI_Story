@@ -152,11 +152,12 @@ export async function GET(request: Request) {
   const bookByItem = new Map<string, Omit<OrderBook, 'finalJobId' | 'needsLineCheck'>>()
   const cartItemsByOrderId = new Map<string, AdminOrderCartItem[]>()
   // Despite its legacy column name, cart_items.final_job_id stores jobs.job_id.
+  const voiceItems = new Set<string>()
   const linkedGenerationJobIds = new Set<string>()
   if (orderIds.length > 0) {
     const { data: cartItems, error: cartItemsError } = await supabaseAdmin
       .from('cart_items')
-      .select('cart_item_id, order_id, creation_id, final_job_id, product_type, package_type, quantity, book_upgrades(currency,amount_minor,paid_at,payment_ref), creations:creations(template_id, customize_snapshot, templates:templates(name,cover_image_path))')
+      .select('cart_item_id, order_id, creation_id, final_job_id, product_type, package_type, quantity, fulfillment_package, book_upgrades(currency,amount_minor,paid_at,payment_ref), creations:creations(template_id, customize_snapshot, templates:templates(name,cover_image_path))')
       .in('order_id', orderIds)
       .eq('status', 'ordered')
 
@@ -174,6 +175,7 @@ export async function GET(request: Request) {
         package_type: item.package_type ? String(item.package_type) : null,
         quantity: item.quantity === null ? null : Number(item.quantity),
       }
+      if (item.fulfillment_package === 'supreme') voiceItems.add(normalizedItem.cart_item_id)
       const creation = Array.isArray(item.creations) ? item.creations[0] : item.creations
       const template = Array.isArray(creation?.templates) ? creation.templates[0] : creation?.templates
       const upgrade = paidUpgrade(item.book_upgrades)
@@ -220,6 +222,23 @@ export async function GET(request: Request) {
     }
   }
 
+  // A Voice edition alone does not imply a missing recording. Read only identifiers
+  // for explicitly unbound lines, never voice assets or customer authorizations.
+  const voiceOrders = orders.filter(order =>
+    (order.order_status === 'paid' || order.order_status === 'production') &&
+    cartItemsByOrderId.get(order.order_id)?.some(item => voiceItems.has(item.cart_item_id))
+  ).map(order => order.order_id)
+  const missingVoice = new Map<string, string>()
+  let voiceUnavailable = false
+  if (voiceOrders.length) {
+    const bindings = await supabaseAdmin.from('order_line_voice')
+      .select('order_id,cart_item_id')
+      .in('order_id', voiceOrders)
+      .is('voice_asset_id', null)
+    voiceUnavailable = Boolean(bindings.error)
+    for (const row of bindings.data ?? []) missingVoice.set(row.cart_item_id, row.order_id)
+  }
+
   const enrichedOrders = orders.map((order) => {
     const orderId = String(order.order_id)
     const customer = order.customer_id ? customerById.get(String(order.customer_id)) : null
@@ -244,6 +263,8 @@ export async function GET(request: Request) {
             !matchesLine || !review?.upgraded ? 'Check production link' : printed
               ? 'Released for print' : review.pdfReady ? 'Voice PDF released' : 'Preparing Voice PDF'}} : {}),
           ...(matchesLine && review?.upgraded ? {edition:'supreme' as const} : {}),
+          voiceNeeded: !printed && voiceItems.has(item.cart_item_id)
+            && missingVoice.get(item.cart_item_id) === orderId,
           finalJobId: matchesLine && review ? review.id : null,
           replyDueAt: matchesLine && !printed && item.product_type === 'physical' ? review?.dueAt : null,
           needsLineCheck: Boolean(review) && !matchesLine,
@@ -259,6 +280,7 @@ export async function GET(request: Request) {
   return jsonNoStore({
     ok: true,
     orders: enrichedOrders,
+    voiceUnavailable,
     view: responseView,
     search,
     page,
