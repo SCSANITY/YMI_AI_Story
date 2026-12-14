@@ -107,7 +107,9 @@ export function DeliveryEmail({
         <Text style={styles.eyebrow}>BEFORE WE PRINT</Text>
         <Text style={styles.sectionParagraph}>
           Please take a moment to review your book preview. If anything needs correcting,{' '}
-          <strong>reply to this email within 48 hours of receiving it.</strong>
+          <strong>{voiceUpgradeUrl && upgradeOffer
+            ? <>reply to this email within {previewHours} hours of receiving it.</>
+            : 'reply to this email within 48 hours of receiving it.'}</strong>
         </Text>
         <Text style={styles.sectionParagraph}>
           {standardPhysical ? downloadAccess : <>
@@ -153,25 +155,30 @@ export function DeliveryEmail({
 
       {voiceUpgradeUrl && upgradeOffer ? (
         <Section style={styles.offerBox}>
-          <Text style={styles.eyebrow}>OPTIONAL UPGRADE · HARDCOVER + VOICE</Text>
-          <Heading as="h2" style={styles.offerHeading}>Your voice, on every page.</Heading>
-          <Text style={styles.boxText}>
-            With a sound button on each spread, your little one can listen to you read the story, page by page.
-            {!standardPhysical && ' You can also add a personal message for them to play again and again.'}
+          <Heading as="h2" style={styles.offerHeading}>Your Voice. Their Story. A Keepsake to Treasure.</Heading>
+          <Text style={styles.sectionParagraph}>
+            Record your own narration and a heartfelt message directly in the book. Let your little one hear your voice anytime, anywhere—and keep a piece of your love as they grow.
           </Text>
-          <Text style={{ ...styles.offerTerm, marginTop: '12px', borderTop: '1px solid #ead5b8', paddingTop: '12px' }}>
-            <strong>{upgradeOffer.title}</strong><br />
-            {upgradeOffer.quantity} {upgradeOffer.quantity === 1 ? 'copy' : 'copies'} · {upgradeOffer.amount} extra · No extra shipping
+          <Text style={{ ...styles.boxText, marginTop: '14px' }}>
+            Upgrade to the <strong>Signature Voice Version</strong> to enjoy:
           </Text>
-          <Text style={styles.offerTerm}>
-            Please upgrade within 48 hours of this email. We’ll send a new PDF for you to review before printing.
+          <ul style={{ ...styles.features, marginTop: '8px' }}>
+            <li style={styles.feature}><strong>Record &amp; replay:</strong> You and your little one can record directly in the book and hear your own storytelling come to life.</li>
+            <li style={styles.feature}><strong>A special message button:</strong> Keep a personal greeting or loving words to listen to again.</li>
+            <li style={styles.feature}><strong>Press to listen:</strong> Play each page or the full story using buttons in the book—completely screen-free.</li>
+            <li style={styles.feature}><strong>Recharge &amp; save:</strong> USB-C charging, with a computer connection to edit and save recordings.</li>
+          </ul>
+          <Text style={{ ...styles.boxText, borderTop: '1px solid #ead5b8', paddingTop: '14px', marginTop: '16px' }}>
+            As a thank-you for your support,<br />
+            enjoy an <strong>Exclusive Launch Offer at a Special Upgrade Price</strong>.
           </Text>
           <Section style={styles.offerCtaWrap}>
+            <Text style={{ ...styles.boxText, margin: '16px 0 10px', color: '#7b450e', textAlign: 'center' }}><strong>[Upgrade to Signature Voice · Special Offer]</strong></Text>
             <Link href={voiceUpgradeUrl} style={emailButtons.primary}>Review Voice Upgrade</Link>
-            <Text style={{ ...styles.offerTerm, textAlign: 'center', margin: '12px 0 0' }}>
-              No sign-in needed. You’ll see the total before you pay.
-            </Text>
+            <Text style={{ ...styles.offerTerm, textAlign: 'center', margin: '12px 0 0' }}>This offer is available within your <strong>{previewHours}-hour preview period</strong>.</Text>
           </Section>
+          <Text style={{ ...styles.boxText, margin: '16px 0 10px' }}><strong>If you’ve completed your upgrade or are ready for us to print, kindly reply to this email so we can arrange printing as soon as possible.</strong></Text>
+          <Text style={styles.boxText}>We look forward to bringing your voice into the stories they’ll treasure.</Text>
         </Section>
       ) : voiceUpgradeUrl ? (
         <Section style={styles.offerBox}>
@@ -211,6 +218,9 @@ export function DeliveryEmail({
     </EmailLayout>
   )
 }
+
+// Georgia uses descending figures. Match the numeric face used elsewhere in the email.
+const previewHours = <span style={{ fontFamily: emailTheme.num, fontVariantNumeric: 'lining-nums' }}>48</span>
 
 const bodyText: React.CSSProperties = {
   color: emailTheme.inkDark,

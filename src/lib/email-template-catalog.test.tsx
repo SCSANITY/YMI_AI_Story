@@ -104,7 +104,7 @@ test('Final PDF Delivery previews show the right actions for each delivered edit
     const offerLink = html.match(/<a[^>]+href="#signature-voice-upgrade"[^>]*>Review Voice Upgrade[^<]*<\/a>/)?.[0]
     const reminder = html.indexOf('BEFORE WE PRINT')
     assert.ok(pdfLink && html.indexOf(pdfLink) < reminder, id)
-    assert.match(html, /reply to this email within 48 hours of receiving it/)
+    assert.match(html.replace(/<[^>]+>/g, ''), /reply to this email within 48 hours of receiving it/)
     assert.match(html, /href="https:\/\/www\.ymistory\.com\/orders\/sample-order"[^>]*>Open Your Order Page<\/a>/)
     assert.match(html, /Once printing begins, no further changes can be made to the printed book\./)
     assert.match(html, /<p[^>]*>Order(?:&nbsp;|\u00a0)YMI-2026-0903<\/p>/)
@@ -136,7 +136,7 @@ test('Standard physical defaults agree in Template Library and the Final Review 
     const editor = await releaseTemplateSnapshot({ ...ctx, kind: 'pdf' })
     for (const html of [catalog, editor.html]) {
       assert.match(html, /BEFORE WE PRINT/)
-      assert.match(html, /reply to this email within 48 hours/)
+      assert.match(html.replace(/<[^>]+>/g, ''), /reply to this email within 48 hours/)
       assert.equal((html.match(/72 hours/g) ?? []).length, 1)
       assert.match(html, /sign in using your order email address/)
       assert.doesNotMatch(html, /personalised|dedication|message to be printed/i)
@@ -147,7 +147,8 @@ test('Standard physical defaults agree in Template Library and the Final Review 
         assert.doesNotMatch(html, /special message|submitted both/i)
       } else {
         assert.match(html, /Review Voice Upgrade/)
-        assert.doesNotMatch(html, /personal message|special message button/i)
+        assert.match(html, /<strong>A special message button:<\/strong>/)
+        assert.doesNotMatch(html, /personal message for them|update your special message/i)
       }
     }
     assert.match(catalog, /href="https:\/\/www\.ymistory\.com\/orders\/sample-order"[^>]*>Open Your Order Page/)
@@ -316,20 +317,34 @@ test('Christmas Gift library renders the real delivery and receipt variants for 
   }
 })
 
-test('delivery preview and email agree on the whole-line offer and edition-specific benefits', async () => {
+test('eligible Hardcover previews and delivery use one per-book upgrade link and aligned 48s without quoting a price', async () => {
   for (const standardPhysical of [false, true]) {
     const ctx = { kind: 'pdf' as const, orderId: 'demo', edition: 'basic', standardPhysical,
       upgradeOffer: { title: 'Winter & Spring', quantity: 3, amount: 'USD 76.92' } }
     const preview = await releaseTemplateSnapshot(ctx)
     const sent = await render(<DeliveryEmail {...ctx} orderUrl="#order" downloadUrl="#pdf" voiceUpgradeUrl="#grant" />)
-    for (const raw of [preview.html, sent]) {
+    const catalog = await renderEmailTemplatePreview('final-delivery', standardPhysical ? 'original-basic' : 'default')
+    assert.ok(catalog)
+    for (const [raw, link] of [[preview.html, '#upgrade'], [sent, '#grant'], [catalog, '#signature-voice-upgrade']]) {
       const html = raw.replaceAll('<!-- -->', '')
-      assert.match(html, /Winter &amp; Spring/)
-      assert.match(html, /3 copies · USD 76.92 extra · No extra shipping/)
-      assert.equal(html.includes('personal message for them'), !standardPhysical)
-      assert.match(html, /Review Voice Upgrade/)
-      assert.doesNotMatch(html, /buy\.stripe|54 hours/)
+      const text = html.replace(/<[^>]+>/g, '')
+      assert.match(text, /Your Voice\. Their Story\. A Keepsake to Treasure\./)
+      assert.match(html, /<strong>Record &amp; replay:<\/strong>/)
+      assert.match(html, /<strong>A special message button:<\/strong>/)
+      assert.match(html, /<strong>Press to listen:<\/strong>/)
+      assert.match(html, /<strong>Recharge &amp; save:<\/strong>/)
+      assert.match(text, /Exclusive Launch Offer at a Special Upgrade Price/)
+      assert.match(text, /\[Upgrade to Signature Voice · Special Offer\]/)
+      assert.equal((html.match(/>Review Voice Upgrade<\/a>/g) ?? []).length, 1)
+      assert.ok(html.match(/<a [^>]*>Review Voice Upgrade<\/a>/)?.[0].includes('href="' + link + '"'))
+      assert.equal((html.match(/<span style="[^"]*font-variant-numeric:lining-nums[^"]*">48<\/span>/g) ?? []).length, 2)
+      assert.match(text, /This offer is available within your 48-hour preview period\./)
+      assert.match(html, /<strong>If you’ve completed your upgrade or are ready for us to print, kindly reply to this email so we can arrange printing as soon as possible\.<\/strong>/)
+      assert.match(text, /We look forward to bringing your voice into the stories they’ll treasure\./)
+      assert.doesNotMatch(html, /Winter &amp; Spring|3 copies|USD 76\.92|No extra shipping|buy\.stripe|54 hours/)
     }
+    const noLink = await render(<DeliveryEmail {...ctx} orderUrl="#order" downloadUrl="#pdf" />)
+    assert.doesNotMatch(noLink, /Review Voice Upgrade|A Keepsake to Treasure|Exclusive Launch Offer/)
     assert.doesNotMatch((await releaseTemplateSnapshot({ ...ctx, upgradeOffer: null })).html, /#upgrade|Voice Upgrade/)
   }
 })
@@ -344,8 +359,10 @@ test('Email Center links the payment event to the matching recording notice for 
     const delivery = (await renderEmailTemplatePreview('final-delivery', variant.id))!
     const title = variant.controls?.Edition === 'Standard' ? 'Secret Journey Through Eight Plants' : 'Sophie&#x27;s Secret Journey Through Eight Plants'
     assert.equal(previewSubject(template, variant.id), BOOK_UPGRADE_SUBJECT)
-    for (const html of [delivery, notice]) assert.ok(html.includes('<strong>' + title + '</strong>'))
-    assert.match(delivery, /HK\$200/)
+    assert.ok(notice.includes('<strong>' + title + '</strong>'))
+    assert.ok(!delivery.includes('<strong>' + title + '</strong>'))
+    assert.doesNotMatch(delivery, /HK\$200/)
+    assert.match(delivery, /Review Voice Upgrade/)
     assert.match(notice, /HKD 200.00/)
     assert.match(notice, /href="#upload-recording"/)
     assert.doesNotMatch(notice, /Review Voice Upgrade|buy\.stripe|#grant|#signature-voice-upgrade/)

@@ -47,7 +47,10 @@ rollback, test-send, raw HTML, sender, or link-target control.
   Digital PDF Delivery includes the 72-hour download, the order link and the
   YMI Story homepage. The physical delivery defaults include the 48-hour corrections message. The offer appears only for an identified physical
   Hardcover item, never for another line in the order or an unknown edition.
-  The Admin preview button is inert; live email uses the approved Payment Link.
+  Eligible Personalised and Standard Hardcover offers describe the in-book
+  recording features. The Admin preview button is inert. Live Review Voice
+  Upgrade opens the signed, per-book upgrade review page where the customer
+  sees the price before payment. The delivery email omits the quote.
   The private PDF link expires 72 hours after signing. The order page remains
   available for authorized re-download. In the order's Items section, each
   released book has its own PDF link alongside its title. Releasing another
