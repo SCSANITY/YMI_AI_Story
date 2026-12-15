@@ -182,13 +182,13 @@ export function SignoffStamp({ simple = false }: { simple?: boolean } = {}) {
             {/* Left: signature, standard English-letter format */}
             <td style={signoffStyles.textCell}>
               <Text style={signoffStyles.line}>{simple ? 'With warmth,' : 'With warmth and starlight,'}</Text>
-              <Text style={simple ? { ...signoffStyles.team, letterSpacing: 0 } : signoffStyles.team}>{simple ? 'The YMI Story Team' : <>YMI&nbsp;STORY&nbsp;TEAM</>}</Text>
+              <Text className="ym-team" style={simple ? { ...signoffStyles.team, letterSpacing: 0 } : signoffStyles.team}>{simple ? 'The YMI Story Team' : <>YMI&nbsp;STORY&nbsp;TEAM</>}</Text>
             </td>
             {/* Right: team seal, level with the signature */}
             <td style={signoffStyles.sealCell}>
               <Img
                 src={emailAsset('seal.png')}
-                alt="The YMI Story Team seal"
+                alt="The YMI Story Team seal" className="ym-stamp"
                 width="140"
                 style={signoffStyles.sealImg}
               />
@@ -244,6 +244,7 @@ type EmailLayoutProps = {
   showSocialLinks?: boolean
   /** Bring the shared stationery closer to the height of a personal letter. */
   compact?: boolean
+  orderCovers?: boolean
   children: React.ReactNode
 }
 
@@ -254,6 +255,7 @@ export function EmailLayout({
   bannerUrl,
   showSocialLinks = true,
   compact = false,
+  orderCovers = false,
   children,
 }: EmailLayoutProps) {
   const banner = bannerUrl === null ? null : bannerUrl || emailAsset('banner.png')
@@ -279,6 +281,32 @@ export function EmailLayout({
             .ym-hide-sm { display: none !important; }
           }
         `}</style>
+        {orderCovers && <style>{`
+          @media only screen and (max-width:640px) {
+            .ym-volume { width:50%!important }
+            .ym-shelf { padding:9px 3px 12px!important }
+            .ym-inset { padding:5px 5px 10px!important }
+            .ym-book-name { font-size:14px!important; margin-top:8px!important }
+            .ym-book-format { font-size:11px!important }
+          }
+          @media only screen and (max-width:560px) {
+            .ym-status { background-size:47px!important; background-position:right 4px top 4px!important }
+          }
+          @media only screen and (max-width:440px) {
+            .ym-stamp { width:96px!important }
+            .ym-one { width:100%!important }
+            .ym-square { width:100%!important; max-width:232px!important; height:auto!important }
+            .ym-square img, .ym-empty { max-width:100%!important; height:auto!important; margin:auto!important }
+            .ym-team { letter-spacing:1px!important }
+          }
+          @media only screen and (max-width:380px) {
+            .ym-content { padding-left:10px!important; padding-right:10px!important }
+          }
+          @media only screen and (max-width:355px) {
+            .ym-stamp { width:72px!important }
+            .ym-team { font-size:13px!important; letter-spacing:0!important }
+          }
+        `}</style>}
         {compact ? <style>{`
           @media only screen and (max-width: 640px) {
             .ym-letter-content, .ym-letter-footer { padding-left: 17px !important; padding-right: 17px !important; }

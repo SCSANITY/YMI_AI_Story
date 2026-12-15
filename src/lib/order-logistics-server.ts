@@ -1,7 +1,7 @@
 import 'server-only'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { sendLogisticsUpdateEmail } from '@/lib/email'
-import { loadOrderCoverUrl } from '@/lib/orderFulfillment'
+import { loadOrderItemsWithCovers } from '@/lib/orderFulfillment'
 import { stampSignatureVoiceShipmentIntegrity } from '@/lib/signature-voice-fulfillment-server'
 import { shouldSendLogisticsUpdateEmail, type LogisticsPatch } from '@/lib/order-logistics'
 
@@ -39,13 +39,13 @@ export async function notifyLogisticsUpdate(order: LogisticsOrder, eventId: stri
     return { emailStatus: 'not_sent' as const, emailError: null }
   }
   try {
-    const coverImageUrl = await loadOrderCoverUrl(order.order_id).catch(() => undefined)
+    const books = await loadOrderItemsWithCovers(order.order_id, 'shipment').catch(() => [])
     const labels: Record<string,string> = { paid: 'Order Confirmed', production: 'Printing', shipped: 'Shipped', delivered: 'Delivered' }
     const result = await sendLogisticsUpdateEmail({ to: order.email, orderId: order.order_id, logisticsEventId: eventId,
       status: order.order_status, statusLabel: labels[order.order_status] || order.order_status, displayId: order.display_id,
       trackingCarrier: order.tracking_carrier, trackingNumber: order.tracking_number, trackingUrl: order.tracking_url,
       note: order.logistics_note, isTrackingUpdate: !options.statusChanged && options.trackingDetailsChanged,
-      customerId: order.customer_id, coverImageUrl })
+      customerId: order.customer_id, books })
     const emailEvent = result.event
     if (emailEvent) {
       const { error } = await supabaseAdmin.from('order_status_events').update({ email_event_id: emailEvent.email_event_id }).eq('status_event_id', eventId)

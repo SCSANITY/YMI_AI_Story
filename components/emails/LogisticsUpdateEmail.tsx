@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { Link, Section, Text } from '@react-email/components'
 import { EmailLayout, emailAsset, emailTheme, emailButtons } from './EmailLayout'
-import { BookCoverCard } from './BookCoverCard'
+import { BookCoverCard, type EmailBook } from './BookCoverCard'
 import { OrderAccessNotice } from './OrderAccessNotice'
 
 type LogisticsUpdateEmailProps = {
@@ -15,8 +15,7 @@ type LogisticsUpdateEmailProps = {
   trackingUrl?: string | null
   note?: string | null
   isTrackingUpdate?: boolean
-  /** Personalized (face-swapped) cover of the ordered book */
-  coverImageUrl?: string
+  books: EmailBook[]
 }
 
 export function LogisticsUpdateEmail({
@@ -30,16 +29,18 @@ export function LogisticsUpdateEmail({
   trackingUrl,
   note,
   isTrackingUpdate = false,
-  coverImageUrl,
+  books,
 }: LogisticsUpdateEmailProps) {
   const label = displayId || orderId
+  const multiple = books.length > 1 || books[0]?.quantity > 1
+  const travel = multiple ? 'Your stories are on their way to a new home.' : 'Your story is travelling\nto its new home.'
   const copy =
     isTrackingUpdate
       ? {
           title: 'Your Shipping Details Were Updated',
           subtitle: 'The tracking information for your YMI Story order has changed.',
           preview: 'Updated tracking information is available for your YMI Story order.',
-          coverCaption: 'Your story is travelling\nto its new home.',
+          coverCaption: travel,
         }
       : status === 'production'
       ? {
@@ -50,20 +51,20 @@ export function LogisticsUpdateEmail({
         }
       : status === 'delivered'
         ? {
-            title: 'Your Book Has Arrived ✦',
+            title: multiple ? 'Your Books Have Arrived ✦' : 'Your Book Has Arrived ✦',
             subtitle: 'Your YMI Story order has been delivered.',
             preview: 'Your YMI Story order has been delivered.',
-            coverCaption: 'We hope this story becomes\na lifelong treasure.',
+            coverCaption: multiple ? 'We hope these stories become lifelong treasures.' : 'We hope this story becomes\na lifelong treasure.',
           }
         : {
-            title: 'Your Book is On the Way ✦',
+            title: multiple ? 'Your Books Are on the Way ✦' : 'Your Book is On the Way ✦',
             subtitle: 'Your YMI Story order has shipped.',
             preview: 'Your YMI Story order has shipped.',
-            coverCaption: 'Your story is travelling\nto its new home.',
+            coverCaption: travel,
           }
 
   return (
-    <EmailLayout previewText={copy.preview} title={copy.title} subtitle={copy.subtitle}>
+    <EmailLayout orderCovers previewText={copy.preview} title={copy.title} subtitle={copy.subtitle}>
       {label ? (
         <Text style={styles.orderLine}>
           Order&nbsp;&nbsp;
@@ -73,11 +74,11 @@ export function LogisticsUpdateEmail({
         </Text>
       ) : null}
 
-      <BookCoverCard coverImageUrl={coverImageUrl} title="Your Storybook" caption={copy.coverCaption} />
+      <BookCoverCard books={books} title="Your Storybook" caption={copy.coverCaption} />
 
       {/* Status card with the team seal stamped on its right edge.
           Outlook ignores background-image and shows the plain card. */}
-      <Section
+      <Section className="ym-status"
         style={{
           ...styles.statusCard,
           backgroundImage: `url(${emailAsset('seal.png')})`,

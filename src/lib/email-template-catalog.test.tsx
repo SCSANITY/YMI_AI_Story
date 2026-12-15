@@ -102,8 +102,10 @@ test('order confirmation variants show eligible materials and only prompt for a 
     assert.match(html, /href="https:\/\/www\.ymistory\.com\/orders\/sample-order\/materials"[^>]*>Review your book materials<\/a>/)
     assert.doesNotMatch(html, /Missing recordings delay completion/)
     if (id === 'mixed-voice-pending') {
-      assert.match(html, /Secret Journey Through Eight Plants/)
-      assert.match(html, /Space Mission/)
+      assert.match(html, /Christmas Aurora/)
+      assert.match(html, /Christmas Lantern/)
+      assert.match(html, /aurora\.webp/)
+      assert.match(html, /lantern\.webp/)
     }
   }
 })
@@ -382,4 +384,35 @@ test('Email Center links the payment event to the matching recording notice for 
     assert.match(notice, /href="#upload-recording"/)
     assert.doesNotMatch(notice, /Review Voice Upgrade|buy\.stripe|#grant|#signature-voice-upgrade/)
   }
+})
+
+test('multi-book logistics samples match the real event, artwork, subject and plural copy', async () => {
+  const template = EMAIL_TEMPLATE_CATALOG.find(t => t.id === 'logistics-update')!
+  for (const [event, title] of [
+    ['shipped', 'Your Books Are on the Way'],
+    ['delivered', 'Your Books Have Arrived'],
+    ['tracking-update', 'Your Shipping Details Were Updated'],
+  ]) {
+    const id = event + '-multi'
+    assert.ok(template.variants.some(v => v.id === id))
+    assert.equal(previewSubject(template, id), previewSubject(template, event))
+    const html = await renderEmailTemplatePreview(template.id, id) ?? ''
+    assert.ok(html.includes(title))
+    assert.equal((html.match(/class="ym-volume"/g) ?? []).length, 2)
+    assert.match(html, /aurora\.webp/)
+    assert.match(html, /lantern\.webp/)
+    assert.doesNotMatch(html, /PDF Only/)
+  }
+})
+
+test('mixed receipt keeps book names, per-line fallback and distinct copies without a second cover', async () => {
+  const html = await renderEmailTemplatePreview('order-confirmation','shelf-three') ?? ''
+  assert.equal((html.match(/class="ym-volume"/g) ?? []).length, 3)
+  assert.match(html, /PDF Only/)
+  assert.match(html, /cover-placeholder\.png/)
+  assert.match(html, /Secret Journey Through Eight Plants/)
+  const copies = (await renderEmailTemplatePreview('order-confirmation','christmas-gift-softcover') ?? '').replaceAll('<!-- -->','')
+  assert.match(copies, /× 2/)
+  assert.match(copies, /Both copies/)
+  assert.doesNotMatch(copies, /class="ym-volume"/)
 })

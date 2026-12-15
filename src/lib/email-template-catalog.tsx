@@ -240,6 +240,9 @@ export const EMAIL_TEMPLATE_CATALOG: readonly EmailTemplateDefinition[] = [
       { id: 'shipped', label: 'Shipped' },
       { id: 'delivered', label: 'Delivered' },
       { id: 'tracking-update', label: 'Tracking Updated' },
+      { id: 'shipped-multi', label: 'Shipped · 2 books' },
+      { id: 'delivered-multi', label: 'Delivered · 2 books' },
+      { id: 'tracking-update-multi', label: 'Tracking Updated · 2 books' },
     ],
   },
   {
@@ -331,7 +334,10 @@ export function previewSubject(template: EmailTemplateDefinition, id: string) {
     const sample = deliverySamples.find(sample => sample.id === id) ?? deliverySamples[0]
     return pdfDeliverySubject(sample.formats[0] !== 'digital', sampleOrderLabel)
   }
-  if (template.id === 'logistics-update') return logisticsSubject(id, id === 'tracking-update', sampleOrderLabel)
+  if (template.id === 'logistics-update') {
+    const event = id.replace(/-multi$/, '')
+    return logisticsSubject(event, event === 'tracking-update', sampleOrderLabel)
+  }
   if (template.id === 'unpaid-reminder') {
     return buildAbandonmentEmailCopy(reminderStage(id), [{ name: 'The Secret Journey Through Eight Plants', childName: 'Mia', quantity: 1 }], 'Sophie').subject
   }
@@ -361,7 +367,10 @@ export async function renderEmailTemplatePreview(
       break
     case 'order-confirmation': {
       const sample = confirmationSamples.find(sample => sample.id === variantId) ?? confirmationSamples[0]
-      const items = sampleBooks(sample)
+      const items = sampleBooks(sample).map(book => ({
+        ...book, packageType: book.package_type,
+        coverImageUrl: sample.formats.length === 1 ? coverImageUrl : book.coverImageUrl,
+      }))
       const actionable = items.filter(hasBookMaterialFields)
       const physical = items.some(item => item.package_type !== 'digital')
       node = (
@@ -386,8 +395,6 @@ export async function renderEmailTemplatePreview(
             voiceOnly: actionable.every(item => item.edition === 'original'),
             pendingVoice: sample.missing,
           } : undefined}
-          coverImageUrl={coverImageUrl}
-          coverTitle={items[0].name}
         />
       )
       break
@@ -446,12 +453,17 @@ export async function renderEmailTemplatePreview(
       break
     }
     case 'logistics-update': {
-      const isTrackingUpdate = variantId === 'tracking-update'
-      const status = isTrackingUpdate ? 'shipped' : variantId
+      const event = variantId.replace(/-multi$/, '')
+      const isTrackingUpdate = event === 'tracking-update'
+      const status = isTrackingUpdate ? 'shipped' : event
+      const books = variantId.endsWith('-multi')
+        ? sampleBooks(confirmationSamples.find(sample => sample.id === 'mixed-voice-ready')!)
+            .map(book => ({ ...book, packageType: book.package_type }))
+        : [{ name: 'Your Storybook', quantity: 1, coverImageUrl }]
       const statusLabel =
-        variantId === 'production'
+        event === 'production'
           ? 'Printing'
-          : variantId === 'delivered'
+          : event === 'delivered'
             ? 'Delivered'
             : isTrackingUpdate
               ? 'Tracking Updated'
@@ -467,7 +479,7 @@ export async function renderEmailTemplatePreview(
           trackingUrl={status === 'shipped' ? 'https://www.dhl.com/track' : undefined}
           note={isTrackingUpdate ? 'Your tracking details have been refreshed.' : undefined}
           isTrackingUpdate={isTrackingUpdate}
-          coverImageUrl={coverImageUrl}
+          books={books}
         />
       )
       break

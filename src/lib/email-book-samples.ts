@@ -57,6 +57,10 @@ const mixedFormats: Format[][] = [
 ]
 export const confirmationSamples = [
   ...deliverySamples.flatMap(sample => receiptSamples(sample, 'Single book')),
+  ...receiptSamples({
+    id: 'shelf-three', edition: 'personalised', formats: ['basic', 'digital', 'basic'],
+    label: '3 books · 1 missing cover', controls: { Books: '3 books · 1 missing cover' }, missing: 0,
+  }, 'Mixed order'),
   ...mixedFormats.flatMap(formats => {
     const label = formats[0] === formats[1] ? formatLabels[formats[0]] + ' × 2'
       : formats.map(format => formatLabels[format] + ' × 1').join(', ')
@@ -65,19 +69,28 @@ export const confirmationSamples = [
   }),
 ]
 
+// Reuse published example artwork only. No customer creation or signed URL in Admin.
+const shelfSamples = [
+  { child: 'Cici', story: 'Christmas Aurora', image: 'aurora' },
+  { child: 'Kelvin', story: 'Christmas Lantern', image: 'lantern' },
+  { child: 'Sophie', story: 'Secret Journey Through Eight Plants', image: null },
+]
+
 export function sampleBooks(sample: BookSample) {
   return sample.formats.map((format, index) => {
     if (sample.gift || format === 'softcover') return {
-      name: "Sophie's Girl and the Christmas Aurora", child_name:'Sophie', edition:sample.edition,
+      coverImageUrl: undefined, name: "Sophie's Girl and the Christmas Aurora", child_name:'Sophie', edition:sample.edition,
       source:'christmas-gift', package_type:format, quantity:format==='softcover'?2:1, unitPrice:format==='softcover'?199:75,
     }
-    const mia = format === 'supreme' && (index === 0 || sample.formats[0] !== 'supreme')
-    const child = mia ? 'Mia' : 'Sophie'
-    const story = mia ? 'Space Mission' : 'Secret Journey Through Eight Plants'
+    const shelf = sample.formats.length > 1 ? shelfSamples[index] : undefined
+    const mia = format === 'supreme'
+    const child = shelf?.child ?? (mia ? 'Mia' : 'Sophie')
+    const story = shelf?.story ?? (mia ? 'Space Mission' : 'Secret Journey Through Eight Plants')
+    const coverImageUrl = shelf?.image ? 'https://www.ymistory.com/gifts/christmas/' + shelf.image + '.webp' : undefined
     const original = sample.edition === 'original'
     const unitPrice = original ? { basic: 38, supreme: 70, digital: 4.9 }[format]
       : { basic: 36, supreme: 59, digital: 9.9 }[format]
-    return { name: original ? story : child + "'s " + story, child_name: original ? null : child,
+    return { coverImageUrl, name: original ? story : child + "'s " + story, child_name: original ? null : child,
       edition: sample.edition, package_type: format, quantity: 1, unitPrice }
   })
 }

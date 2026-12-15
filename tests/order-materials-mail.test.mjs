@@ -78,10 +78,13 @@ test('a skipped confirmation replay does not read materials,issue a grant or sen
 
 test('confirmation sender forwards the paired cover title without changing receipt items',async()=>{
   const h=mailHarness()
-  const items=[{name:"Alston's Story",quantity:1,unitPrice:39},{name:"Sonia's Story",quantity:1,unitPrice:39}]
-  await h.api.sendOrderConfirmationEmail({...input,items,coverImageUrl:'https://example.test/sonia.webp',coverTitle:"Sonia's Story"})
-  assert.equal(h.sent[0].react.props.coverTitle,"Sonia's Story")
-  assert.equal(h.sent[0].react.props.coverImageUrl,'https://example.test/sonia.webp')
+  const items=[{name:"Alston's Story",quantity:1,unitPrice:39},
+    {name:"Sonia's Story",quantity:1,unitPrice:39,coverImageUrl:'https://example.test/sonia.webp'}]
+  await h.api.sendOrderConfirmationEmail({...input,items})
+  assert.equal(h.sent[0].react.props.items[0].coverImageUrl,undefined)
+  assert.equal(h.sent[0].react.props.items[1].name,"Sonia's Story")
+  assert.equal(h.sent[0].react.props.items[1].coverImageUrl,'https://example.test/sonia.webp')
+  assert.doesNotMatch(JSON.stringify(h.events),/sonia\.webp/)
   assert.equal(h.sent[0].react.props.items,items)
 })
 test('an actual confirmation resolves fresh materials only after idempotency;raw bearer is delivered but never persisted',async()=>{

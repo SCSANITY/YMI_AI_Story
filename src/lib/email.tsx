@@ -1,3 +1,4 @@
+import type { EmailBook } from '@/components/emails/BookCoverCard'
 import { ORDER_CONFIRMATION_SUBJECT, pdfDeliverySubject, logisticsSubject } from '@/lib/order-email-subjects'
 import { releaseRenderNote } from '@/lib/release-template-snapshot'
 import {hasBookMaterialFields} from '@/lib/order-materials'
@@ -390,10 +391,6 @@ type SendOrderConfirmationEmailParams = {
   items: ReceiptItem[]
   address?: ReceiptAddress
   customerId?: string | null
-  /** Face-swapped cover (long-lived signed URL); falls back to placeholder if absent */
-  coverImageUrl?: string
-  /** Personalized title belonging to this cover, not the first receipt line. */
-  coverTitle?: string
 }
 
 export async function sendOrderConfirmationEmail(params: SendOrderConfirmationEmailParams) {
@@ -409,7 +406,7 @@ export async function sendOrderConfirmationEmail(params: SendOrderConfirmationEm
       displayId: params.displayId ?? null,
       currency: normalizeCheckoutCurrency(params.currency),
       itemCount: params.items.length,
-      hasCoverImage: Boolean(params.coverImageUrl),
+      hasCoverImage: params.items.some(item => Boolean(item.coverImageUrl)),
     },
     prepareReact:async()=>{
       const materialState=params.giftFormat ? {items:[]} : await loadTrustedOrderMaterials(params.orderId)
@@ -428,8 +425,6 @@ export async function sendOrderConfirmationEmail(params: SendOrderConfirmationEm
         currency={normalizeCheckoutCurrency(params.currency)}
         items={params.items}
         address={params.address}
-        coverImageUrl={params.coverImageUrl}
-        coverTitle={params.coverTitle}
         trackUrl={buildAbsoluteUrl(`/orders/${params.orderId}`)}
         pdfOnly={params.giftFormat ? params.giftFormat === 'digital' : materialState.items.every(item => item.package_type === 'digital')}
         materialNotice={materialNotice}
@@ -600,8 +595,7 @@ type SendLogisticsUpdateEmailParams = {
   isTrackingUpdate?: boolean
   orderUrl?: string
   customerId?: string | null
-  /** Face-swapped cover (long-lived signed URL); falls back to placeholder if absent */
-  coverImageUrl?: string
+  books: EmailBook[]
 }
 
 export async function sendLogisticsUpdateEmail(params: SendLogisticsUpdateEmailParams) {
@@ -626,7 +620,7 @@ export async function sendLogisticsUpdateEmail(params: SendLogisticsUpdateEmailP
       hasTrackingNumber: Boolean(params.trackingNumber),
       hasTrackingUrl: Boolean(params.trackingUrl),
       isTrackingUpdate: Boolean(params.isTrackingUpdate),
-      hasCoverImage: Boolean(params.coverImageUrl),
+      hasCoverImage: params.books.some(book => Boolean(book.coverImageUrl)),
     },
     react: (
       <LogisticsUpdateEmail
@@ -640,7 +634,7 @@ export async function sendLogisticsUpdateEmail(params: SendLogisticsUpdateEmailP
         note={params.note}
         isTrackingUpdate={params.isTrackingUpdate}
         orderUrl={orderUrl}
-        coverImageUrl={params.coverImageUrl}
+        books={params.books}
       />
     ),
   })

@@ -25,6 +25,7 @@ test('renders the shared secure-access notice in all three order-link emails', a
       downloadUrl="https://www.ymistory.com/download/order-1"
     />,
     <LogisticsUpdateEmail
+      books={[]}
       key="logistics"
       orderId="order-1"
       orderUrl="https://www.ymistory.com/orders/order-1"
@@ -87,6 +88,7 @@ test('shipped email links directly to a validated carrier URL and labels trackin
   const trackingUrl = 'https://carrier.example/track/123'
   const html = await render(
     <LogisticsUpdateEmail
+      books={[]}
       orderId="order-1"
       orderUrl="https://www.ymistory.com/orders/order-1"
       status="shipped"

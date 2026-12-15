@@ -111,6 +111,7 @@ type CartItemForFinal = {
   price_at_purchase: number | null
   quantity: number | null
   creations: {
+    preview_job_id?: string | null
     template_id: string | null
     customize_snapshot: CustomizeSnapshot | null
     templates?: {
@@ -119,18 +120,8 @@ type CartItemForFinal = {
   } | null
 }
 
-type OrderCoverLookupRow = {
-  creations: (NonNullable<CartItemForFinal['creations']> & { preview_job_id: string | null }) | null
-}
-
-type OrderItemCoverLookupRow = {
-  quantity: number | null
-  creations:
-    | (NonNullable<CartItemForFinal['creations']> & {
-        preview_job_id: string | null
-      })
-    | null
-}
+type CoverLine = Pick<CartItemForFinal, 'cart_item_id' | 'quantity' | 'product_type' | 'package_type' | 'creations'> &
+  Partial<Pick<CartItemForFinal, 'current_final' | 'final_preview_purchase_sources'>>
 
 type CustomizeSnapshot = {
   source?: string
@@ -320,6 +311,7 @@ async function loadOrderItemsForFinal(orderId: string, cartItemIds?: string[]): 
         quantity,
         final_preview_purchase_sources (creation_id, template_id, preview_job_id, face_source_path, cover_path),
         creations:creations (
+          preview_job_id,
           template_id,
           customize_snapshot,
           templates:templates (
@@ -345,130 +337,102 @@ async function loadOrderItemsForFinal(orderId: string, cartItemIds?: string[]): 
 // signed URL (short ones would 404 by the time the parent reads the email).
 const EMAIL_COVER_URL_TTL_SECONDS = 60 * 60 * 24 * 365 // 1 year
 
-/**
- * Derive the face-swapped cover and its title from the same order item, reusing the
- * order-detail cover logic: creation → preview_job → output page 0 → signed URL.
- * Returns undefined if no cover is available (email falls back to placeholder).
- * Shared by order-confirmation and logistics emails.
- */
-export async function loadOrderCover(orderId: string): Promise<{
-  coverImageUrl: string
-  coverTitle: string
-} | undefined> {
-  const { data: items } = await supabaseAdmin
-    .from('cart_items')
-    .select('creations:creations ( preview_job_id, template_id, customize_snapshot, templates:templates ( name ) )')
-    .eq('order_id', orderId)
+function previewId(line: CoverLine) {
+  return line.final_preview_purchase_sources?.preview_job_id || line.creations?.preview_job_id
+}
 
-  const creation = ((items ?? []) as unknown as OrderCoverLookupRow[])
-    .find((row) => Boolean(row.creations?.preview_job_id))?.creations
-  const previewJobId = creation?.preview_job_id
-  if (!previewJobId) return undefined
+// Cover resolution is optional. A bad job or failed signature affects only its own lines.
+async function emailCoverUrls(lines: CoverLine[]) {
+  const ids = Array.from(new Set(lines.map(previewId).filter((id): id is string => Boolean(id))))
+  const covers = new Map<string, string>()
+  if (!ids.length) return covers
+  try {
+    const { data } = await supabaseAdmin.from('jobs').select('job_id, output_assets').in('job_id', ids)
+    for (const job of data ?? []) {
+      try {
+        const assets = job.output_assets as {
+          bucket?: string
+          pages?: { page_index: number; storage_path: string }[]
+        } | null
+        const pages = assets?.pages
+        if (!Array.isArray(pages)) continue
+        const page = pages.find(p => p?.page_index === 0) ?? pages[0]
+        if (!page?.storage_path) continue
+        const bucket = assertSignableStorageBucket(assets?.bucket || 'raw-private')
+        const { data: signed } = await supabaseAdmin.storage.from(bucket)
+          .createSignedUrl(page.storage_path, EMAIL_COVER_URL_TTL_SECONDS)
+        if (signed?.signedUrl) covers.set(job.job_id, signed.signedUrl)
+      } catch {
+        continue
+      }
+    }
+  } catch {
+    // Keep order and shipping notices available during a preview service outage.
+    return covers
+  }
+  return covers
+}
 
-  const { data: job } = await supabaseAdmin
-    .from('jobs')
-    .select('output_assets')
-    .eq('job_id', previewJobId)
-    .maybeSingle()
-
-  const outputAssets = job?.output_assets as
-    | { bucket?: string; pages?: { page_index: number; storage_path: string }[] }
-    | null
-  const bucket = assertSignableStorageBucket(outputAssets?.bucket || 'raw-private')
-  const pages = Array.isArray(outputAssets?.pages) ? outputAssets?.pages ?? [] : []
-  const coverPage = pages.find((page) => page.page_index === 0) ?? pages[0]
-  if (!coverPage?.storage_path) return undefined
-
-  const { data: signed } = await supabaseAdmin.storage
-    .from(bucket)
-    .createSignedUrl(coverPage.storage_path, EMAIL_COVER_URL_TTL_SECONDS)
-  if (!signed?.signedUrl) return undefined
+function bookDetails(item: CoverLine | undefined, covers: Map<string, string>, fallbackTitle?: string) {
+  const id = item && previewId(item)
   return {
-    coverImageUrl: signed.signedUrl,
-    coverTitle: resolvePersonalizedBookTitle({
-      templateId: creation.template_id,
-      templateName: creation.templates?.name,
-      customizeSnapshot: creation.customize_snapshot,
+    name: resolvePersonalizedBookTitle({
+      templateId: item?.creations?.template_id ?? fallbackTitle,
+      templateName: item?.creations?.templates?.name,
+      customizeSnapshot: item?.creations?.customize_snapshot,
+      fallbackTitle,
     }),
+    packageType: item?.current_final?.upgrade_id ? 'supreme' : item?.package_type,
+    coverImageUrl: id ? covers.get(id) : undefined,
   }
 }
 
-export async function loadOrderCoverUrl(orderId: string): Promise<string | undefined> {
-  return (await loadOrderCover(orderId))?.coverImageUrl
-}
-
-type OrderItemWithCover = {
-  name: string
-  quantity: number
-  childName?: string
-  coverImageUrl?: string
-}
-
-/**
- * Load every item of an order with its display name, quantity, and face-swapped
- * cover URL (long-lived signed). Used by the unpaid-reminder email's cover gallery.
- */
-export async function loadOrderItemsWithCovers(orderId: string): Promise<OrderItemWithCover[]> {
-  const { data: rows, error } = await supabaseAdmin
-    .from('cart_items')
-    .select(
-      `
-        quantity,
-        creations:creations (
-          template_id,
-          customize_snapshot,
-          preview_job_id,
-          templates:templates ( name )
-        )
-      `
-    )
+export async function loadOrderItemsWithCovers(orderId: string, scope: 'reminder' | 'shipment' = 'reminder') {
+  const deliveryFields = scope === 'shipment'
+    ? 'current_final:jobs!fk_final_job(upgrade_id), final_preview_purchase_sources(preview_job_id),'
+    : ''
+  const { data, error } = await supabaseAdmin.from('cart_items')
+    .select(`cart_item_id, quantity, product_type, package_type, ${deliveryFields}
+      creations:creations(template_id, customize_snapshot, preview_job_id, templates:templates(name))`)
     .eq('order_id', orderId)
+  if (error) throw new Error('Unable to load order email items')
+  const rows = (data ?? []) as unknown as CoverLine[]
+  const items = scope === 'shipment'
+    ? rows.filter(line => line.product_type === 'physical' && line.package_type !== 'digital')
+    : rows
+  const covers = await emailCoverUrls(items)
+  return items.map(item => ({
+    ...bookDetails(item, covers),
+    quantity: Number(item.quantity ?? 1),
+    childName: resolveChildNameFromCustomization({
+      customizeSnapshot: item.creations?.customize_snapshot,
+    }) || undefined,
+  }))
+}
 
-  if (error) throw new Error('Unable to load reminder order items')
-  const items = (rows ?? []) as unknown as OrderItemCoverLookupRow[]
-  if (items.length === 0) return []
-
-  // Batch-resolve cover URLs for all preview jobs in one pass.
-  const jobIds = Array.from(
-    new Set(items.map((r) => r.creations?.preview_job_id).filter((v): v is string => Boolean(v)))
-  )
-  const coverByJob = new Map<string, string>()
-  if (jobIds.length > 0) {
-    const { data: jobs } = await supabaseAdmin
-      .from('jobs')
-      .select('job_id, output_assets')
-      .in('job_id', jobIds)
-    for (const job of jobs ?? []) {
-      const assets = job.output_assets as
-        | { bucket?: string; pages?: { page_index: number; storage_path: string }[] }
-        | null
-      const bucket = assertSignableStorageBucket(assets?.bucket || 'raw-private')
-      const pages = Array.isArray(assets?.pages) ? assets?.pages ?? [] : []
-      const coverPage = pages.find((p) => p.page_index === 0) ?? pages[0]
-      if (!coverPage?.storage_path) continue
-      const { data: signed } = await supabaseAdmin.storage
-        .from(bucket)
-        .createSignedUrl(coverPage.storage_path, EMAIL_COVER_URL_TTL_SECONDS)
-      if (signed?.signedUrl) coverByJob.set(job.job_id, signed.signedUrl)
-    }
-  }
-
-  return items.map((r) => {
-    const previewJobId = r.creations?.preview_job_id as string | undefined
-    const childName = resolveChildNameFromCustomization({
-      customizeSnapshot: r.creations?.customize_snapshot,
-    })
-    return {
-      name: resolvePersonalizedBookTitle({
-        templateId: r.creations?.template_id,
-        templateName: r.creations?.templates?.name,
-        customizeSnapshot: r.creations?.customize_snapshot,
-      }),
-      quantity: Number(r.quantity ?? 1),
-      childName: childName || undefined,
-      coverImageUrl: previewJobId ? coverByJob.get(previewJobId) : undefined,
-    }
-  })
+// Receipt order can differ from the database order. Never pair by array index or title.
+export async function buildReceiptItems(
+  purchasedItems: CartItemForFinal[],
+  receiptItems: CheckoutItemInput[],
+  normalizedCurrency: ReturnType<typeof normalizeCheckoutCurrency>,
+  shippingRateSnapshot?: Record<string, unknown> | null,
+) {
+  const cartItemById = new Map(purchasedItems.map((item) => [item.cart_item_id, item]))
+  const giftAmounts = purchasedItems.length === 1
+    ? readGiftOrderAmounts(shippingRateSnapshot, normalizedCurrency, Number(purchasedItems[0].quantity))
+    : null
+  const covers = await emailCoverUrls(purchasedItems)
+  return receiptItems.length
+    ? receiptItems.map(item => ({
+        ...bookDetails(cartItemById.get(item.id), covers, item.bookID),
+        quantity: Number(item.quantity ?? 1),
+        unitPrice: giftAmounts?.unit ?? convertUsdToCurrency(Number(item.priceAtPurchase ?? 0), normalizedCurrency),
+      }))
+    : purchasedItems.map(item => ({
+        ...bookDetails(item, covers),
+        quantity: Number(item.quantity ?? 1),
+        unitPrice: giftAmounts?.unit ?? convertUsdToCurrency(Number(item.price_at_purchase ?? 0), normalizedCurrency),
+      }))
 }
 
 export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<FinalizeOrderResult> {
@@ -673,34 +637,7 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
   }
 
   try {
-    const cartItemById = new Map(purchasedItems.map((item) => [item.cart_item_id, item]))
-    const giftAmounts = purchasedItems.length === 1
-      ? readGiftOrderAmounts(shippingRateSnapshot, normalizedCurrency, Number(purchasedItems[0].quantity))
-      : null
-    const emailItems =
-      receiptItems.length > 0
-        ? receiptItems.map((item) => ({
-            name: resolvePersonalizedBookTitle({
-              templateId: cartItemById.get(item.id)?.creations?.template_id ?? item.bookID,
-              templateName: cartItemById.get(item.id)?.creations?.templates?.name,
-              customizeSnapshot: cartItemById.get(item.id)?.creations?.customize_snapshot,
-              fallbackTitle: item.bookID,
-            }),
-            quantity: Number(item.quantity ?? 1),
-            unitPrice: giftAmounts?.unit ?? convertUsdToCurrency(Number(item.priceAtPurchase ?? 0), normalizedCurrency),
-          }))
-        : purchasedItems.map((item) => ({
-            name: resolvePersonalizedBookTitle({
-              templateId: item.creations?.template_id,
-              templateName: item.creations?.templates?.name,
-              customizeSnapshot: item.creations?.customize_snapshot,
-            }),
-            quantity: Number(item.quantity ?? 1),
-            unitPrice: giftAmounts?.unit ?? convertUsdToCurrency(Number(item.price_at_purchase ?? 0), normalizedCurrency),
-          }))
-
-    const cover = await loadOrderCover(orderId).catch(() => undefined)
-
+    const emailItems = await buildReceiptItems(purchasedItems, receiptItems, normalizedCurrency, shippingRateSnapshot)
     const giftLine = purchasedItems.length === 1 && purchasedItems[0].creations?.customize_snapshot?.source === 'christmas-gift'
       ? purchasedItems[0] : null
     await sendOrderConfirmationEmail({
@@ -712,8 +649,6 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
       currency: normalizedCurrency,
       items: emailItems,
       customerId,
-      coverImageUrl: cover?.coverImageUrl,
-      coverTitle: cover?.coverTitle,
       address: {
         firstName: String(shippingAddress?.firstName ?? ''),
         lastName: String(shippingAddress?.lastName ?? ''),

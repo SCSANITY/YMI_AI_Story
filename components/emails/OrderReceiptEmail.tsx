@@ -1,13 +1,11 @@
 import * as React from 'react'
 import { Hr, Img, Link, Section, Text } from '@react-email/components'
 import { EmailLayout, EmailDivider, SignoffStamp, emailAsset, emailTheme, emailButtons } from './EmailLayout'
-import { BookCoverCard } from './BookCoverCard'
+import { BookCoverCard, type EmailBook } from './BookCoverCard'
 import { OrderAccessNotice } from './OrderAccessNotice'
 import { CheckoutCurrency, formatMajorCurrencyValue } from '@/lib/locale-pricing'
 
-export type ReceiptItem = {
-  name: string
-  quantity: number
+export type ReceiptItem = EmailBook & {
   unitPrice: number
 }
 
@@ -29,9 +27,6 @@ type OrderReceiptEmailProps = {
   currency?: CheckoutCurrency
   address?: ReceiptAddress
   trackUrl?: string
-  /** Real personalized cover image; falls back to the decorative placeholder */
-  coverImageUrl?: string
-  coverTitle?: string
 }
 
 // Copy is kept at similar lengths on purpose — the four cards sit in a 2×2
@@ -55,8 +50,15 @@ const NEXT_STEPS = [
   },
 ] as const
 
-function StepCard({ index }: { index: number }) {
+function StepCard({ index, multiple, digital }: { index: number; multiple: boolean; digital: number }) {
   const step = NEXT_STEPS[index]
+  const text = multiple ? [
+    digital ? 'We’ll email your PDF Only ' + (digital === 1 ? 'book' : 'books') + ' and a PDF preview of each physical book.'
+      : 'We’ll email you a PDF preview of each storybook.',
+    'Our team will then begin printing and crafting your physical books.',
+    'You will receive a notification with tracking details once your parcel is on its way.',
+    NEXT_STEPS[3].text,
+  ][index] : step.text
   return (
     <Section style={styles.stepRow}>
       <table role="presentation" cellPadding={0} cellSpacing={0} style={{ width: '100%' }}>
@@ -67,7 +69,7 @@ function StepCard({ index }: { index: number }) {
             </td>
             <td style={styles.stepTextCell}>
               <Text style={styles.stepText}>
-                <strong style={styles.stepLabel}>{step.label}:</strong> {step.text}
+                <strong style={styles.stepLabel}>{step.label}:</strong> {text}
               </Text>
             </td>
           </tr>
@@ -87,36 +89,37 @@ export function OrderReceiptEmail({
   currency = 'USD',
   address,
   trackUrl,
-  coverImageUrl,
-  coverTitle,
 }: OrderReceiptEmailProps) {
   const label = displayId || orderId
+  const multiple = items.length > 1
+  const digital = items.filter(item => item.packageType === 'digital').length
   return (
-    <EmailLayout previewText="Your order is confirmed — a starlight journey begins.">
+    <EmailLayout orderCovers previewText="Your order is confirmed — a starlight journey begins.">
       <Text style={styles.greeting}>Dear Loving Parent,</Text>
 
       <Text style={styles.paragraph}>
-        Thank you for choosing YMI Story. We are truly touched to help you create this Special
-        Gift for your child. Our team is now pouring their hearts into every exquisite
-        illustration to ensure a breathtaking surprise that nurtures your child&apos;s Inner Growth.
+        Thank you for choosing YMI Story. We are truly touched to help you create {multiple
+          ? 'these special gifts for your family. Our team is pouring love into every illustration to bring each story to life.'
+          : "this Special Gift for your child. Our team is now pouring their hearts into every exquisite illustration to ensure a breathtaking surprise that nurtures your child's Inner Growth."}
       </Text>
 
-      {/* Cover card flanked by sparkle accents (hidden on mobile) */}
-      <table role="presentation" cellPadding={0} cellSpacing={0} style={{ width: '100%' }}>
-        <tbody>
-          <tr>
-            <td className="ym-hide-sm" style={styles.coverFlankCell}>
-              <Img src={emailAsset('sparkles.png')} alt="" width="92" style={styles.coverFlank} />
-            </td>
-            <td>
-              <BookCoverCard coverImageUrl={coverImageUrl} title={coverTitle ?? ''} />
-            </td>
-            <td className="ym-hide-sm" style={styles.coverFlankCell}>
-              <Img src={emailAsset('sparkles.png')} alt="" width="92" style={styles.coverFlank} />
-            </td>
-          </tr>
-        </tbody>
-      </table>
+      {multiple ? <BookCoverCard books={items} /> : (
+        <table role="presentation" cellPadding={0} cellSpacing={0} style={{ width: '100%' }}>
+          <tbody>
+            <tr>
+              <td className="ym-hide-sm" style={styles.coverFlankCell}>
+                <Img src={emailAsset('sparkles.png')} alt="" width="92" style={styles.coverFlank} />
+              </td>
+              <td>
+                <BookCoverCard books={items} />
+              </td>
+              <td className="ym-hide-sm" style={styles.coverFlankCell}>
+                <Img src={emailAsset('sparkles.png')} alt="" width="92" style={styles.coverFlank} />
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      )}
 
       {!pdfOnly && materialNotice && (
         <Section style={styles.summaryWrap}>
@@ -205,7 +208,7 @@ export function OrderReceiptEmail({
       <EmailDivider width="40%" mt={6} mb={14} />
       {pdfOnly ? <>
         <Text style={{ ...styles.paragraph, margin: '0 0 2px', color: emailTheme.heading, fontWeight: 600 }}>What happens next?</Text>
-        <Text style={{ ...styles.paragraph, margin: '0 0 14px' }}>Your complete storybooks will arrive <strong>in your inbox</strong> soon as a beautiful PDF.</Text>
+        <Text style={{ ...styles.paragraph, margin: '0 0 14px' }}>{multiple ? <>Your complete storybooks will arrive <strong>in your inbox</strong> soon as beautiful PDFs.</> : <>Your complete storybooks will arrive <strong>in your inbox</strong> soon as a beautiful PDF.</>}</Text>
       </> : <>
       <Text style={styles.sectionTitle}>What Happens Next?</Text>
 
@@ -214,12 +217,12 @@ export function OrderReceiptEmail({
           <tr>
             <td className="ym-col" style={styles.stepColLeft}>
               {[0, 1].map((i) => (
-                <StepCard key={i} index={i} />
+                <StepCard key={i} index={i} multiple={multiple} digital={digital} />
               ))}
             </td>
             <td className="ym-col" style={styles.stepColRight}>
               {[2, 3].map((i) => (
-                <StepCard key={i} index={i} />
+                <StepCard key={i} index={i} multiple={multiple} digital={digital} />
               ))}
             </td>
           </tr>
@@ -229,7 +232,7 @@ export function OrderReceiptEmail({
       </>}
 
       <Text style={{ ...styles.paragraph, marginTop: pdfOnly ? '0' : '22px' }}>
-        We want this journey to be absolutely magical for you and your little one. If you have
+        We want this journey to be absolutely magical for you and your {multiple ? 'family' : 'little one'}. If you have
         any questions along the way, our team is always here to help.
       </Text>
 
