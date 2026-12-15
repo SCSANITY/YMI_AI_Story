@@ -1,6 +1,6 @@
 # Shared Customize product sections
 
-Frozen source: `Template_folder/Design/WEB-UIUX-001/06/v1` (owner-approved).
+Original design: `Template_folder/Design/WEB-UIUX-001/06/v1` (owner-approved).
 These are shared sections for every story, mounted only on the INTRO step.
 Pricing uses the current story's existing `BookPackagePricing` and display currency;
 there is no separate price configuration or purchase path here.
@@ -11,6 +11,10 @@ there is no separate price configuration or purchase path here.
   replace the entire Customize page with its route-level loading fallback.
 - `HowItWorks`: one five-step dataset; wide cycling pauses offscreen/hidden and
   under reduced motion; portrait activation follows the visible step.
+  A uses WEB-UIUX-001/38 v1. Preview comes before checkout. The expandable
+  Hardcover + Voice note directs customers to record after payment and links
+  to the existing sample section. The five buttons control the visual story
+  only. The optimized v4 photos and sky are local static assets.
 - `SignatureVoiceDemo`: frozen WEB-UIUX-001/26/v1 static Cici open book with baked
   text; no read-along. Shared `components/book/book-material.ts` supplies Preview
   and B's complete page shadows/rim/head. CSS alone chooses the three B layouts.

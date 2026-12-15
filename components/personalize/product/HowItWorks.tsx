@@ -1,178 +1,297 @@
 "use client";
 
-import Image from "next/image";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { Check, Mic, Package, Sparkles } from "lucide-react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+} from "react";
+import {
+  ArrowDown,
+  BookOpen,
+  Camera,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Heart,
+  Mic,
+  Pause,
+  Play,
+  Sparkles,
+} from "lucide-react";
 import { getUiMessage as t } from "@/lib/i18n-messages";
 import { closestStep, PORTRAIT_JOURNEY_QUERY } from "./presentation";
-import styles from "./ProductSections.module.css";
+import styles from "./HowItWorks.module.css";
 
 const STEPS = [
-  { image: "a-01-choose-a-story.jpg", icon: Check },
-  { image: "a-02-add-their-photo.jpg", icon: Check },
-  { image: "a-03-record-your-voice.jpg", icon: Mic },
-  { image: "a-04-create-magic.jpg", icon: Sparkles },
-  { image: "a-05-print-and-deliver.jpg", icon: Package },
+  { icon: Check, art: styles.stories },
+  { icon: Camera, art: styles.portrait },
+  { icon: Sparkles, art: styles.preview },
+  { icon: BookOpen, art: styles.formats },
+  { icon: Heart, art: styles.family },
 ] as const;
 const WIDE_PATH =
   "M120 110 C240 110 240 222 360 222 S480 110 600 110 S720 222 840 222 S960 110 1080 110";
 
+function JourneyPath() {
+  return (
+    <>
+      <svg
+        className={styles.wide}
+        aria-hidden="true"
+        viewBox="0 0 1200 340"
+        preserveAspectRatio="none"
+      >
+        <path d={WIDE_PATH} />
+        <circle
+          r="5"
+          fill="#e88a23"
+          style={{ offsetPath: `path('${WIDE_PATH}')` }}
+        />
+      </svg>
+      <svg
+        className={styles.tall}
+        aria-hidden="true"
+        viewBox="0 0 353 620"
+        preserveAspectRatio="none"
+      >
+        <path d="M60 62 C60 124 293 124 293 186 C293 248 60 248 60 310 C60 372 293 372 293 434 C293 496 60 496 60 558" />
+      </svg>
+    </>
+  );
+}
+
+function VoiceNote() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={styles.voicenote}>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls="customize-recording-info"
+        onClick={() => setOpen(!open)}
+      >
+        <Mic size={19} strokeWidth={1.9} aria-hidden="true" />
+        <span>
+          <b>{t("product.voiceQuestion")}</b> {t("product.voiceAction")}{" "}
+          <strong>{t("product.voiceTiming")}</strong>.
+        </span>
+        <ChevronDown size={17} aria-hidden="true" />
+      </button>
+      <div
+        className={styles.extra}
+        id="customize-recording-info"
+        hidden={!open}
+      >
+        <p>{t("product.voiceDetails")}</p>
+        <a href="#customize-signature-voice">
+          {t("product.hearSample")} <ArrowDown size={15} aria-hidden="true" />
+        </a>
+      </div>
+    </div>
+  );
+}
+
 export default function HowItWorks() {
   const [activeStep, setActiveStep] = useState(0);
   const [pinned, setPinned] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [visible, setVisible] = useState(false);
+  const [canCycle, setCanCycle] = useState(false);
   const sectionRef = useRef<HTMLElement>(null);
   const stepRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const cycling = canCycle && !pinned;
 
   useEffect(() => {
     const section = sectionRef.current;
     if (!section) return;
     const portrait = window.matchMedia(PORTRAIT_JOURNEY_QUERY);
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-    let visible = false;
-    let timer: ReturnType<typeof setInterval> | undefined;
+    let inView = false;
     let frame = 0;
-    const updatePortrait = () => {
+
+    function updatePortrait() {
       frame = 0;
-      if (!visible || !portrait.matches) return;
-      const positions = stepRefs.current.map((item) => {
-        const rect = item?.getBoundingClientRect();
-        return rect ? { top: rect.top, bottom: rect.bottom } : null;
-      });
-      const nearest = closestStep(positions, window.innerHeight);
+      if (!inView || document.hidden || !portrait.matches) return;
+      const rects = stepRefs.current.map(
+        (node) => node?.getBoundingClientRect() ?? null,
+      );
+      const nearest = closestStep(rects, window.innerHeight);
       if (nearest !== null) setActiveStep(nearest);
-    };
-    const scroll = () => {
-      if (visible && portrait.matches && !frame)
+    }
+    function schedule() {
+      if (inView && portrait.matches && !frame)
         frame = requestAnimationFrame(updatePortrait);
-    };
-    const refresh = () => {
-      if (timer) clearInterval(timer);
-      timer = undefined;
-      if (!visible || document.hidden) return;
-      if (portrait.matches) updatePortrait();
-      else if (!pinned && !reduced.matches)
-        timer = setInterval(
-          () => setActiveStep((value) => (value + 1) % STEPS.length),
-          3200,
-        );
-    };
+    }
+    function refresh() {
+      setVisible(inView && !document.hidden);
+      setCanCycle(!portrait.matches && !reduced.matches);
+      setHovered(false);
+      schedule();
+    }
     const observer = new IntersectionObserver(([entry]) => {
-      visible = entry.isIntersecting;
-      section.dataset.visible = String(visible);
-      if (visible) section.dataset.entered = "true";
+      inView = entry.isIntersecting;
+      if (inView) section.dataset.seen = "true";
       refresh();
     });
     observer.observe(section);
     portrait.addEventListener("change", refresh);
     reduced.addEventListener("change", refresh);
     document.addEventListener("visibilitychange", refresh);
-    window.addEventListener("scroll", scroll, { passive: true });
-    window.addEventListener("resize", scroll, { passive: true });
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
     return () => {
       observer.disconnect();
-      if (timer) clearInterval(timer);
       cancelAnimationFrame(frame);
       portrait.removeEventListener("change", refresh);
       reduced.removeEventListener("change", refresh);
       document.removeEventListener("visibilitychange", refresh);
-      window.removeEventListener("scroll", scroll);
-      window.removeEventListener("resize", scroll);
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
     };
-  }, [pinned]);
+  }, []);
+
+  useEffect(() => {
+    if (!visible || !cycling || hovered) return;
+    const timer = window.setInterval(
+      () => setActiveStep((i) => (i + 1) % STEPS.length),
+      3200,
+    );
+    return () => window.clearInterval(timer);
+  }, [visible, cycling, hovered]);
+
+  function select(index: number) {
+    setActiveStep(index);
+    if (canCycle) setPinned(true);
+  }
+
+  function navigate(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    const last = STEPS.length - 1;
+    let next: number;
+    switch (event.key) {
+      case "ArrowLeft":
+        next = index === 0 ? last : index - 1;
+        break;
+      case "ArrowRight":
+        next = index === last ? 0 : index + 1;
+        break;
+      case "Home":
+        next = 0;
+        break;
+      case "End":
+        next = last;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    stepRefs.current[next]?.focus();
+    select(next);
+  }
 
   return (
     <section
       ref={sectionRef}
-      className={styles.how}
-      aria-labelledby="customize-how-title"
+      className={styles.flight}
       data-product-section="how"
+      aria-labelledby="customize-how-title"
+      data-frozen={!visible || (canCycle && (pinned || hovered))}
     >
-      <div className={styles.sun} aria-hidden="true" />
-      <div className={styles.clouds} aria-hidden="true">
-        <i />
-        <i />
-        <i />
-        <i />
-      </div>
-      <header className={styles.heading}>
+      <div className={styles.cloudscape} aria-hidden="true" />
+      <header>
         <h2 id="customize-how-title">
           {t("product.howTitle")} <em>{t("product.howAccent")}</em>
         </h2>
-        <p className={styles.eyebrow}>{t("product.howEyebrow")}</p>
+        <div className={styles.motto}>{t("product.howEyebrow")}</div>
       </header>
-      <div className={styles.journey}>
-        <svg
-          className={styles.widePath}
-          aria-hidden="true"
-          viewBox="0 0 1200 340"
-          preserveAspectRatio="none"
+      {canCycle && (
+        <button
+          type="button"
+          className={styles.player}
+          onClick={() => setPinned(!pinned)}
+          aria-label={t(
+            cycling ? "product.pauseJourney" : "product.resumeJourney",
+          )}
         >
-          <path d={WIDE_PATH} />
-          {[240, 480, 720, 960].map((x) => (
-            <g key={x} transform={`translate(${x} 166)`}>
-              <circle r="12" fill="#fff9ef" />
-              <path
-                d="M-3 -5 L3 0 L-3 5"
-                style={{ strokeDasharray: "none", strokeWidth: 1.5 }}
-              />
-            </g>
-          ))}
-          <circle
-            r="4"
-            fill="#f59e0b"
-            style={{ offsetPath: `path('${WIDE_PATH}')` }}
-          />
-        </svg>
-        <svg
-          className={styles.portraitPath}
-          aria-hidden="true"
-          viewBox="0 0 353 620"
-          preserveAspectRatio="none"
-        >
-          <path d="M60 62 C60 124 293 124 293 186 C293 248 60 248 60 310 C60 372 293 372 293 434 C293 496 60 496 60 558" />
-        </svg>
-        {STEPS.map(({ image, icon: Icon }, index) => (
-          <button
-            key={image}
-            ref={(node) => {
-              stepRefs.current[index] = node;
-            }}
-            type="button"
-            className={styles.step}
-            aria-pressed={index === activeStep}
-            style={
-              {
-                "--step": index,
-                "--tilt": `${index % 2 ? 8 : -8}deg`,
-              } as CSSProperties
-            }
-            onClick={() => {
-              setActiveStep(index);
-              setPinned(true);
-            }}
-          >
-            <span className={styles.frame}>
-              <Image
-                src={`/customize-product/v1/${image}`}
-                alt={t(`product.step${index + 1}Alt`)}
-                fill
-                sizes="(max-aspect-ratio: 2/3) 96px, (max-height: 520px) 104px, 196px"
-              />
-              <span className={styles.chip} aria-hidden={index !== activeStep}>
-                <Icon size={14} aria-hidden="true" />
-                {t(`product.step${index + 1}Chip`)}
+          {cycling ? (
+            <Pause aria-hidden="true" size={14} fill="currentColor" />
+          ) : (
+            <Play aria-hidden="true" size={14} fill="currentColor" />
+          )}
+        </button>
+      )}
+      <div
+        className={styles.trail}
+        role="group"
+        aria-labelledby="customize-how-title"
+      >
+        <JourneyPath />
+        {STEPS.map(({ icon: Icon, art }, index) => {
+          const key = `product.step${index + 1}`;
+          return (
+            <button
+              key={key}
+              type="button"
+              ref={(node) => {
+                stepRefs.current[index] = node;
+              }}
+              className={styles.chapter}
+              aria-pressed={activeStep === index}
+              style={
+                {
+                  "--i": index,
+                  "--rot": index % 2 ? "7deg" : "-7deg",
+                } as CSSProperties
+              }
+              onMouseEnter={() => {
+                if (cycling && window.matchMedia("(hover: hover)").matches) {
+                  setHovered(true);
+                  setActiveStep(index);
+                }
+              }}
+              onMouseLeave={() => setHovered(false)}
+              onClick={() => select(index)}
+              onKeyDown={(event) => navigate(event, index)}
+              onFocus={(event) => {
+                if (event.currentTarget.matches(":focus-visible"))
+                  select(index);
+              }}
+            >
+              <span className={styles.picture}>
+                <span
+                  className={`${styles.painting} ${art}`}
+                  role="img"
+                  aria-label={t(key + "Alt")}
+                >
+                  {index === 2 && <span className={styles.beforeArt} />}
+                </span>
+                <span className={styles.count}>{index + 1}</span>
+                <span className={styles.label} aria-hidden="true">
+                  <Icon size={14} />
+                  {t(key + "Chip")}
+                </span>
+                <Sparkles
+                  className={styles.shine}
+                  aria-hidden="true"
+                  strokeWidth={1.4}
+                  size={27}
+                />
               </span>
-            </span>
-            <span className={styles.stepCopy}>
-              <span className={styles.numeral} aria-hidden="true">
-                0{index + 1}
+              <span className={styles.description}>
+                <strong>{t(key + "Title")}</strong>
+                <span>{t(key + "Sub")}</span>
               </span>
-              <strong>{t(`product.step${index + 1}Title`)}</strong>
-              <small>{t(`product.step${index + 1}Sub`)}</small>
-            </span>
-          </button>
-        ))}
+              {index < STEPS.length - 1 && (
+                <span className={styles.turn} aria-hidden="true">
+                  <ChevronRight size={16} strokeWidth={2.5} />
+                </span>
+              )}
+            </button>
+          );
+        })}
       </div>
+      <VoiceNote />
     </section>
   );
 }

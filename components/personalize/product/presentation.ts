@@ -1,4 +1,4 @@
-export const PORTRAIT_JOURNEY_QUERY = "(max-aspect-ratio: 2/3)";
+export const PORTRAIT_JOURNEY_QUERY = "(max-aspect-ratio: 2/3), (max-width: 759px) and (orientation: portrait), (max-width: 599px)";
 
 
 export function closestStep(
