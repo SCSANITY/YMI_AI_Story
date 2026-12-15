@@ -10,9 +10,9 @@ test('paid gift order detail serves downloads without requiring voice or dedicat
     'server-only':{},'next/server':{NextResponse:Response},'@/lib/supabaseAdmin':{},'@/lib/discounts':{},'@/lib/stripe':{},
     '@/lib/checkout-owner':{parseOrderReference:()=>({column:'order_id',value:order.order_id}),
       resolveCheckoutOwner:async()=>({ownerType:'customer'}),getRequestAnonSessionId:()=>null,requireCheckoutOrderReadAccess:async()=>{}},
-    '@/lib/customer-orders-server':{loadCustomerOrders:async()=>({orders:[order]})},
+    '@/lib/customer-orders-server':{CustomerOrderReadError:class extends Error {},loadCustomerOrders:async()=>({orders:[order]})},
     '@/lib/order-materials-server':{loadTrustedOrderMaterials:async()=>{materialReads++; return { items:[] }}},
-  },{URL})
+  },{URL,process:{env:{}}})
   const read=async()=> (await route.GET(new Request('https://example.invalid/api/orders/'+order.order_id),
     {params:Promise.resolve({orderId:order.order_id})})).json()
   const gift=(await read()).order
