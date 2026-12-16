@@ -113,7 +113,7 @@ function sessionHandler(items) {
 }
 const sessionRequest = () => new Request('http://localhost/api/checkout/session', {
   method: 'POST', headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ orderId: 'synthetic', email: 'fixture@example.invalid', shippingAddress, shippingMethod: 'standard', expectedTotalMinor: 3000 }),
+  body: JSON.stringify({ orderId: 'synthetic', email: 'fixture@example.invalid', shippingAddress, shippingMethod: 'standard', expectedBooks: ['basic','supreme'].map((format,i)=>({id:'row-'+i,quantity:1,format})), expectedTotalMinor: 3000 }),
 })
 
 test('actual checkout handler refuses retired unpaid items before Stripe reuse or order writes', async () => {
@@ -132,8 +132,8 @@ test('actual checkout handler refuses retired unpaid items before Stripe reuse o
 
 test('actual checkout handler retains open-session reuse for both current physical editions', async () => {
   const { POST, operations } = sessionHandler([
-    { product_type: 'physical', package_type: 'basic' },
-    { product_type: 'physical', package_type: 'supreme' },
+    { cart_item_id: 'row-0', quantity: 1, product_type: 'physical', package_type: 'basic' },
+    { cart_item_id: 'row-1', quantity: 1, product_type: 'physical', package_type: 'supreme' },
   ])
   const response = await POST(sessionRequest())
   assert.equal(response.status, 200)

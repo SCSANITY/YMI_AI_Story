@@ -36,7 +36,7 @@ export function shippingHarness({ admin = true, percent = 0, minimum = 0, noRule
   const supabaseAdmin = {
     from(table) {
       if (!Object.hasOwn(tables, table)) throw new Error('Unexpected table ' + table)
-      let patch = null, single = false
+      let patch = null, single = false, take = Infinity
       const predicates = []
       const query = {
         select() { return query }, order() { return query },
@@ -53,11 +53,12 @@ export function shippingHarness({ admin = true, percent = 0, minimum = 0, noRule
           predicates.push(candidate => candidate === row)
           return query
         },
+        limit(n) { take = n; return query },
         single() { single = true; return query },
         maybeSingle() { single = true; return query },
         then(resolve, reject) {
           try {
-            const rows = tables[table].filter(row => predicates.every(predicate => predicate(row)))
+            const rows = tables[table].filter(row => predicates.every(predicate => predicate(row))).slice(0,take)
             if (patch) {
               calls.push({ table, patch: structuredClone(patch) })
               if (failWrite && table === 'shipping_pricing_rules') return Promise.resolve({ data: null, error: { message: 'synthetic write failure' } }).then(resolve, reject)
@@ -162,6 +163,8 @@ export function shippingHarness({ admin = true, percent = 0, minimum = 0, noRule
   }))
   const checkoutInput = (currency, method, shippingAddress) => ({
     orderId: order.order_id, email: 'reader@example.test', shippingAddress, shippingMethod: method,
+    expectedBooks: tables.cart_items.filter(row=>row.order_id===order.order_id && row.status==='ordered')
+      .map(row=>({id:row.cart_item_id,quantity:row.quantity,format:row.package_type})),
     currency, shippingAmountUsd: 0.01, shippingRateSnapshot: { originalShippingAmountUsd: 9999 },
   })
   const postCheckout = (action, body) => load(`app/api/checkout/${action}/route.ts`).POST(new Request(`https://example.test/api/checkout/${action}`, {

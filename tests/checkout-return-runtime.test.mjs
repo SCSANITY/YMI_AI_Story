@@ -743,3 +743,18 @@ test('click with missing contact details explains what is needed and does not re
   assert.equal(typeof h.node('discount').props.onVoucherSignIn, 'function')
   h.runtime.unmount()
 })
+
+test('guest can remove an invalid zero-saving code without removing the second slot', async () => {
+  const cleared=[]
+  const h=discountFixture({offerUnavailable:true,appliedProductCode:'BOOK5',appliedShippingCode:'SHIP3',
+    appliedProductDiscountInstrumentId:'product',appliedShippingDiscountInstrumentId:'shipping',
+    onClearAppliedDiscount:async group=>{cleared.push(group);return true}})
+  await h.runtime.flush()
+  const buttons=uiNodes(h.runtime.tree).filter(n=>n.type==='button'&&n.props['aria-label']?.includes('checkout.removeCode'))
+  assert.equal(buttons.length,2)
+  assert.equal(buttons[0].props.disabled,false)
+  buttons[0].props.onClick()
+  assert.deepEqual(cleared,['product_discount'])
+  assert.deepEqual(h.calls,[])
+  h.runtime.unmount()
+})

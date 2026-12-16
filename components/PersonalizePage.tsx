@@ -2102,6 +2102,11 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
         return item;
       })
       .catch((error) => {
+        if (error instanceof Error && error.message === 'cart_format_conflict') {
+          setEditionError('This book changed. Refresh your cart before continuing.');
+          void refreshCart();
+          return null;
+        }
         console.error('Add to cart failed', error);
         triggerAddToCartFailedToast();
         return null;
@@ -2114,7 +2119,7 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
 
     addToCartPromiseRef.current = promise;
     return promise;
-  }, [performAddToCart, triggerAddToCartFailedToast]);
+  }, [performAddToCart, triggerAddToCartFailedToast, refreshCart]);
 
 
   const performCheckout = useCallback(async () => {

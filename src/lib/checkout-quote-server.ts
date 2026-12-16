@@ -126,7 +126,7 @@ type PricingItems = Awaited<ReturnType<typeof loadCheckoutPricingItems>>
 // never source a price or a format from it.
 export function checkExpectedBooks(expected: unknown, actual: PricingItems) {
   if (expected === undefined) return // older clients and independent direct orders
-  if (!Array.isArray(expected) || expected.length !== actual.length || !actual.every(line =>
+  if (!Array.isArray(expected) || expected.length !== actual.length || !actual.every(line => line.id &&
     expected.some(book => book?.id === line.id && book.quantity === line.quantity && book.format === line.bookFormat)
   )) throw new CheckoutQuoteError('Your books changed. Return to your cart and review the formats.', 409, {code:'cart_format_conflict'})
 }
@@ -215,6 +215,11 @@ export async function prepareCheckoutQuote(request: Request, body: CheckoutInput
   }
 
   const digitalOnly = items.every(item => item.digital)
+  if (digitalOnly && order.applied_shipping_discount_instrument_id) {
+    // Even a zero-value applied redemption would consume the voucher on payment.
+    throw new CheckoutQuoteError('Remove the shipping offer to continue with PDF only.', 409,
+      { code: 'checkout_offer_unavailable', field: 'shipping_discount' })
+  }
   const shippingAddress = digitalOnly ? {} : normalizeShippingAddress(body?.shippingAddress)
   if (digitalOnly && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new CheckoutQuoteError('Invalid delivery email', 400)
   const addressIssue = digitalOnly ? null : recipientAddressIssue(shippingAddress)

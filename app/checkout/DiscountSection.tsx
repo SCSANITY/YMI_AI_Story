@@ -17,6 +17,7 @@ type DiscountSectionProps = {
   isSignedIn: boolean;
   orderId: string | null;
   canApply: boolean;
+  offerUnavailable?: boolean;
   onVoucherSignIn?: () => void;
   allowAutoApply: boolean;
   incomingDiscountCode: string;
@@ -80,6 +81,7 @@ function DiscountSectionComponent({
   isSignedIn,
   orderId,
   canApply,
+  offerUnavailable = false,
   onVoucherSignIn,
   allowAutoApply,
   incomingDiscountCode,
@@ -168,7 +170,14 @@ function DiscountSectionComponent({
     if (applied) setDiscountCodeInput('');
   };
 
+  const removeSlot = (slot: 'product_discount' | 'shipping_discount') => {
+    // Never auto-apply a cached code after the customer intentionally removed it.
+    autoDiscountAttemptedRef.current = true;
+    return onClearAppliedDiscount(slot);
+  };
+
   const handleClearAllDiscounts = async () => {
+    autoDiscountAttemptedRef.current = true;
     const cleared = await onClearAppliedDiscount();
     if (cleared) setDiscountCodeInput('');
   };
@@ -245,18 +254,18 @@ function DiscountSectionComponent({
                 {isApplyingDiscount ? t('common.loading') : t('checkout.applyCode')}
               </Button>
             </div>
-            {(appliedProductCode && discountTotalUsd > 0) || (appliedShippingCode && shippingDiscountTotalUsd > 0) ? (
+            {(appliedProductCode && (discountTotalUsd > 0 || offerUnavailable)) || (appliedShippingCode && (shippingDiscountTotalUsd > 0 || offerUnavailable)) ? (
               <div className="mt-2 flex flex-wrap gap-1.5">
-                {appliedProductCode && discountTotalUsd > 0 ? (
-                  <AppliedDiscountTag label={appliedProductCode} amount={formattedDiscount}
+                {appliedProductCode && (discountTotalUsd > 0 || offerUnavailable) ? (
+                  <AppliedDiscountTag label={appliedProductCode} amount={discountTotalUsd > 0 ? formattedDiscount : undefined}
                     removeLabel={`${t('checkout.removeCode')} ${appliedProductCode}`}
-                    onRemove={() => void onClearAppliedDiscount('product_discount')}
+                    onRemove={() => void removeSlot('product_discount')}
                     disabled={!canApply || isApplyingDiscount} />
                 ) : null}
-                {appliedShippingCode && shippingDiscountTotalUsd > 0 ? (
-                  <AppliedDiscountTag label={appliedShippingCode} amount={formattedShippingDiscount}
+                {appliedShippingCode && (shippingDiscountTotalUsd > 0 || offerUnavailable) ? (
+                  <AppliedDiscountTag label={appliedShippingCode} amount={shippingDiscountTotalUsd > 0 ? formattedShippingDiscount : undefined}
                     removeLabel={`${t('checkout.removeCode')} ${appliedShippingCode}`}
-                    onRemove={() => void onClearAppliedDiscount('shipping_discount')}
+                    onRemove={() => void removeSlot('shipping_discount')}
                     disabled={!canApply || isApplyingDiscount} />
                 ) : null}
               </div>

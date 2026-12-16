@@ -122,7 +122,7 @@ function checkoutRoute({ prepareFails = false, lockFails = false,
 
 const request = () => new Request('http://localhost/api/checkout/session', {
   method: 'POST', headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ orderId: 'order-1', email: 'buyer@example.test', shippingMethod: 'standard', shippingAddress: { country: 'HK' }, expectedTotalMinor: 3000 }),
+  body: JSON.stringify({ orderId: 'order-1', email: 'buyer@example.test', shippingMethod: 'standard', shippingAddress: { country: 'HK' }, expectedBooks: [{id:'line-1',quantity:1,format:'basic'}], expectedTotalMinor: 3000 }),
 })
 
 test('missing dedication does not block Stripe Session creation', async () => {

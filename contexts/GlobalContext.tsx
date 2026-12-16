@@ -355,8 +355,10 @@ export const GlobalProvider: React.FC<{
   }, [mapCartItems, readIdentity]);
 
   const refreshCartFromDb = useCallback(async () => {
+    if (customerMergeFailedRef.current) return;
     try {
       const items = await readCartFromDb();
+      if (customerMergeFailedRef.current) return;
       setCart(items);
       // Browser history can reopen a prepared checkout without another prepareCheckout.
       // Only replace still-active lines whose format changed, never historical rows.
@@ -369,6 +371,7 @@ export const GlobalProvider: React.FC<{
       });
       setCartLoadError(null);
     } catch {
+      if (customerMergeFailedRef.current) return;
       setCart([]);
       setCartLoadError(CART_PRICE_LOAD_ERROR);
     }
@@ -915,6 +918,7 @@ export const GlobalProvider: React.FC<{
         })
 
         if (!response.ok) {
+          if (response.status === 409) throw new Error('cart_format_conflict')
           console.error('Order update failed')
           return null
         }
@@ -962,6 +966,7 @@ export const GlobalProvider: React.FC<{
         })
 
         if (!response.ok) {
+          if (response.status === 409) throw new Error('cart_format_conflict')
           console.error('Order update failed')
           return null
         }
@@ -1012,6 +1017,7 @@ export const GlobalProvider: React.FC<{
         } catch {
           // no-op
         }
+        if (response.status === 409) throw new Error('cart_format_conflict')
         console.error(`Order create failed${details}`)
         return null
       }

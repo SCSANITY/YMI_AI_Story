@@ -48,6 +48,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Missing creationId' }, { status: 400 })
   }
 
+  const conflict = () => NextResponse.json(
+    { code: 'cart_format_conflict', error: 'Your books changed. Refresh your cart before continuing.' }, { status: 409 }
+  )
   let orderId = incomingOrderId as string | null
 
   if (!orderId) {
@@ -153,9 +156,33 @@ export async function POST(request: Request) {
     })
   }
 
-  // A forged client cannot bypass the last Customize decision. Repeat
-  // purchases must acknowledge the current revision, including No Thanks.
-  if (!orderId) {
+  // Cart sends the complete selection. An explicit order ID means incremental
+  // additions from Checkout, which must never release the other books.
+  const reselect = orderId && !incomingOrderId && resolvedItems.every(item => item.cartItemId)
+  let restoredDiscounts
+  let directItemId: string | null = null
+  if (reselect) {
+    const { data, error } = await supabaseAdmin.rpc('reselect_unpaid_cart', {
+      p_owner_type: filter.owner_type, p_owner_id: filter.value, p_order_id: orderId,
+      p_lines: resolvedItems.map(({cartItemId, quantity, pricing}) => ({
+        id: cartItemId, qty: quantity, fmt: pricing.packageType,
+        price: pricing.priceAtPurchase, version: pricing.packagePriceVersion,
+      })),
+    })
+    if (error || data !== true) return conflict()
+    const { getOrderDiscountSummary } = await import('@/lib/discounts')
+    restoredDiscounts = await getOrderDiscountSummary(orderId!)
+  } else if (!orderId && resolvedItems.length === 1 && !resolvedItems[0].cartItemId && items[0]?.expectedFormat) {
+    const {creationId, quantity, pricing} = resolvedItems[0]
+    const { data, error } = await supabaseAdmin.rpc('start_preview_order', {
+      p_owner_type: filter.owner_type, p_owner_id: filter.value, p_creation_id: creationId,
+      p_quantity: quantity, p_email: orderEmail ?? null, p_package: pricing.packageType,
+      p_version: pricing.packagePriceVersion, p_price: pricing.priceAtPurchase,
+    })
+    if (error || !data?.orderId || !data?.cartItemId) return conflict()
+    orderId = data.orderId
+    directItemId = data.cartItemId
+  } else if (!orderId) {
     const { data: order, error: orderError } = await supabaseAdmin
       .from('orders')
       .insert({
@@ -191,6 +218,13 @@ export async function POST(request: Request) {
   for (const item of resolvedItems) {
     const { cartItemId, creationId, quantity, pricing } = item
 
+    if (directItemId || (reselect && cartItemId)) {
+      const id = directItemId ?? cartItemId!
+      cartItemIds.push(id)
+      pricedItems.push({ cartItemId: id, packageType: pricing.packageType, productType: pricing.productType,
+        priceAtPurchase: pricing.priceAtPurchase, packagePriceVersion: pricing.packagePriceVersion })
+      continue
+    }
     if (cartItemId) {
       const { data: updated, error: updateError } = await supabaseAdmin
         .from('cart_items')
@@ -246,6 +280,7 @@ export async function POST(request: Request) {
       .select('cart_item_id')
       .single()
 
+    if (insertError?.code === 'PT409') return conflict()
     if (insertError || !cartItem) {
       return NextResponse.json({ error: 'Failed to create cart item' }, { status: 500 })
     }
@@ -278,5 +313,5 @@ export async function POST(request: Request) {
     }
   }
 
-  return NextResponse.json({ cartItemIds, orderId, items: pricedItems })
+  return NextResponse.json({ cartItemIds, orderId, items: pricedItems, discounts: restoredDiscounts })
 }

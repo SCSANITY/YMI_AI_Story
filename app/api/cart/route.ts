@@ -255,6 +255,9 @@ export async function POST(request: Request) {
     .select('cart_item_id')
     .single()
 
+  if (error?.code === 'PT409') {
+    return NextResponse.json({ error: 'This book changed. Refresh your cart.', code: 'cart_format_conflict' }, { status: 409 })
+  }
   if (error || !cartItem) {
     return NextResponse.json(
       { error: 'Failed to create cart item', details: error?.message ?? null },
@@ -382,7 +385,8 @@ export async function PATCH(request: Request) {
     package_price_version: pricing.packagePriceVersion,
     quantity,
     price_at_purchase: pricing.priceAtPurchase,
-    status: body?.status ?? undefined,
+    // A guest's ownership check requires every linked line to remain ordered.
+    status: existingItem.order_id ? 'ordered' : body?.status ?? undefined,
     order_id: body?.orderId ?? undefined,
     updated_at: new Date().toISOString(),
   }

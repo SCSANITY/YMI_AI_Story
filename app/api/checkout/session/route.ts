@@ -24,6 +24,10 @@ export async function POST(request: Request) {
     const context = await prepareCheckoutQuote(request, body)
     const { order, orderId, email, discountEmail, customerId, shippingAddress, currency, baseUrl,
       filter, existingSession, quote, reuse, fresh } = context
+    // A pre-release tab can still show the same total with two swapped editions.
+    if (!Array.isArray(body.expectedBooks) || !body.expectedBooks.length) {
+      return NextResponse.json({ error: 'Refresh Checkout to review your books before paying.', code: 'cart_format_conflict' }, { status: 409 })
+    }
     const expectedTotal = body?.expectedTotalMinor
     if (!Number.isSafeInteger(expectedTotal) || quote.totalMinor !== expectedTotal) {
       return changedQuote(quote)
@@ -112,7 +116,7 @@ export async function POST(request: Request) {
         (discountSummary.shippingDiscountInstrumentId ?? null) !== (order.applied_shipping_discount_instrument_id ?? null)) {
       return NextResponse.json({ error: 'Offers changed. Please review your order.' }, { status: 409 })
     }
-    if (body.expectedBooks !== undefined) checkExpectedBooks(body.expectedBooks, items)
+    checkExpectedBooks(body.expectedBooks, items)
     if (items.every(item => item.digital) !== (option === null)) {
       return NextResponse.json({ error: 'Checkout edition changed. Please review your order.' }, { status: 409 })
     }

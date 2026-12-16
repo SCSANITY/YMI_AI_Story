@@ -153,3 +153,85 @@ test('stale checkout cannot get a quote or a new payment link after changing edi
   }
   assert.equal(h.stripeSessions.size,0)
 })
+
+test('first direct checkout uses the atomic creation and order operation; losing tabs refresh',async()=>{
+  const {h,request}=harness()
+  const start=h.load('app/api/orders/start/route.ts').POST
+  const checkout=()=>start(request({items:[{creationId:id,quantity:1,expectedFormat:'basic'}]},'POST'))
+  const db=h.mocks['@/lib/supabaseAdmin'].supabaseAdmin
+  let attempts=0
+  db.rpc=async(name,p)=>{
+    assert.equal(name,'start_preview_order')
+    assert.equal(p.p_creation_id,id);assert.equal(p.p_package,'basic');assert.equal(p.p_price,19)
+    return attempts++ ? {error:{code:'PT409'}} : {data:{orderId:'new-order',cartItemId:'one'}}
+  }
+  const first=await checkout()
+  assert.equal(first.status,200)
+  assert.deepEqual((await first.json()).cartItemIds,['one'])
+  assert.equal((await checkout()).status,409)
+  assert.equal(attempts,2)
+})
+
+test('resuming a checkout submits only selected rows and hydrates retained discounts',async()=>{
+  const {h,line,request}=harness()
+  Object.assign(line,{order_id:h.order.order_id,status:'ordered'})
+  const db=h.mocks['@/lib/supabaseAdmin'].supabaseAdmin
+  const reselect=[]
+  db.rpc=async(name,p)=>{
+    assert.equal(name,'reselect_unpaid_cart')
+    reselect.push(p)
+    return {data:reselect.length===1}
+  }
+  h.order.applied_product_discount_instrument_id='gift'
+  h.tables.discount_instruments.push({instrument_id:'gift',instrument_type:'promo_code',code:'GIFT',discount_offers:{name:'Gift'}})
+  const start=h.load('app/api/orders/start/route.ts').POST
+  const submit=()=>start(request({items:[{cartItemId:item,quantity:2,expectedFormat:'basic'}]},'POST'))
+  const r=await submit()
+  assert.equal(r.status,200)
+  const result=await r.json()
+  assert.equal(result.discounts.productDiscountInstrumentId,'gift')
+  assert.equal(reselect[0].p_order_id,h.order.order_id)
+  assert.equal(reselect[0].p_lines.length,1)
+  assert.equal(reselect[0].p_lines[0].id,item)
+  assert.equal((await submit()).status,409)
+})
+
+test('legacy payment request cannot pay for two swapped books with identical total',async()=>{
+  const h=shippingHarness({guest:true})
+  const a=h.tables.cart_items[0]
+  h.tables.cart_items.push({...a,cart_item_id:'two',creation_id:'other',package_type:'basic',price_at_purchase:29})
+  const input=h.checkoutInput()
+  const {quote}=await (await h.paymentQuote()).json()
+  Object.assign(a,{package_type:'basic',price_at_purchase:29})
+  Object.assign(h.tables.cart_items[1],{package_type:'supreme',price_at_purchase:39})
+  assert.equal((await (await h.paymentQuote()).json()).quote.totalMinor,quote.totalMinor)
+  for(const expectedBooks of [undefined,[],input.expectedBooks]){
+    const res=await h.postCheckout('session',{...input,expectedBooks,expectedTotalMinor:quote.totalMinor})
+    assert.equal(res.status,409)
+    assert.equal((await res.json()).code,'cart_format_conflict')
+  }
+  assert.equal(h.stripeCalls.length,0)
+})
+
+test('returning a linked line to Cart from Preview keeps guest-compatible ordered state',async()=>{
+  const {h,line,request}=harness()
+  Object.assign(line,{status:'ordered',order_id:h.order.order_id})
+  const patch=h.load('app/api/cart/route.ts').PATCH
+  const r=await patch(request({cartItemId:item,quantity:2,status:'cart',expectedFormat:'basic'}))
+  assert.equal(r.status,200)
+  const write=h.calls.find(x=>x.table==='cart_items').patch
+  assert.equal(write.status,'ordered')
+  assert.equal(write.order_id,undefined)
+})
+
+test('a PDF-only selection cannot redeem an applied shipping voucher at zero savings',async()=>{
+  const h=shippingHarness({freeShipping:true,pdfOffers:'fixture-story@17'})
+  Object.assign(h.tables.cart_items[0],{product_type:'ebook',package_type:'digital',package_price_version:17,
+    creations:{template_id:'fixture-story',preview_job_id:preview,customize_snapshot:{bookType:'digital'}}})
+  const r=await h.paymentQuote()
+  assert.equal(r.status,409)
+  assert.equal((await r.json()).code,'checkout_offer_unavailable')
+  assert.equal(h.stripeCalls.length,0)
+  h.order.applied_shipping_discount_instrument_id=null
+  assert.equal((await h.paymentQuote()).status,200)
+})

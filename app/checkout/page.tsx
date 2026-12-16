@@ -1167,8 +1167,12 @@ function CheckoutPageContent() {
       credentials: 'include',
       body: JSON.stringify(payload),
     });
-    if (!response.ok) return false;
+    if (!response.ok) {
+      if (response.status === 409) setFormError('Your books changed. Refresh your cart before continuing.');
+      return false;
+    }
     const data = await response.json();
+    if (data?.discounts) applyDiscountSummary(data.discounts);
     if (Array.isArray(data?.items)) {
       reconcileCartItemPrices(data.items);
     }
@@ -1177,7 +1181,7 @@ function CheckoutPageContent() {
     }
     setCheckoutStarted(true);
     return true;
-  }, [sessionUser?.customerId, orderId, checkoutContactEmail, reconcileCartItemPrices, guardMergeHealthy]);
+  }, [sessionUser?.customerId, orderId, checkoutContactEmail, reconcileCartItemPrices, guardMergeHealthy, applyDiscountSummary]);
 
   const handleRemoveCheckoutItem = useCallback(async (itemId: string) => {
     const removedItem = items.find(item => item.id === itemId);
@@ -1488,6 +1492,7 @@ function CheckoutPageContent() {
             canApply={!discountBlockMessage}
             onVoucherSignIn={isAuthResolved && !sessionUser?.customerId
               ? () => openLoginModal('login', checkoutContactEmail.trim() || undefined) : undefined}
+            offerUnavailable={visibleQuote?.error === 'offer'}
             allowAutoApply={!queryOrderId}
             incomingDiscountCode={incomingDiscountCode}
             appliedDiscountCode={appliedDiscountCode}

@@ -336,6 +336,10 @@ export async function PATCH(
     `)
     .maybeSingle()
 
+  if (updateError?.code === 'PT409') {
+    return NextResponse.json({ error: 'This book changed. Refresh your cart.', code: 'cart_format_conflict' },
+      { status: 409, headers: NO_STORE_HEADERS })
+  }
   if (updateError || !updatedCreation?.creation_id) {
     return NextResponse.json(
       { error: 'Unable to save this edition', code: 'purchase_configuration_update_failed' },
