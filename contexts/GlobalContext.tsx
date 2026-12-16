@@ -206,6 +206,7 @@ export const GlobalProvider: React.FC<{
   const [isHydrated, setIsHydrated] = useState(false);
   const [isAuthResolved, setIsAuthResolved] = useState(false);
   const [readIdentity, setReadIdentity] = useState<ReadIdentity | null>(null);
+  const [cartReload, setCartReload] = useState(0);
   const [cartIdentity, setCartIdentity] = useState<ReadIdentity | null>(null);
 
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
@@ -471,7 +472,7 @@ export const GlobalProvider: React.FC<{
       clearTimeout(timer);
       controller.abort();
     };
-  }, [readCartFromDb, readIdentity, customerMergeFailed, cartFormats]);
+  }, [readCartFromDb, readIdentity, customerMergeFailed, cartFormats, cartReload]);
 
   useEffect(() => {
     if (!isHydrated || !readIdentity) return;
@@ -1204,12 +1205,20 @@ export const GlobalProvider: React.FC<{
   }, [user?.customerId, checkoutItems, cartFormats]);
 
   const { confirmRemoval, removalDialog } = useRemovalConfirmation('remove', readIdentity);
+  // The global MiniCart also appears on Checkout. Let that page own its selected lines.
+  const checkoutRemoval = useRef<((id: string) => Promise<boolean> | undefined) | null>(null);
+  const registerCheckoutRemoval = useCallback((handler: NonNullable<typeof checkoutRemoval.current>) => {
+    checkoutRemoval.current = handler;
+    return () => { if (checkoutRemoval.current === handler) checkoutRemoval.current = null; };
+  }, []);
   const removalVisit = useRef(0);
   const removing = useRef(new Set<string>());
   useEffect(() => () => { removalVisit.current += 1; }, [readIdentity, cartFormats]);
   const removeFromCart = useCallback(async (itemId: string) => {
     const item = cart.find(row => row.id === itemId);
     if (!item || cartFormats.busy(itemId) || removing.current.has(itemId) || customerMergeFailedRef.current) return false;
+    const checkoutRequest = checkoutRemoval.current?.(itemId);
+    if (checkoutRequest) return checkoutRequest;
     const visit = removalVisit.current;
     const current = () => visit === removalVisit.current && !customerMergeFailedRef.current;
     removing.current.add(itemId);
@@ -1301,13 +1310,20 @@ export const GlobalProvider: React.FC<{
     setCheckoutItems(applyPrices)
   }, [])
 
-  const removeFromCheckout = useCallback((itemId: string, returned?: CartItem) => {
+  const removeFromCheckout = useCallback((itemId: string, returned?: CartItem, action: 'return' | 'remove' = 'return') => {
     // A restored order may not have populated Cart yet. Failed additions only undo local selection.
     if (returned) {
       cartFormats.invalidateReads();
-      setCart(prev => prev.some(item => item.id === itemId)
-        ? prev.map(item => item.id === itemId ? { ...item, orderId: undefined } : item)
-        : [...prev, { ...returned, orderId: undefined }]);
+      if (action === 'remove') {
+        setCart(prev => prev.filter(item => item.id !== itemId));
+      } else {
+        setCart(prev => prev.some(item => item.id === itemId)
+          ? prev.map(item => item.id === itemId ? { ...item, orderId: undefined } : item)
+          : [...prev, { ...returned, orderId: undefined }]);
+      }
+      // Re-read all current catalog prices. An earlier cold-start response may be incomplete or stale.
+      setCartIdentity(null);
+      setCartReload(n => n + 1);
     }
     setCheckoutItems(prev => prev.filter(item => item.id !== itemId));
   }, [cartFormats]);
@@ -1450,6 +1466,7 @@ export const GlobalProvider: React.FC<{
     addToCheckout,
     hydrateCheckoutItems,
     reconcileCartItemPrices,
+    registerCheckoutRemoval,
     removeFromCheckout,
     clearCheckout,
     restoreCheckout,
@@ -1499,6 +1516,7 @@ export const GlobalProvider: React.FC<{
     addToCheckout,
     hydrateCheckoutItems,
     reconcileCartItemPrices,
+    registerCheckoutRemoval,
     removeFromCheckout,
     clearCheckout,
     restoreCheckout,

@@ -89,6 +89,7 @@ function CheckoutPageContent() {
     addToCheckout,
     hydrateCheckoutItems,
     reconcileCartItemPrices,
+    registerCheckoutRemoval,
     removeFromCheckout,
     checkoutEmail,
     setCheckoutEmail,
@@ -1210,7 +1211,7 @@ function CheckoutPageContent() {
     return true;
   }, [sessionUser?.customerId, orderId, checkoutContactEmail, reconcileCartItemPrices, guardMergeHealthy, applyDiscountSummary]);
 
-  const handleRemoveCheckoutItem = useCallback(async (itemId: string) => {
+  const handleRemoveCheckoutItem = useCallback(async (itemId: string, action: 'return' | 'remove' = 'return') => {
     const removedItem = items.find(item => item.id === itemId);
     if (!removedItem || !checkoutStateReady || isApplyingDiscount || (checkoutInitRef.current && !checkoutStarted && !orderId)) return false;
     if (!guardMergeHealthy() || updatingItemsRef.current || pendingQuantities.current || isPlacingOrderRef.current) return false;
@@ -1220,9 +1221,9 @@ function CheckoutPageContent() {
     const current = () => visit === checkoutVisit.current;
     setFormError('');
     try {
-      const result = await requestBookRemoval('return', itemId, orderId ?? removedItem.orderId ?? null,
-        sessionUser?.customerId ?? null, confirmRemoval, current);
-      if (result.status === 'cancelled') return false;
+      const result = await requestBookRemoval(action, itemId, orderId ?? removedItem.orderId ?? null,
+        sessionUser?.customerId ?? null, () => confirmRemoval(action), current);
+      if (result.status === 'cancelled') return action === 'remove';
       if (result.status === 'failed') {
         setFormError(result.error || t('checkout.removeItemError'));
         return false;
@@ -1232,7 +1233,7 @@ function CheckoutPageContent() {
       if (!remaining.length) {
         // Next may render once more with the old ?ids= before the replacement route commits.
         leavingCheckout.current = true;
-        removeFromCheckout(itemId, removedItem);
+        removeFromCheckout(itemId, removedItem, action);
         router.replace('/cart');
         return true;
       }
@@ -1241,7 +1242,7 @@ function CheckoutPageContent() {
         url.searchParams.set('ids', remaining.map(item => item.id).join(','));
         window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
       }
-      removeFromCheckout(itemId, removedItem);
+      removeFromCheckout(itemId, removedItem, action);
       setAppliedDiscountCode(null);
       setSelectedRewardVoucherId(null);
       setSelectedRewardVoucherName(null);
@@ -1265,6 +1266,13 @@ function CheckoutPageContent() {
     }
   }, [items, orderId, removeFromCheckout, t, sessionUser?.customerId, guardMergeHealthy, router,
     confirmRemoval, selectedKey, checkoutStateReady, isApplyingDiscount, checkoutStarted]);
+
+  useLayoutEffect(() => registerCheckoutRemoval(id => {
+    if (items.some(item => item.id === id)) return handleRemoveCheckoutItem(id, 'remove');
+    // Do not detach a line while its order is still being restored.
+    if (isOrderRestoring || selectedIdsFromQuery.includes(id)) return Promise.resolve(false);
+    return undefined;
+  }), [registerCheckoutRemoval, items, handleRemoveCheckoutItem, isOrderRestoring, selectedIdsFromQuery]);
 
   const handleAddFromCartItems = useCallback(async (selected: typeof items) => {
     if (!selected.length) {

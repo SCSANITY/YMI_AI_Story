@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import {customerRuntime, deferred} from './helpers/customer-event-harness.mjs'
 import {readFileSync} from 'node:fs'
 import {loadUi,uiNodes,uiText} from './helpers/preview-uiux-harness.mjs'
 
@@ -324,4 +325,47 @@ test('checkout returns a book without its stale order binding, Cart removes only
  sendOld()
  await staleRead
  assert.equal(render().cart.length,0)
+})
+
+test('cold order return refreshes the entire Cart and current prices even if its first read finishes last',async()=>{
+ const runtime=customerRuntime()
+ let context
+ runtime.react.createContext=()=>({Provider:props=>{context=props.value;return null}})
+ const first=deferred(),fresh=deferred(),reads=[]
+ const fetch=async url=>{
+   if(url!=='/api/cart')return Response.json({items:[]})
+   reads.push(url)
+   return reads.length===1?first.promise:fresh.promise
+ }
+ const Provider=runtime.load('contexts/GlobalContext.tsx',{
+   '@/lib/supabase':{supabase:{}},'@/components/Button':{Button:'button'},'@/app/actions/auth':{},
+ },{fetch}).GlobalProvider
+ runtime.mount(Provider,{children:null,suspendAuthSync:true})
+ await runtime.flush()
+ assert.equal(reads.length,1)
+ const line={...cartHarness().item,order_id:'bound',unit_price_usd:36}
+ context.hydrateCheckoutItems([line])
+ await runtime.flush()
+ const book=context.checkoutItems[0]
+ assert.equal(book.priceAtPurchase,36)
+ context.removeFromCheckout(book.id,book)
+ await runtime.flush()
+ assert.equal(context.cartInitializing,true)
+ assert.equal(reads.length,2)
+ fresh.resolve(Response.json({items:[{...line,order_id:null,unit_price_usd:49},
+   {...line,cart_item_id:'other',order_id:null,unit_price_usd:29}]}))
+ await runtime.flush()
+ first.resolve(Response.json({items:[line]}))
+ await runtime.flush()
+ assert.equal(context.cartInitializing,false)
+ assert.equal(context.cart.length,2)
+ assert.equal(context.cart[0].priceAtPurchase,49)
+ assert.equal(context.cart[0].orderId,undefined)
+ assert.equal(context.cart[1].id,'other')
+ let delegated=0
+ const release=context.registerCheckoutRemoval(async id=>{delegated++;return id===book.id})
+ assert.equal(await context.removeFromCart(book.id),true)
+ assert.equal(delegated,1)
+ release()
+ runtime.unmount()
 })

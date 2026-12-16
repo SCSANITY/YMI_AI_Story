@@ -36,19 +36,19 @@ function RemovalDialog({ action, finish }: { action: BookRemoval; finish: (ok: b
 }
 
 export function useRemovalConfirmation(action: BookRemoval, scope: unknown) {
-  const [question, setQuestion] = useState<{ scope: unknown } | null>(null)
+  const [question, setQuestion] = useState<{ scope: unknown; action: BookRemoval } | null>(null)
   const pending = useRef<((confirmed: boolean) => void) | null>(null)
   useLayoutEffect(() => () => { pending.current?.(false); pending.current = null }, [scope])
-  const confirmRemoval = useCallback(() => new Promise<boolean>(resolve => {
+  const confirmRemoval = useCallback((choice: BookRemoval = action) => new Promise<boolean>(resolve => {
     pending.current?.(false)
     pending.current = resolve
-    setQuestion({ scope })
-  }), [scope])
+    setQuestion({ scope, action: choice })
+  }), [scope, action])
   const finish = (answer: boolean) => {
     pending.current?.(answer)
     pending.current = null
     setQuestion(null)
   }
-  const removalDialog = question && question.scope === scope && <RemovalDialog action={action} finish={finish} />
+  const removalDialog = question && question.scope === scope && <RemovalDialog action={question.action} finish={finish} />
   return { confirmRemoval, removalDialog }
 }

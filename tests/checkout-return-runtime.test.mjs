@@ -38,6 +38,7 @@ function checkoutFixture({ originalPdf = false, originalEdition = originalPdf, r
     cart: [], cartFormats: { blocked: () => false }, checkoutItems: withItem ? rows : [], checkoutLoadError: null, checkoutEmail: '', isAuthResolved: authResolved, displayCurrency: 'USD',
     setCheckoutEmail(value) { context.checkoutEmail = value },
     hydrateCheckoutItems(rows) { context.checkoutItems = rows; context.checkoutLoadError = null },
+    registerCheckoutRemoval(fn) { context.miniRemove=fn; return ()=>{context.miniRemove=null} },
     reconcileCartItemPrices() {}, prepareCheckout() {}, addToCheckout() {}, removeFromCheckout() {},
     openLoginModal() {}, updateCheckoutQuantity(...args) { quantityCalls.push(args); return onQuantity?.(...args) ?? Promise.resolve(true) }, setDisplayCurrency(currency) { context.displayCurrency = currency },
     customerMergeFailed: mergeFailed,
@@ -45,6 +46,7 @@ function checkoutFixture({ originalPdf = false, originalEdition = originalPdf, r
   }
   const fetch = async (url, options = {}) => {
     const path = String(url); calls.push({ path, method: options.method ?? 'GET', body: options.body ? JSON.parse(options.body) : null, keepalive: options.keepalive })
+    if (path === '/api/cart' && options.method==='DELETE') return Response.json({ok:true})
     if (path === '/api/orders/cancel') return onCancel?.() ?? Response.json({ ok: true })
     if (path === '/api/orders/start') return Response.json({ orderId: 'order-1', items: [] })
     if (path.startsWith('/api/orders/')) {
@@ -884,5 +886,33 @@ test('failed, duplicate and late removals preserve selection and do not redirect
     assert.equal(changes.length,0)
     assert.equal(h.runtime.replacement,undefined)
     h.runtime.unmount()
+  }
+})
+
+test('Checkout MiniCart removes selected rows, updates ids and leaves the last line without replaying selection',async()=>{
+  for(const search of ['?ids=line-1,line-2&source=cart','?orderId=order-1']) {
+    const rows=[item,{...item,id:'line-2'}]
+    const h=checkoutFixture({search,rows,signedIn:false})
+    h.context.cart=rows
+    h.context.removeFromCheckout=(id,removed,action)=>{
+      assert.equal(action,'remove')
+      assert.equal(removed.id,id)
+      h.context.cart=h.context.cart.filter(r=>r.id!==id)
+      h.context.checkoutItems=h.context.checkoutItems.filter(r=>r.id!==id)
+    }
+    await h.runtime.flush()
+    assert.equal(h.context.miniRemove('unrelated'),undefined)
+    assert.equal(await h.context.miniRemove('line-1'),true)
+    await h.runtime.flush()
+    if(search.includes('ids='))assert.equal(h.runtime.window.location.search,'?ids=line-2&source=cart')
+    assert.equal(h.runtime.replacement,undefined)
+    assert.equal(await h.context.miniRemove('line-2'),true)
+    await h.runtime.flush()
+    assert.equal(h.context.cart.length,0)
+    assert.equal(h.runtime.replacement,'/cart')
+    assert.equal(h.calls.filter(c=>c.path==='/api/cart'&&c.method==='DELETE').length,2)
+    assert.equal(h.calls.filter(c=>c.path.startsWith('/api/cart?ids=')).length,0)
+    h.runtime.unmount()
+    assert.equal(h.context.miniRemove,null)
   }
 })

@@ -78,6 +78,7 @@ export default function CartPage() {
     cart,
     cartFormats,
     cartLoadError,
+    cartInitializing,
     refreshCart,
     displayCurrency,
     isHydrated,
@@ -263,7 +264,7 @@ export default function CartPage() {
         </div>
       ) : null}
 
-      {!isHydrated ? (
+      {!isHydrated || cartInitializing ? (
         <CartLoadingContent />
       ) : priceLoadError ? (
         <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-center text-rose-700">
