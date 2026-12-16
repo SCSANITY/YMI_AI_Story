@@ -234,6 +234,9 @@ export async function POST(request: Request) {
     throw error
   }
 
+  if (body.expectedFormat && pricing.packageType !== body.expectedFormat) {
+    return NextResponse.json({ error: 'The format changed. Refresh your preview.' }, { status: 409 })
+  }
   const { data: cartItem, error } = await supabaseAdmin
     .from('cart_items')
     .insert({
@@ -329,7 +332,7 @@ export async function PATCH(request: Request) {
 
   const { data: existingItem, error: existingItemError } = await supabaseAdmin
     .from('cart_items')
-    .select('cart_item_id, creation_id, order_id, payment_id')
+    .select('cart_item_id, creation_id, order_id, payment_id, package_type')
     .eq('owner_type', filter.owner_type)
     .eq(filter.column, filter.value)
     .eq('cart_item_id', cartItemId)
@@ -369,6 +372,10 @@ export async function PATCH(request: Request) {
     throw error
   }
 
+  if (pricing.packageType !== existingItem.package_type ||
+      (body.expectedFormat && pricing.packageType !== body.expectedFormat)) {
+    return NextResponse.json({ error: 'The format changed. Refresh your cart.' }, { status: 409 })
+  }
   const updatePayload = {
     product_type: pricing.productType,
     package_type: pricing.packageType,
@@ -384,6 +391,8 @@ export async function PATCH(request: Request) {
     .eq('owner_type', filter.owner_type)
     .eq(filter.column, filter.value)
     .eq('cart_item_id', cartItemId)
+    .eq('package_type', pricing.packageType)
+    .is('payment_id', null)
 
   const { data: updated, error } = await query.select('cart_item_id').maybeSingle()
 

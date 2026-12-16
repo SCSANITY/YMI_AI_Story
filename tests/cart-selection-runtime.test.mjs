@@ -20,6 +20,7 @@ function harness() {
   }).outputText, {
     module: fixtureModule, exports: fixtureModule.exports,
     require(name) {
+      if (name === '@/components/cart/CartFormat') return { useFormatConfirmation: () => ({ confirmation: null }) }
       if (name === '@/lib/cart-price') return loadUi('src/lib/cart-price.ts')
       if (name === 'react') return {
         useMemo: fn => fn(),

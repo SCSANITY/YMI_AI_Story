@@ -2,6 +2,7 @@
 import dynamic from 'next/dynamic';
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import { useGlobalContext } from '@/contexts/GlobalContext';
+import { useFormatConfirmation } from '@/components/cart/CartFormat';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { usePersonalizeState } from '@/components/personalize/usePersonalizeState';
 import { uploadUserAsset } from '@/services/assets';
@@ -139,7 +140,8 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
   const fsm = usePersonalizeStage()
   const { t } = useI18n()
 
-  const { user, openLoginModal, logout, addToCart, removeFromCart, updateCartQuantity, prepareCheckout, resumeData, resumePersonalization, displayCurrency, cart, cartLoadError, isHydrated } = useGlobalContext();
+  const { user, openLoginModal, logout, addToCart, removeFromCart, updateCartQuantity, prepareCheckout, resumeData, resumePersonalization, displayCurrency, cart, cartLoadError, refreshCart, isHydrated } = useGlobalContext();
+  const { ask: confirmFormatChange, confirmation: formatConfirmation } = useFormatConfirmation();
   const cartCount = cart.reduce((sum, item) => sum + (item.quantity ?? 1), 0);
   const book = initialBook;
   const router = useRouter();
@@ -1820,6 +1822,7 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
     options?: {
       voiceAssetId?: string | null
       clearVoice?: boolean
+      explicitFormat?: boolean
       signal?: AbortSignal
     }
   ) => {
@@ -1829,6 +1832,10 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
         creationId: identity.ensuredCreationId,
         expectedPreviewJobId: identity.expectedPreviewJobId,
         packageType,
+        ...(options?.explicitFormat && previewPricing?.[packageType] ? {
+          change: { expected: confirmedPurchaseBookTypeRef.current, version: previewPricing[packageType].version },
+          confirmChange: () => confirmFormatChange(packageType),
+        } : {}),
         voiceAssetId: options?.voiceAssetId,
         clearVoice: options?.clearVoice,
         customerId: user?.customerId ?? null,
@@ -1847,7 +1854,7 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
       identity = reconciled;
       return persist();
     }
-  }, [reconcilePurchaseConfigurationIdentity, resolvePurchaseConfigurationContext, user?.customerId]);
+  }, [reconcilePurchaseConfigurationIdentity, resolvePurchaseConfigurationContext, user?.customerId, previewPricing, confirmFormatChange]);
 
   const resolveEditionError = useCallback((error: unknown) => {
     if (error instanceof PurchaseConfigurationRequestError) return error.message;
@@ -1864,9 +1871,11 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
 
         try {
           const result = await saveEditionConfiguration(requestedPackageType, {
+            explicitFormat: true,
             voiceAssetId: requestedPackageType === 'supreme' ? voiceAssetIdRef.current : null,
           });
           confirmedPurchaseBookTypeRef.current = result.packageType;
+          if (result.cartItemId) await refreshCart();
 
           const isLatestSelection = (
             !queuedPurchaseBookTypeRef.current
@@ -1894,13 +1903,14 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
           const confirmedPackageType = confirmedPurchaseBookTypeRef.current;
           purchaseBookTypeRef.current = confirmedPackageType;
           setBookType(confirmedPackageType);
-          setEditionError(resolveEditionError(error));
+          setEditionError(error instanceof PurchaseConfigurationRequestError && error.code === 'cart_format_cancelled'
+            ? null : resolveEditionError(error));
         }
       }
     } finally {
       setIsSavingEdition(false);
     }
-  }, [resolveEditionError, saveEditionConfiguration, setBookType]);
+  }, [resolveEditionError, saveEditionConfiguration, setBookType, refreshCart]);
 
   const flushEditionConfiguration = useCallback(() => {
     if (!purchaseConfigurationDrainPromiseRef.current && queuedPurchaseBookTypeRef.current) {
@@ -2149,22 +2159,18 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
             const pendingAddToCartItem = addToCartPromiseRef.current
               ? await addToCartPromiseRef.current
               : null
-            const recentAddToCartItem = pendingAddToCartItem?.creationId === ensuredCreationId
+            // A completed add may predate a quantity or format change in Cart.
+            const existingItem = pendingAddToCartItem?.creationId === ensuredCreationId
               ? pendingAddToCartItem
-              : lastAddToCartItemRef.current?.creationId === ensuredCreationId
-              ? lastAddToCartItemRef.current
-              : null
-            const existingItem = recentAddToCartItem
-              ? recentAddToCartItem
-              : ensuredCreationId
-              ? cart.find(item => item.creationId === ensuredCreationId)
-              : undefined
+              : cart.find(item => item.creationId === ensuredCreationId)
+                ?? (lastAddToCartItemRef.current?.creationId === ensuredCreationId ? lastAddToCartItemRef.current : null)
             const quantity = existingItem?.quantity ?? 1
             const payload = {
               customerId: user?.customerId ?? null,
               items: [
                 {
                   cartItemId: existingItem?.id ?? null,
+                  expectedFormat: purchaseConfiguration.packageType,
                   creationId: ensuredCreationId ?? null,
                   quantity,
                 },
@@ -2200,6 +2206,7 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
             }
             const checkoutItem = existingItem ? {
               ...existingItem,
+              personalization: { ...existingItem.personalization, ...personalization, bookType: purchaseConfiguration.packageType },
               book: checkoutBook,
               coverStatus: checkoutPreviewCoverUrl ? 'ready' as const : 'pending' as const,
               priceAtPurchase: authoritativePrice,
@@ -2696,6 +2703,7 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
   return (
     <>
     <div className={`page-surface min-h-screen flex flex-col font-sans relative z-20 ${viewState.showPreview || viewMode === 'preview' ? `page-surface--flush-bottom ${previewStyles.previewSurface}` : ''}`}>
+      {formatConfirmation}
       <PersonalizeOverlays
         showFlyAnimation={showFlyAnimation}
         flyAnimationId={flyAnimationId}

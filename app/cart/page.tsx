@@ -2,7 +2,11 @@
 
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ShoppingCart } from 'lucide-react';
+import { Check, ShoppingCart } from 'lucide-react';
+import { useFormatConfirmation } from '@/components/cart/CartFormat';
+import css from '@/components/cart/CartFormat.module.css';
+import { normalizePurchasePackageType, type PurchasePackageType } from '@/lib/purchase-configuration';
+import { savePurchaseConfiguration, PurchaseConfigurationRequestError } from '@/services/purchaseConfiguration';
 import { useGlobalContext } from '@/contexts/GlobalContext';
 import { Button } from '@/components/Button';
 import { useI18n } from '@/lib/useI18n';
@@ -15,7 +19,7 @@ import { cartItemUnitPrice, hasCartItemPrice, CART_PRICE_LOAD_ERROR } from '@/li
 
 type PendingCartAction = {
   itemId: string;
-  action: 'quantity' | 'remove' | 'preview' | 'edit';
+  action: 'format' | 'quantity' | 'remove' | 'preview' | 'edit';
 } | null;
 
 function CartLoadingContent() {
@@ -70,6 +74,7 @@ export default function CartPage() {
   const router = useRouter();
   const {
     cart,
+    user,
     cartLoadError,
     refreshCart,
     displayCurrency,
@@ -118,7 +123,42 @@ export default function CartPage() {
     });
   };
 
+  const { ask, confirmation } = useFormatConfirmation();
+  const [saved, setSaved] = useState('');
+  const changeFormat = async (item: CartItem, packageType: PurchasePackageType) => {
+    const expected = normalizePurchasePackageType(item.personalization?.bookType);
+    const preview = item.personalization?.previewJobId;
+    const price = item.book.packagePricing?.[packageType];
+    if (pendingAction || !expected || !price || !item.creationId || !preview || expected === packageType) return;
+    setPendingAction({ itemId: item.id, action: 'format' });
+    setCartActionError(null);
+    setSaved('');
+    try {
+      const result = await savePurchaseConfiguration({
+        creationId: item.creationId, expectedPreviewJobId: preview, packageType,
+        customerId: user?.customerId,
+        change: { expected, cartItemId: item.id, version: price.version },
+        confirmChange: () => ask(packageType),
+      });
+      if (result.packageType !== packageType) throw new Error('Format changed');
+      await refreshCart();
+      const name = packageType === 'digital' ? 'PDF only' : packageType === 'supreme' ? 'Hardcover + Voice' : 'Hardcover';
+      const note = (item.personalization?.childName || item.book.title) + ' · ' + name + ' saved' +
+        (item.quantity > 1 ? ' for all ' + item.quantity + ' copies' : '');
+      setSaved(note);
+      window.setTimeout(() => setSaved(previous => previous === note ? '' : previous), 2600);
+    } catch (error) {
+      if (error instanceof PurchaseConfigurationRequestError && error.code === 'cart_format_cancelled') return;
+      setCartActionError(error instanceof PurchaseConfigurationRequestError ? error.message
+        : 'Couldn’t confirm your format. Check the latest price and try again.');
+      await refreshCart();
+    } finally {
+      setPendingAction(null);
+    }
+  };
+
   const handleCheckout = async () => {
+    if (pendingAction) return false;
     const items = selectedItems;
     if (!items.length) return false;
     prepareCheckout(items);
@@ -226,6 +266,8 @@ export default function CartPage() {
         </div>
       </div>
 
+      {confirmation}
+      <div role="status" aria-live="polite">{saved && !cartLoadError && <div className={css.toast}><Check size={18}/>{saved}</div>}</div>
       {isHydrated && cartActionError ? (
         <div
           role="alert"
@@ -262,6 +304,7 @@ export default function CartPage() {
           dedicationChoices={dedicationChoices}
           displayCurrency={displayCurrency}
           t={t}
+          onFormat={changeFormat}
           onToggleSelectAll={toggleSelectAll}
           onToggleSelection={toggleSelection}
           onPreview={(itemId, bookId) => goToPreview(itemId, bookId)}
@@ -276,6 +319,8 @@ export default function CartPage() {
         <CartSummaryPanel
           subtotal={subtotal}
           selectedTotal={selectedTotal}
+          hasPhysical={(selectedItems.length ? selectedItems : cart).some(item => item.personalization?.bookType !== 'digital')}
+          busy={!!pendingAction}
           selectedItemsCount={selectedItems.length}
           displayCurrency={displayCurrency}
           t={t}

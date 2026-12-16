@@ -137,7 +137,7 @@ export function shippingHarness({ admin = true, percent = 0, minimum = 0, noRule
     const fixtureModule = { exports: {} }
     cache.set(file, fixtureModule.exports)
     const context = {
-      module: fixtureModule, exports: fixtureModule.exports, Response, Request, URL, Date, console, crypto: cryptoModule.webcrypto, process: { env: { NEXT_PUBLIC_PERSONALIZED_PDF_OFFERS: pdfOffers } },
+      module: fixtureModule, exports: fixtureModule.exports, fetch: (...args) => mocks.fetch(...args), Response, Request, URL, Date, console, crypto: cryptoModule.webcrypto, process: { env: { NEXT_PUBLIC_PERSONALIZED_PDF_OFFERS: pdfOffers } },
       require(name) {
         if (Object.hasOwn(mocks, name)) return mocks[name]
         if (name.startsWith('node:')) {
@@ -176,7 +176,7 @@ export function shippingHarness({ admin = true, percent = 0, minimum = 0, noRule
     }
     return postCheckout('session', { ...checkoutInput(currency, method, shippingAddress), expectedTotalMinor })
   }
-  return { load, rules, order, tables, calls, stripeCalls, stripeSessions, rpcCalls, patch, checkout, paymentQuote,
+  return { load, rules, order, tables, calls, stripeCalls, stripeSessions, rpcCalls, mocks, patch, checkout, paymentQuote, postCheckout, checkoutInput: () => checkoutInput('USD','standard',address),
     quote: () => load('src/lib/shipping-quote-server.ts').calculateShippingQuote(address) }
 }
 

@@ -1,6 +1,9 @@
 'use client';
 
 import { memo } from 'react';
+import { CartFormat } from '@/components/cart/CartFormat';
+import css from '@/components/cart/CartFormat.module.css';
+import type { PurchasePackageType } from '@/lib/purchase-configuration';
 import { CheckSquare, Loader2, Pencil, Square, Trash2 } from 'lucide-react';
 import { Button } from '@/components/Button';
 import OrderCoverImage from '@/components/OrderCoverImage';
@@ -24,6 +27,7 @@ type CartItemsListProps = {
   displayCurrency: DisplayCurrency;
   t: (key: string, params?: Record<string, string | number | null | undefined>) => string;
   onToggleSelectAll: () => void;
+  onFormat: (item: CartItem, format: PurchasePackageType) => void;
   onToggleSelection: (itemId: string) => void;
   onPreview: (itemId: string, bookId: string) => void;
   onFinishDedication: (itemId: string, bookId: string) => void;
@@ -36,7 +40,7 @@ type CartItemsListProps = {
 
 type PendingCartAction = {
   itemId: string;
-  action: 'quantity' | 'remove' | 'preview' | 'edit';
+  action: 'format' | 'quantity' | 'remove' | 'preview' | 'edit';
 } | null;
 
 type CartItemCardProps = {
@@ -47,6 +51,7 @@ type CartItemCardProps = {
   dedicationChoices: Record<string, DedicationChoice>;
   displayCurrency: DisplayCurrency;
   t: CartItemsListProps['t'];
+  onFormat: (item: CartItem, format: PurchasePackageType) => void;
   onToggleSelection: (itemId: string) => void;
   onPreview: (itemId: string, bookId: string) => void;
   onFinishDedication: (itemId: string, bookId: string) => void;
@@ -66,6 +71,7 @@ const CartItemCard = memo(function CartItemCard({
   displayCurrency,
   t,
   onToggleSelection,
+  onFormat,
   onPreview,
   onFinishDedication,
   onPreviewHover,
@@ -78,17 +84,17 @@ const CartItemCard = memo(function CartItemCard({
   const lineTotal = cartItemUnitPrice(item) * quantity;
   const displayTitle = resolveCartItemDisplayTitle(item);
   const activeAction = pendingAction?.itemId === item.id ? pendingAction.action : null;
-  const hasPendingAction = Boolean(activeAction);
+  const hasPendingAction = Boolean(pendingAction);
   const dedicationId = item.creationId || item.personalization?.creationId || '';
   const dedicationChoice = dedicationChoices[dedicationId];
   const dedicationUndecided = item.personalization?.bookType !== 'digital' && !dedicationChoice?.dedicationUnavailable && dedicationChoice?.decision === 'undecided';
 
   return (
-    <div className="glass-panel rounded-2xl p-4 md:p-6 flex gap-3 sm:gap-4">
+    <div className={css.card + " glass-panel rounded-2xl p-4 md:p-6 flex gap-3 sm:gap-4"}>
       <button
         onClick={() => onToggleSelection(item.id)}
         disabled={hasPendingAction}
-        className="mt-2 shrink-0 text-amber-600"
+        className={css.select + " mt-2 shrink-0 text-amber-600"} aria-pressed={isSelected}
         aria-label="Select item"
       >
         {isSelected ? <CheckSquare className="h-5 w-5" /> : <Square className="h-5 w-5 text-gray-400" />}
@@ -99,7 +105,7 @@ const CartItemCard = memo(function CartItemCard({
         onClick={() => onPreview(item.id, item.bookID)}
         onPointerEnter={() => onPreviewHover(item)}
         disabled={hasPendingAction}
-        className="block shrink-0"
+        className={css.cover + " block shrink-0"}
       >
         <span className="relative block h-28 w-20 sm:h-32 sm:w-24 overflow-hidden rounded-xl bg-amber-50 shadow-sm">
           <OrderCoverImage
@@ -126,10 +132,11 @@ const CartItemCard = memo(function CartItemCard({
             >
               <h2 className="font-display text-base sm:text-lg font-bold text-gray-900 hover:text-amber-600 transition-colors line-clamp-2">{displayTitle}</h2>
             </button>
-            <p className="text-xs text-gray-500 uppercase tracking-wide">{item.book.author}{item.personalization?.bookType === 'digital' && ' \u00b7 PDF only'}</p>
+            <p className="text-xs text-gray-500 uppercase tracking-wide">{item.book.author}</p>
+            <CartFormat item={item} currency={displayCurrency} disabled={hasPendingAction} busy={activeAction === 'format'} onChange={onFormat}/>
           </div>
 
-          <div className="mt-2 sm:mt-0 sm:text-right shrink-0 space-y-2">
+          <div className={css.quantity + " mt-2 sm:mt-0 sm:text-right shrink-0 space-y-2"}>
             <div className="text-lg font-bold text-gray-900">
               {formatDisplayCurrency(lineTotal, displayCurrency)}
             </div>
@@ -169,16 +176,16 @@ const CartItemCard = memo(function CartItemCard({
           </div>
         </div>
 
-        <div className="mt-3 text-sm text-gray-600 space-y-1">
+        <div className={css.info + " mt-3 text-sm text-gray-600 space-y-1"}>
           <div><span className="font-semibold">{t('cart.heroLabel')}:</span> {item.personalization?.childName || t('common.unknown')}</div>
           <div><span className="font-semibold">{t('cart.ageLabel')}:</span> {item.personalization?.childAge || t('common.unknown')}</div>
           <div><span className="font-semibold">{t('cart.languageLabel')}:</span> {item.personalization?.language || t('language.en')}</div>
         </div>
         {dedicationUndecided ? (
-          <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900">
+          <div className={css.dedication + " mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900"}>
             <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
             <span className="font-semibold">Optional dedication: now or after purchase</span>
-            <button type="button" onClick={() => onFinishDedication(item.id, item.bookID)} className="font-bold underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-amber-500">Do it now</button>
+            <button type="button" disabled={hasPendingAction} onClick={() => onFinishDedication(item.id, item.bookID)} className="font-bold underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-amber-500">Do it now</button>
           </div>
         ) : null}
 
@@ -220,6 +227,7 @@ export function CartItemsList({
   t,
   onToggleSelectAll,
   onToggleSelection,
+  onFormat,
   onPreview,
   onFinishDedication,
   onPreviewHover,
@@ -248,6 +256,7 @@ export function CartItemsList({
           dedicationChoices={dedicationChoices}
           displayCurrency={displayCurrency}
           t={t}
+          onFormat={onFormat}
           onToggleSelection={onToggleSelection}
           onPreview={onPreview}
           onFinishDedication={onFinishDedication}

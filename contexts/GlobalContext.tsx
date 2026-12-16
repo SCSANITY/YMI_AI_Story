@@ -358,6 +358,15 @@ export const GlobalProvider: React.FC<{
     try {
       const items = await readCartFromDb();
       setCart(items);
+      // Browser history can reopen a prepared checkout without another prepareCheckout.
+      // Only replace still-active lines whose format changed, never historical rows.
+      setCheckoutItems(current => {
+        const updated = current.map(line => {
+          const active = items.find(item => item.id === line.id);
+          return active && active.personalization?.bookType !== line.personalization?.bookType ? active : line;
+        });
+        return updated.some((line, index) => line !== current[index]) ? updated : current;
+      });
       setCartLoadError(null);
     } catch {
       setCart([]);
@@ -883,6 +892,7 @@ export const GlobalProvider: React.FC<{
 
       const payload = {
         creationId,
+        expectedFormat: personalization?.bookType,
         quantity: 1,
         customerId: user?.customerId ?? null,
         status: 'cart',
@@ -897,6 +907,7 @@ export const GlobalProvider: React.FC<{
           credentials: 'include',
           body: JSON.stringify({
             cartItemId: existingItem.id,
+            expectedFormat: personalization?.bookType ?? existingItem.personalization?.bookType,
             quantity: nextQuantity,
             status: 'cart',
             customerId: user?.customerId ?? null,
@@ -943,6 +954,7 @@ export const GlobalProvider: React.FC<{
           credentials: 'include',
           body: JSON.stringify({
             cartItemId: resumeData.id,
+            expectedFormat: personalization?.bookType ?? resumeData.personalization?.bookType,
             quantity: resumeQuantity,
             status: 'cart',
             customerId: user?.customerId ?? null,
@@ -1068,6 +1080,7 @@ export const GlobalProvider: React.FC<{
         credentials: 'include',
         body: JSON.stringify({
           cartItemId: itemId,
+          expectedFormat: cart.find(row => row.id === itemId)?.personalization?.bookType,
           quantity: safeQuantity,
           customerId: user?.customerId ?? null,
         }),
@@ -1088,7 +1101,7 @@ export const GlobalProvider: React.FC<{
       restoreCart();
       return false;
     }
-  }, [refreshCartFromDb, user?.customerId]);
+  }, [refreshCartFromDb, user?.customerId, cart]);
 
   const updateCheckoutQuantity = useCallback((itemId: string, quantity: number) => {
     const safeQuantity = Number.isFinite(quantity) && quantity > 0 ? Math.floor(quantity) : 1;
@@ -1098,6 +1111,7 @@ export const GlobalProvider: React.FC<{
       credentials: 'include',
       body: JSON.stringify({
         cartItemId: itemId,
+        expectedFormat: checkoutItems.find(row => row.id === itemId)?.personalization?.bookType,
         quantity: safeQuantity,
         customerId: user?.customerId ?? null,
       }),
@@ -1117,7 +1131,7 @@ export const GlobalProvider: React.FC<{
       console.error('Order quantity update failed:', error);
       return false;
     });
-  }, [user?.customerId]);
+  }, [user?.customerId, checkoutItems]);
 
   const removeFromCart = useCallback(async (itemId: string) => {
     let previousCart: CartItem[] | null = null;

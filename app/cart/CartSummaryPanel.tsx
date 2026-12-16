@@ -7,6 +7,8 @@ import { formatDisplayCurrency } from '@/lib/locale-pricing';
 import type { DisplayCurrency } from '@/types';
 
 type CartSummaryPanelProps = {
+  hasPhysical: boolean;
+  busy: boolean;
   subtotal: number;
   selectedTotal: number;
   selectedItemsCount: number;
@@ -16,6 +18,8 @@ type CartSummaryPanelProps = {
 };
 
 export function CartSummaryPanel({
+  hasPhysical,
+  busy,
   subtotal,
   selectedTotal,
   selectedItemsCount,
@@ -27,7 +31,7 @@ export function CartSummaryPanel({
   const [isCheckingOut, setIsCheckingOut] = useState(false);
 
   const handleCheckout = async () => {
-    if (!hasSelection || isCheckingOut) return;
+    if (!hasSelection || isCheckingOut || busy) return;
     setIsCheckingOut(true);
     try { await onCheckout(); } finally { setIsCheckingOut(false); }
   };
@@ -45,20 +49,20 @@ export function CartSummaryPanel({
           <span className="text-gray-900 font-semibold">{formatDisplayCurrency(selectedTotal, displayCurrency)}</span>
         </div>
         <div className="flex items-center justify-between">
-          <span>{t('checkout.shippingDetails')}</span>
-          <span className="text-gray-900 font-semibold">{t('common.free')}</span>
+          <span>{hasPhysical ? t('checkout.shippingDetails') : 'Delivery'}</span>
+          <span className="text-gray-900 font-semibold">{hasPhysical ? 'At checkout' : 'PDF by email'}</span>
         </div>
         <div className="border-t border-gray-100 pt-3 flex items-center justify-between text-base">
           <span className="font-bold text-gray-900">{t('common.total')}</span>
           <span className="font-bold text-gray-900">{formatDisplayCurrency(hasSelection ? selectedTotal : subtotal, displayCurrency)}</span>
         </div>
       </div>
-      <p className="mt-4 text-xs text-slate-600">Dedication is optional. Add a message now or review it from your order page.</p>
+      <p className="mt-4 text-xs text-slate-600">{hasPhysical ? 'Dedication is optional. Add a message now or review it from your order page.' : 'No shipping address is needed for PDF-only orders.'}</p>
       <Button
         size="lg"
         className="mt-6 w-full rounded-full"
         onClick={handleCheckout}
-        disabled={!hasSelection || isCheckingOut}
+        disabled={!hasSelection || isCheckingOut || busy}
       >
         {isCheckingOut ? (
           <Loader2 className="h-5 w-5 mr-2 animate-spin" />

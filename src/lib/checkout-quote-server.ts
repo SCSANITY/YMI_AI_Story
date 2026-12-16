@@ -19,6 +19,7 @@ import { normalizeShippingAddress, recipientAddressIssue, type ShippingAddress }
 import type { CheckoutQuote } from '@/lib/checkout-quote'
 
 type CheckoutInput = {
+  expectedBooks?: unknown
   orderId?: unknown
   email?: unknown
   shippingAddress?: unknown
@@ -121,6 +122,15 @@ export async function loadCheckoutPricingItems(orderId: string, filter: ReturnTy
 
 type PricingItems = Awaited<ReturnType<typeof loadCheckoutPricingItems>>
 
+// The same total can cover different books. Only compare the browser snapshot,
+// never source a price or a format from it.
+export function checkExpectedBooks(expected: unknown, actual: PricingItems) {
+  if (expected === undefined) return // older clients and independent direct orders
+  if (!Array.isArray(expected) || expected.length !== actual.length || !actual.every(line =>
+    expected.some(book => book?.id === line.id && book.quantity === line.quantity && book.format === line.bookFormat)
+  )) throw new CheckoutQuoteError('Your books changed. Return to your cart and review the formats.', 409, {code:'cart_format_conflict'})
+}
+
 function checkoutOriginalShippingAmount(amountUsd: number, snapshot: unknown) {
   if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) return null
   const promotion = shippingDiscountPresentation(amountUsd, snapshot as Record<string, unknown>)
@@ -195,6 +205,7 @@ export async function prepareCheckoutQuote(request: Request, body: CheckoutInput
 
   // Retired editions cannot reuse a payment session or receive a new quote.
   const items = await loadCheckoutPricingItems(orderId, filter)
+  checkExpectedBooks(body.expectedBooks, items)
   const baseUrl = getSiteUrl(request.url)
   const existingSession = order.checkout_session_id
     ? await getStripeServer().checkout.sessions.retrieve(order.checkout_session_id)

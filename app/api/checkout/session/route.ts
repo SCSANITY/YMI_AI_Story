@@ -4,7 +4,7 @@ import { getStripeServer, isStripeEnabled } from '@/lib/stripe'
 import { getOrderDiscountSummary, refreshAppliedOrderDiscounts } from '@/lib/discounts'
 import { checkoutOwnerErrorResponse } from '@/lib/checkout-owner'
 import { clearOrderCheckoutSessionLock, createOrderCheckoutFingerprint } from '@/lib/checkout-session-lock'
-import { CheckoutQuoteError, loadCheckoutPricingItems, prepareCheckoutQuote, priceCheckout } from '@/lib/checkout-quote-server'
+import { checkExpectedBooks, CheckoutQuoteError, loadCheckoutPricingItems, prepareCheckoutQuote, priceCheckout } from '@/lib/checkout-quote-server'
 import type { CheckoutQuote } from '@/lib/checkout-quote'
 
 function changedQuote(quote: CheckoutQuote) {
@@ -112,6 +112,7 @@ export async function POST(request: Request) {
         (discountSummary.shippingDiscountInstrumentId ?? null) !== (order.applied_shipping_discount_instrument_id ?? null)) {
       return NextResponse.json({ error: 'Offers changed. Please review your order.' }, { status: 409 })
     }
+    if (body.expectedBooks !== undefined) checkExpectedBooks(body.expectedBooks, items)
     if (items.every(item => item.digital) !== (option === null)) {
       return NextResponse.json({ error: 'Checkout edition changed. Please review your order.' }, { status: 409 })
     }

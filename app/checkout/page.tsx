@@ -385,6 +385,10 @@ function CheckoutPageContent() {
     } else discountBlockMessage = t('checkout.discountShippingNeeded');
   }
 
+  const expectedBooks = useMemo(() => items.map(item => ({
+    id: item.id, quantity: item.quantity ?? 1, format: item.personalization?.bookType,
+  })), [items])
+
   const quoteRequest = useMemo(() => {
     if (!checkoutStateReady || !isCheckoutDraftHydrated || !isCheckoutPriceReady || !orderId ||
       !canUseShippingQuote || isApplyingDiscount || isUpdatingQuantity || isUpdatingItems || customerMergeFailed || invalidField) return null;
@@ -392,13 +396,14 @@ function CheckoutPageContent() {
       orderId,
       email: checkoutContactEmail,
       customerId: sessionUser?.customerId ?? null,
+      expectedBooks,
       currency: selectedCurrency,
       shippingAddress: digitalOnly ? undefined : shippingAddressPayload,
       shippingMethod: selectedShippingOption?.methodCode,
     };
   }, [checkoutStateReady, isCheckoutDraftHydrated, isCheckoutPriceReady, orderId, canUseShippingQuote, isApplyingDiscount, isUpdatingQuantity, isUpdatingItems, invalidField,
     customerMergeFailed, checkoutContactEmail, sessionUser?.customerId, selectedCurrency,
-    digitalOnly, shippingAddressPayload, selectedShippingOption?.methodCode]);
+    expectedBooks, digitalOnly, shippingAddressPayload, selectedShippingOption?.methodCode]);
   const quoteKey = quoteRequest
     ? JSON.stringify([quoteRequest, quoteRevision, shippingAmountUsd, items.map(item => [item.id, item.quantity, cartItemUnitPrice(item)])])
     : null;
@@ -1014,6 +1019,7 @@ function CheckoutPageContent() {
       isGuest: mode === 'guest',
       currency: paymentQuote.currency,
       expectedTotalMinor: paymentQuote.totalMinor,
+      expectedBooks,
       shippingAddress: checkoutShippingContext.shippingAddress,
       shippingAmountUsd: checkoutShippingContext.shippingAmountUsd,
       shippingMethod: checkoutShippingContext.shippingMethod,
@@ -1149,6 +1155,7 @@ function CheckoutPageContent() {
       email: checkoutContactEmail || null,
         items: selected.map(item => ({
           cartItemId: item.id,
+          expectedFormat: item.personalization?.bookType,
           creationId: item.creationId ?? item.personalization?.creationId ?? null,
           quantity: item.quantity ?? 1,
         })),

@@ -178,10 +178,12 @@ export async function PATCH(
   const currentPackageType = resolvePurchasePackageFromSnapshot(creation.customize_snapshot)
   const isPurchaseLocked = lockState.purchaseState !== 'unpurchased' || lockState.hasCartAttachment
   const requestedVoiceAssetId = String(asRecord(body.voice_binding).asset_id ?? '').trim()
-  if (
-    isPurchaseLocked
-    && currentPackageType !== packageType
-  ) {
+  const expected = normalizePurchasePackageType(body.expected_package_type)
+  const itemId = typeof body.cart_item_id === 'string' ? body.cart_item_id : null
+  const explicitSwitch = expected && expected === currentPackageType &&
+    lockState.purchaseState === 'unpurchased' && lockState.hasCartAttachment
+  if ((itemId !== null && (!isUuid(itemId) || !lockState.hasCartAttachment)) ||
+      (isPurchaseLocked && currentPackageType !== packageType && !explicitSwitch)) {
     return NextResponse.json(
       { error: 'This edition is already locked for purchase', code: 'purchase_configuration_locked' },
       { status: 409, headers: NO_STORE_HEADERS }
@@ -283,6 +285,27 @@ export async function PATCH(
       { error: 'The selected edition price is invalid', code: 'package_price_invalid' },
       { status: 409, headers: NO_STORE_HEADERS }
     )
+  }
+
+  if (isPurchaseLocked) {
+    // Photo/version locks and voice bindings remain intact. Even a no-op purchase
+    // click must not write an old snapshot over another tab's cart change.
+    if (currentPackageType === packageType) {
+      return NextResponse.json({
+        ok: true, packageType, priceAtPurchase: price.effectivePriceUsd,
+        packagePriceVersion: price.version, voiceAssetId: creation.voice_asset_id ?? null,
+        voiceReady: packageType === 'supreme' && hasCompleteSignatureVoiceBinding(creation),
+      }, { headers: NO_STORE_HEADERS })
+    }
+    if (!expected || body.expected_price_version !== price.version) {
+      return NextResponse.json({ code: 'cart_format_conflict', error: 'Prices changed. Refresh your cart and try again.' },
+        { status: 409, headers: NO_STORE_HEADERS })
+    }
+    const { switchCartFormat } = await import('@/lib/cart-format-server')
+    return switchCartFormat({
+      ownerType: filter.owner_type, ownerId: filter.value, creationId, previewId: expectedPreviewJobId,
+      expected, itemId, price, confirmation: typeof body.confirmation === 'string' ? body.confirmation : undefined,
+    })
   }
 
   const nextSnapshot = buildPurchaseConfigurationSnapshot(

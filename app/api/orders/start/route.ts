@@ -93,12 +93,13 @@ export async function POST(request: Request) {
   // pricing cannot leave an empty order behind.
   for (const item of items) {
     const cartItemId = item?.cartItemId || item?.cart_item_id || item?.id || null
+    let persistedFormat: string | null = null
     let creationId = item?.creationId || item?.creation_id || null
 
     if (cartItemId) {
       const { data: existingItem, error: existingItemError } = await supabaseAdmin
         .from('cart_items')
-        .select('cart_item_id, creation_id, order_id, payment_id')
+        .select('cart_item_id, creation_id, order_id, payment_id, package_type')
         .eq('cart_item_id', cartItemId)
         .eq('owner_type', filter.owner_type)
         .eq(filter.column, filter.value)
@@ -113,6 +114,7 @@ export async function POST(request: Request) {
       if (existingItem.order_id && existingItem.order_id !== orderId) {
         return NextResponse.json({ error: 'Cart item belongs to another order' }, { status: 409 })
       }
+      persistedFormat = existingItem.package_type
       creationId = existingItem.creation_id
     }
 
@@ -132,6 +134,10 @@ export async function POST(request: Request) {
       throw error
     }
 
+    if ((cartItemId && pricing.packageType !== persistedFormat) ||
+        (item?.expectedFormat && item.expectedFormat !== pricing.packageType)) {
+      return NextResponse.json({ error: 'The format changed. Refresh your cart.' }, { status: 409 })
+    }
     let quantity: number
     try {
       quantity = parseCartItemQuantity(item?.quantity)
@@ -204,6 +210,8 @@ export async function POST(request: Request) {
         .eq('cart_item_id', cartItemId)
         .eq('owner_type', filter.owner_type)
         .eq(filter.column, filter.value)
+        .eq('package_type', pricing.packageType)
+        .is('payment_id', null)
         .select('cart_item_id')
 
       if (updateError || !updated || updated.length === 0) {
