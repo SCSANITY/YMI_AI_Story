@@ -46,6 +46,8 @@ export class CartFormatSaves {
   constructor(private effects: Effects) {}
 
   get epoch() { return this.revision }
+  // A cart read started before removal must not restore a deleted line or its old order binding.
+  invalidateReads() { this.revision++ }
   get saving() { return this.pending.size > 0 }
   // Dedication reads change only once, after the final physical/PDF choice.
   initialFormat(item: CartItem) { return this.pending.get(item.id)?.initialFormat ?? typeOf(item) }

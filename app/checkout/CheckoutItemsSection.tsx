@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, LoaderCircle, ShoppingCart, X } from 'lucide-react';
+import { CheckoutBookList } from './CheckoutBookList';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Button } from '@/components/Button';
 import OrderCoverImage from '@/components/OrderCoverImage';
@@ -16,6 +17,7 @@ import { cartItemUnitPrice, hasCartItemPrice, CART_PRICE_LOAD_ERROR } from '@/li
 type CoverStatus = 'ready' | 'pending' | 'unavailable';
 
 type CheckoutItemsSectionProps = {
+  bookTools?: HTMLElement | null;
   giftItemId?: string;
   originalEdition?: boolean;
   originalPdf?: boolean;
@@ -31,6 +33,7 @@ type CheckoutItemsSectionProps = {
 };
 
 export function CheckoutItemsSection({
+  bookTools,
   giftItemId,
   originalPdf = false,
   originalEdition = originalPdf,
@@ -261,90 +264,94 @@ export function CheckoutItemsSection({
           </div>
         ) : (
           <div className="space-y-3">
-            <AnimatePresence initial={false} mode="popLayout">
-              {items.map(item => {
-                const isPendingAddition = pendingAddItemIds.includes(item.id);
-                const displayTitle = resolveCartItemDisplayTitle(item);
-                return (
-                  <motion.div
-                    layout
-                    key={item.id}
-                    aria-busy={isPendingAddition || pendingRemovalItemIds.includes(item.id)}
-                    initial={{ opacity: 0, y: 10, scale: 0.985 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, x: -12, scale: 0.985 }}
-                    transition={{ duration: 0.18, ease: 'easeOut', layout: { duration: 0.2 } }}
-                    className="border-b border-amber-100 py-3 last:border-b-0"
-                  >
-                    <div className="grid grid-cols-[3.25rem_minmax(0,1fr)] items-start gap-3">
-                      <OrderCoverImage
-                        cartItemId={item.id}
-                        src={resolveCoverUrl(item)}
-                        status={resolveCoverStatus(item)}
-                        alt={displayTitle}
-                        sizes="52px"
-                        className="h-[4.25rem] w-[3.25rem] rounded-md"
-                        imageClassName="object-contain"
-                      />
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
-                          <h3 className="min-w-0 flex-[1_1_8rem] break-words text-sm font-semibold leading-snug text-slate-900">{displayTitle}</h3>
-                          <span className="shrink-0 text-sm font-bold tabular-nums text-slate-900">
-                            {formatCurrencyAmount(cartItemUnitPrice(item) * (item.quantity ?? 1), selectedCurrency)}
-                          </span>
-                        </div>
-                        <p className="mt-1 break-words text-xs text-slate-600">
-                          {t(originalPdf ? 'checkout.originalPdf' : item.personalization?.bookType === 'digital' ? 'checkout.personalizedPdf' : isSignatureVoicePackage(item.personalization?.bookType) ? 'product.voiceEdition' : 'product.hardcover')}
-                          {' · '}{item.personalization?.language || t('language.en')}
-                        </p>
-                        {item.id === giftItemId && <p className="mt-1 text-xs font-medium text-amber-800">Gift card applied to one copy</p>}
-                        {!originalEdition && <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-                          <div className="inline-flex w-fit items-center rounded-lg border border-amber-100">
-                            <button
-                              type="button"
-                              className="inline-flex h-10 w-9 items-center justify-center text-amber-800 hover:bg-amber-50"
-                              onClick={() => onQuantityChange(item.id, Math.max(1, (item.quantity ?? 1) - 1))}
-                              disabled={isPendingAddition}
-                              aria-label={t('checkout.decreaseQuantity')}
-                            >
-                              <span aria-hidden="true">−</span>
-                            </button>
-                            <input
-                              type="number"
-                              min={1}
-                              aria-label={t('checkout.quantity')}
-                              value={item.quantity ?? 1}
-                              disabled={isPendingAddition}
-                              onChange={(event) => {
-                                const quantity = Number.parseInt(event.target.value, 10);
-                                onQuantityChange(item.id, Number.isNaN(quantity) ? 1 : quantity);
-                              }}
-                              className="h-10 w-8 appearance-none bg-transparent text-center text-base font-semibold text-slate-800"
-                            />
-                            <button
-                              type="button"
-                              className="inline-flex h-10 w-9 items-center justify-center text-amber-800 hover:bg-amber-50"
-                              onClick={() => onQuantityChange(item.id, (item.quantity ?? 1) + 1)}
-                              disabled={isPendingAddition}
-                              aria-label={t('checkout.increaseQuantity')}
-                            >
-                              <span aria-hidden="true">+</span>
-                            </button>
+            <CheckoutBookList tools={bookTools}>
+              <AnimatePresence initial={false} mode="popLayout">
+                {items.map(item => {
+                  const isPendingAddition = pendingAddItemIds.includes(item.id);
+                  const busy = isPendingAddition || pendingRemovalItemIds.includes(item.id);
+                  const displayTitle = resolveCartItemDisplayTitle(item);
+                  return (
+                    <motion.div
+                      layout
+                      key={item.id}
+                      data-book-row
+                      aria-busy={busy}
+                      initial={{ opacity: 0, y: 10, scale: 0.985 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, x: -12, scale: 0.985 }}
+                      transition={{ duration: 0.18, ease: 'easeOut', layout: { duration: 0.2 } }}
+                      className="border-b border-amber-100 py-3 last:border-b-0"
+                    >
+                      <div className="grid grid-cols-[3.25rem_minmax(0,1fr)] items-start gap-3">
+                        <OrderCoverImage
+                          cartItemId={item.id}
+                          src={resolveCoverUrl(item)}
+                          status={resolveCoverStatus(item)}
+                          alt={displayTitle}
+                          sizes="52px"
+                          className="h-[4.25rem] w-[3.25rem] rounded-md"
+                          imageClassName="object-contain"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
+                            <h3 className="min-w-0 flex-[1_1_8rem] break-words text-sm font-semibold leading-snug text-slate-900">{displayTitle}</h3>
+                            <span className="shrink-0 text-sm font-bold tabular-nums text-slate-900">
+                              {formatCurrencyAmount(cartItemUnitPrice(item) * (item.quantity ?? 1), selectedCurrency)}
+                            </span>
                           </div>
-                          <button type="button" className="min-h-10 text-xs font-semibold text-rose-700 hover:underline"
-                            onClick={() => void handleRemoveItem(item.id)} disabled={isPendingAddition}>
-                            {t('common.remove')}
-                          </button>
-                          {isPendingAddition ? (
-                            <LoaderCircle className="h-4 w-4 animate-spin text-amber-600" aria-label={t('common.loading')} />
-                          ) : null}
-                        </div>}
+                          <p className="mt-1 break-words text-xs text-slate-600">
+                            {t(originalPdf ? 'checkout.originalPdf' : item.personalization?.bookType === 'digital' ? 'checkout.personalizedPdf' : isSignatureVoicePackage(item.personalization?.bookType) ? 'product.voiceEdition' : 'product.hardcover')}
+                            {' · '}{item.personalization?.language || t('language.en')}
+                          </p>
+                          {item.id === giftItemId && <p className="mt-1 text-xs font-medium text-amber-800">Gift card applied to one copy</p>}
+                          {!originalEdition && <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                            <div className="inline-flex w-fit items-center rounded-lg border border-amber-100">
+                              <button
+                                type="button"
+                                className="inline-flex h-10 w-9 items-center justify-center text-amber-800 hover:bg-amber-50"
+                                onClick={() => onQuantityChange(item.id, Math.max(1, (item.quantity ?? 1) - 1))}
+                                disabled={busy}
+                                aria-label={t('checkout.decreaseQuantity')}
+                              >
+                                <span aria-hidden="true">−</span>
+                              </button>
+                              <input
+                                type="number"
+                                min={1}
+                                aria-label={t('checkout.quantity')}
+                                value={item.quantity ?? 1}
+                                disabled={busy}
+                                onChange={(event) => {
+                                  const quantity = Number.parseInt(event.target.value, 10);
+                                  onQuantityChange(item.id, Number.isNaN(quantity) ? 1 : quantity);
+                                }}
+                                className="h-10 w-8 appearance-none bg-transparent text-center text-base font-semibold text-slate-800"
+                              />
+                              <button
+                                type="button"
+                                className="inline-flex h-10 w-9 items-center justify-center text-amber-800 hover:bg-amber-50"
+                                onClick={() => onQuantityChange(item.id, (item.quantity ?? 1) + 1)}
+                                disabled={busy}
+                                aria-label={t('checkout.increaseQuantity')}
+                              >
+                                <span aria-hidden="true">+</span>
+                              </button>
+                            </div>
+                            <button type="button" className="min-h-10 text-xs font-semibold text-rose-700 hover:underline"
+                              onClick={() => void handleRemoveItem(item.id)} disabled={busy}>
+                              {t('common.remove')}
+                            </button>
+                            {busy ? (
+                              <LoaderCircle className="h-4 w-4 animate-spin text-amber-600" aria-label={t('common.loading')} />
+                            ) : null}
+                          </div>}
+                        </div>
                       </div>
-                    </div>
-                  </motion.div>
-                );
-              })}
-            </AnimatePresence>
+                    </motion.div>
+                  );
+                })}
+              </AnimatePresence>
+            </CheckoutBookList>
             {hasSignatureVoice ? (
               <SignatureVoiceEditionNotice variant="checkout" compact className="mt-3" />
             ) : null}

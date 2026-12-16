@@ -1,10 +1,7 @@
 import { NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabaseAdmin'
-import { releaseOrderDiscount } from '@/lib/discounts'
+import { removeCheckoutItems } from '@/lib/checkout-removal-server'
 import {
   checkoutOwnerErrorResponse,
-  ownerFilter,
-  requireCheckoutOrderAccess,
   resolveCheckoutOwner,
 } from '@/lib/checkout-owner'
 
@@ -28,42 +25,12 @@ export async function POST(request: Request) {
       createAnonIfMissing: false,
       expectedCustomerId: body?.customerId ?? null,
     }))!
-    if (orderId) {
-      await requireCheckoutOrderAccess(orderId, owner, { requireUnpaid: true })
-    }
   } catch (error) {
     const response = checkoutOwnerErrorResponse(error)
     if (response) return response
     throw error
   }
-  const filter = ownerFilter(owner)
-
-  const { error } = await supabaseAdmin
-    .from('cart_items')
-    .update({
-      status: 'cart',
-      order_id: null,
-      updated_at: new Date().toISOString(),
-    })
-    .in('cart_item_id', cartItemIds)
-    .eq('owner_type', filter.owner_type)
-    .eq(filter.column, filter.value)
-    .eq('status', 'ordered')
-
-  if (error) {
-    return NextResponse.json({ error: 'Failed to cancel order' }, { status: 500 })
-  }
-
-  if (orderId) {
-    try {
-      await releaseOrderDiscount({ orderId })
-    } catch (releaseError: any) {
-      return NextResponse.json(
-        { error: releaseError?.message || 'Failed to release order discount' },
-        { status: 500 }
-      )
-    }
-  }
-
-  return NextResponse.json({ ok: true })
+  return removeCheckoutItems({
+    owner, orderId, itemIds: cartItemIds, action: 'return', confirmation: body?.confirmation,
+  })
 }

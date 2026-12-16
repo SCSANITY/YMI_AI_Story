@@ -21,7 +21,7 @@ const component = type => props => ({ type, props })
 const isReadOnlyRequest = call => call.method === 'GET' ||
   (call.method === 'POST' && ['/api/checkout/quote', '/api/checkout/shipping-quote'].includes(call.path))
 
-function checkoutFixture({ originalPdf = false, originalEdition = originalPdf, rows = [item], delayed = false, status = 200, itemsStatus = 200, rejectItems = false, deferItems = false, signedIn = true, authResolved = true, withItem = true, search = '?orderId=order-1&step=payment&source=cart#resume', draft, mergeFailed = false, healOnRetry = true, onPayment, onQuote, onQuantity, onShipping, onAddressSave } = {}) {
+function checkoutFixture({ originalPdf = false, originalEdition = originalPdf, rows = [item], delayed = false, status = 200, itemsStatus = 200, rejectItems = false, deferItems = false, signedIn = true, authResolved = true, withItem = true, search = '?orderId=order-1&step=payment&source=cart#resume', draft, mergeFailed = false, healOnRetry = true, onPayment, onQuote, onQuantity, onShipping, onAddressSave, onCancel } = {}) {
   const runtime = customerRuntime(), calls = [], pending = deferred(), retryCalls = [], quantityCalls = []
   let currentOrder = order(), responseStatus = status
   runtime.react.Suspense = ({ children }) => children
@@ -45,6 +45,7 @@ function checkoutFixture({ originalPdf = false, originalEdition = originalPdf, r
   }
   const fetch = async (url, options = {}) => {
     const path = String(url); calls.push({ path, method: options.method ?? 'GET', body: options.body ? JSON.parse(options.body) : null, keepalive: options.keepalive })
+    if (path === '/api/orders/cancel') return onCancel?.() ?? Response.json({ ok: true })
     if (path === '/api/orders/start') return Response.json({ orderId: 'order-1', items: [] })
     if (path.startsWith('/api/orders/')) {
       if (delayed) await pending.promise
@@ -72,7 +73,7 @@ function checkoutFixture({ originalPdf = false, originalEdition = originalPdf, r
   }
   const shipping = runtime.load('app/checkout/useCheckoutShippingQuote.ts', {}, { fetch })
   const Page = runtime.load('app/checkout/page.tsx', {
-    'next/navigation': { useRouter: () => ({ push() {} }), useSearchParams: () => new URLSearchParams(runtime.window.location.search) },
+    'next/navigation': { useRouter: () => ({ push() {}, replace(url) { runtime.replacement = url } }), useSearchParams: () => new URLSearchParams(runtime.window.location.search) },
     'next/dynamic': { __esModule: true, default: () => component('dynamic') },
     '@/contexts/GlobalContext': { useGlobalContext: () => context },
     '@/lib/useI18n': { useI18n: () => ({ t: translate }) },
@@ -831,4 +832,57 @@ test('leaving or switching orders during a format save cancels the old checkout 
   assert.deepEqual(h.context.checkoutItems.map(x=>x.id),['only-b'])
   if(exit!=='unmount')h.runtime.unmount()
  }
+})
+
+test('removing checkout lines updates the URL and the last one returns to Cart without restarting from stale ids',async()=>{
+  for(const search of ['?ids=line-1,line-2&source=cart#resume','?orderId=order-1&source=cart']) {
+    const rows=[item,{...item,id:'line-2'}]
+    const h=checkoutFixture({search,rows})
+    const prepared=[]
+    h.context.cart=rows
+    h.context.prepareCheckout=selected=>{prepared.push(selected);h.context.checkoutItems=selected}
+    h.context.removeFromCheckout=(id,returned)=>{
+      assert.equal(returned.id,id)
+      h.context.checkoutItems=h.context.checkoutItems.filter(r=>r.id!==id)
+    }
+    await h.runtime.flush()
+    const starts=()=>h.calls.filter(c=>c.path==='/api/orders/start').length
+    const initial=starts()
+    assert.equal(await h.node('items').props.onRemoveItem('line-1'),true)
+    await h.runtime.flush()
+    assert.deepEqual(h.context.checkoutItems.map(r=>r.id),['line-2'])
+    if(search.includes('ids='))assert.equal(h.runtime.window.location.search,'?ids=line-2&source=cart')
+    assert.equal(h.runtime.replacement,undefined)
+    assert.equal(await h.node('items').props.onRemoveItem('line-2'),true)
+    await h.runtime.flush()
+    assert.equal(h.runtime.replacement,'/cart')
+    assert.equal(h.context.checkoutItems.length,0)
+    assert.equal(h.context.cart.length,2)
+    assert.equal(prepared.length,0)
+    assert.equal(starts(),initial)
+    assert.equal(h.calls.filter(c=>c.path.startsWith('/api/cart?ids=')).length,0)
+    h.runtime.unmount()
+  }
+})
+
+test('failed, duplicate and late removals preserve selection and do not redirect another visit',async()=>{
+  for(const late of [false,true]){
+    const pending=deferred()
+    const h=checkoutFixture({search:'?ids=line-1',onCancel:()=>pending.promise})
+    await h.runtime.flush()
+    const changes=[]
+    h.context.removeFromCheckout=id=>changes.push(id)
+    const request=h.node('items').props.onRemoveItem('line-1')
+    assert.equal(await h.node('items').props.onRemoveItem('line-1'),false)
+    assert.equal(h.calls.filter(c=>c.path==='/api/orders/cancel').length,1)
+    if(late){
+      h.runtime.window.location.search='?ids=line-2'
+      await h.runtime.flush()
+    }
+    pending.resolve(late?Response.json({ok:true}):Response.json({error:'changed'},{status:409}))
+    assert.equal(await request,false)
+    assert.equal(changes.length,0)
+    assert.equal(h.runtime.replacement,undefined)
+    h.runtime.unmount()
+  }
 })

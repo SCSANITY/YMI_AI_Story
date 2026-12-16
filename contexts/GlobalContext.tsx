@@ -3,6 +3,8 @@ import React, { createContext, useContext, useState, ReactNode, useCallback, use
 import type { Provider, User as SupabaseUser } from '@supabase/supabase-js';
 import { User, Book, CartItem, GlobalContextType, ToggleFavoriteResult, PersonalizationData, type DisplayCurrency } from '@/types';
 import { CartFormatSaves } from '@/lib/cart-format-saves';
+import { useRemovalConfirmation } from '@/components/cart/BookRemoval';
+import { requestBookRemoval } from '@/lib/book-removal';
 import { useFormatConfirmation } from '@/components/cart/CartFormat';
 import { supabase } from '@/lib/supabase';
 import { templateRowToBook } from '@/lib/book-catalog';
@@ -1201,49 +1203,36 @@ export const GlobalProvider: React.FC<{
     });
   }, [user?.customerId, checkoutItems, cartFormats]);
 
+  const { confirmRemoval, removalDialog } = useRemovalConfirmation('remove', readIdentity);
+  const removalVisit = useRef(0);
+  const removing = useRef(new Set<string>());
+  useEffect(() => () => { removalVisit.current += 1; }, [readIdentity, cartFormats]);
   const removeFromCart = useCallback(async (itemId: string) => {
-    if (cartFormats.busy(itemId)) return false;
-    let previousCart: CartItem[] | null = null;
-    let previousCheckoutItems: CartItem[] | null = null;
-    setCart(prev => {
-      previousCart = prev;
-      return prev.filter(item => item.id !== itemId);
-    });
-    setCheckoutItems(prev => {
-      previousCheckoutItems = prev;
-      return prev.filter(item => item.id !== itemId);
-    });
-
-    const restoreCart = () => {
-      if (previousCart) {
-        const snapshot = previousCart;
-        setCart(current => restoreCartLine(current, snapshot, itemId));
-      }
-      if (previousCheckoutItems) {
-        const snapshot = previousCheckoutItems;
-        setCheckoutItems(current => restoreCartLine(current, snapshot, itemId));
-      }
-      void refreshCartFromDb();
-    };
-
+    const item = cart.find(row => row.id === itemId);
+    if (!item || cartFormats.busy(itemId) || removing.current.has(itemId) || customerMergeFailedRef.current) return false;
+    const visit = removalVisit.current;
+    const current = () => visit === removalVisit.current && !customerMergeFailedRef.current;
+    removing.current.add(itemId);
     try {
-      const response = await fetch('/api/cart', {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ cartItemId: itemId, customerId: user?.customerId ?? null }),
-      });
-      if (!response.ok) {
-        restoreCart();
+      const result = await requestBookRemoval('remove', itemId, item.orderId ?? null,
+        user?.customerId ?? null, confirmRemoval, current);
+      // The caller shows a failure alert only for unsuccessful requests. Keeping a book is intentional.
+      if (result.status === 'cancelled') return true;
+      if (result.status === 'failed') {
+        if (current()) void refreshCartFromDb();
         return false;
       }
-      return response.ok;
-    } catch (error) {
-      console.error('Order remove failed:', error)
-      restoreCart();
+      cartFormats.invalidateReads();
+      setCart(prev => prev.filter(row => row.id !== itemId));
+      setCheckoutItems(prev => prev.filter(row => row.id !== itemId));
+      return true;
+    } catch {
+      if (current()) void refreshCartFromDb();
       return false;
+    } finally {
+      removing.current.delete(itemId);
     }
-  }, [refreshCartFromDb, user?.customerId, cartFormats]);
+  }, [cart, confirmRemoval, refreshCartFromDb, user?.customerId, cartFormats]);
 
   const prepareCheckout = useCallback((items: CartItem[]) => {
     if (items.some(item => !hasCartItemPrice(item))) {
@@ -1312,9 +1301,16 @@ export const GlobalProvider: React.FC<{
     setCheckoutItems(applyPrices)
   }, [])
 
-  const removeFromCheckout = useCallback((itemId: string) => {
+  const removeFromCheckout = useCallback((itemId: string, returned?: CartItem) => {
+    // A restored order may not have populated Cart yet. Failed additions only undo local selection.
+    if (returned) {
+      cartFormats.invalidateReads();
+      setCart(prev => prev.some(item => item.id === itemId)
+        ? prev.map(item => item.id === itemId ? { ...item, orderId: undefined } : item)
+        : [...prev, { ...returned, orderId: undefined }]);
+    }
     setCheckoutItems(prev => prev.filter(item => item.id !== itemId));
-  }, []);
+  }, [cartFormats]);
 
   const restoreCheckout = useCallback((items: CartItem[]) => {
     setCart(prev => {
@@ -1522,6 +1518,7 @@ export const GlobalProvider: React.FC<{
     <GlobalContext.Provider value={value}>
       {children}
       {confirmation}
+      {removalDialog}
       {accountSwitchNotice ? (
         <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/35 px-4 backdrop-blur-sm">
           <div className="w-full max-w-md rounded-[28px] border border-white/45 bg-white/90 p-6 text-center shadow-[0_24px_80px_rgba(120,64,32,0.28)]">

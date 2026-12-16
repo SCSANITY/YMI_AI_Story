@@ -215,7 +215,7 @@ function cartProvider(fetch) {
  const react={
   createContext:()=>({Provider:props=>{context=props.value;return null}}),useContext(){},
   useState:initial=>{const i=cursor++;if(!(i in cells))cells[i]=typeof initial==='function'?initial():initial;return[cells[i],value=>{cells[i]=typeof value==='function'?value(cells[i]):value}]},
-  useRef:value=>({current:value}),useMemo:fn=>fn(),useCallback:fn=>fn,useEffect(){},
+  useRef:value=>({current:value}),useMemo:fn=>fn(),useCallback:fn=>fn,useEffect(){},useLayoutEffect(){},
  }
  const provider=loadUi('contexts/GlobalContext.tsx',{
   react:{__esModule:true,default:react,...react},'@/lib/supabase':{supabase:{}},'@/components/Button':{Button:'button'},'@/app/actions/auth':{},
@@ -293,4 +293,35 @@ test('Admin saves an original sale only on the selected English offer and never 
  assert.deepEqual(JSON.parse(JSON.stringify(writes)),[{list_price_usd:4.9,sale_price_usd:3.9,display_discount_percent:20,price_usd:3.9,price_version:4}])
  assert.equal((await response.json()).packagePrice.effectivePriceUsd,3.9)
  assert.equal(invalidations.length,1)
+})
+
+test('checkout returns a book without its stale order binding, Cart removes only after a receipt', async()=>{
+ let payload, confirm, slow, sendOld
+ const {fixture,render}=cartProvider(async (_url,init)=>{
+   if(init?.method==='DELETE'){
+     assert.equal(JSON.parse(init.body).orderId,'bound')
+     return new Promise(resolve=>{confirm=()=>resolve(Response.json({ok:true}))})
+   }
+   if(slow)return new Promise(resolve=>{sendOld=()=>resolve(Response.json({items:[payload]}))})
+   return Response.json({items:[payload]})
+ })
+ payload={...fixture,order_id:'bound',unit_price_usd:89,quantity:2}
+ render().hydrateCheckoutItems([payload])
+ const book=render().checkoutItems[0]
+ render().removeFromCheckout(book.id,book)
+ assert.equal(render().checkoutItems.length,0)
+ assert.equal(render().cart.length,1)
+ assert.equal(render().cart[0].orderId,undefined)
+ assert.equal(render().cart[0].quantity,2)
+ await render().refreshCart()
+ const provider=render()
+ slow=true
+ const staleRead=provider.refreshCart()
+ const pending=provider.removeFromCart(book.id)
+ assert.equal(render().cart.length,1)
+ confirm()
+ assert.equal(await pending,true)
+ sendOld()
+ await staleRead
+ assert.equal(render().cart.length,0)
 })

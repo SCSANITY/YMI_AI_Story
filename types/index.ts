@@ -240,7 +240,7 @@ export interface GlobalContextType {
   hydrateCheckoutItems: (items: unknown) => void;
   reconcileCartItemPrices: (items: Array<{ cartItemId: string; priceAtPurchase: number; packageType: string }>, orderId?: string) => void;
   restoreCheckout: (items: CartItem[]) => void;
-  removeFromCheckout: (itemId: string) => void;
+  removeFromCheckout: (itemId: string, returned?: CartItem) => void;
   clearCheckout: () => void;
   removeOrderedItems: (itemIds: string[]) => void;
   refreshCart: () => Promise<void>;

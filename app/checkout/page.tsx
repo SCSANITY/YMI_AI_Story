@@ -8,6 +8,8 @@ import { useGlobalContext } from '@/contexts/GlobalContext';
 import { cartItemUnitPrice, hasCartItemPrice, CART_PRICE_LOAD_ERROR } from '@/lib/cart-price';
 import { AddressFormSection } from './AddressFormSection';
 import { CheckoutContactSection } from './CheckoutContactSection';
+import { useRemovalConfirmation } from '@/components/cart/BookRemoval';
+import { requestBookRemoval } from '@/lib/book-removal';
 import { CheckoutItemsSection } from './CheckoutItemsSection';
 import { CheckoutSummaryPanel } from './CheckoutSummaryPanel';
 import { CurrencyPicker } from './CurrencyPicker';
@@ -102,6 +104,7 @@ function CheckoutPageContent() {
   // it; before that, `user` may be a stale local cache entry.
   const sessionUser = isAuthResolved ? user : null;
 
+  const [bookTools, setBookTools] = useState<HTMLDivElement | null>(null);
   const items = checkoutItems;
   const remainingCartItems = cart.filter(item => !items.some(current => current.id === item.id));
   const isMultiOrderCheckout = items.length > 1;
@@ -317,7 +320,10 @@ function CheckoutPageContent() {
   // Format saves belong to the cart. Adding another book belongs only
   // to this visit, shopper and order, even when Next reuses the page.
   const checkoutVisit = useRef(0);
+  const leavingCheckout = useRef(false);
   const selectedKey = selectedIdsFromQuery.join(',');
+  const removalScope = useMemo(() => ({ cartFormats, orderId, restoreKey, selectedKey }), [cartFormats, orderId, restoreKey, selectedKey]);
+  const { confirmRemoval, removalDialog } = useRemovalConfirmation('return', removalScope);
   useLayoutEffect(() => () => { checkoutVisit.current += 1; },
     [cartFormats, orderId, restoreKey, selectedKey]);
 
@@ -797,7 +803,7 @@ function CheckoutPageContent() {
   }, [sessionUser?.customerId]);
 
   useEffect(() => {
-    if (waitingForFormat || queryOrderId) return;
+    if (leavingCheckout.current || waitingForFormat || queryOrderId) return;
     if (checkoutItems.length > 0) return;
     if (selectedIdsFromQuery.length === 0) return;
     const selected = cart.filter(item => selectedIdsFromQuery.includes(item.id));
@@ -1206,35 +1212,36 @@ function CheckoutPageContent() {
 
   const handleRemoveCheckoutItem = useCallback(async (itemId: string) => {
     const removedItem = items.find(item => item.id === itemId);
-    if (!removedItem) return false;
+    if (!removedItem || !checkoutStateReady || isApplyingDiscount || (checkoutInitRef.current && !checkoutStarted && !orderId)) return false;
     if (!guardMergeHealthy() || updatingItemsRef.current || pendingQuantities.current || isPlacingOrderRef.current) return false;
     updatingItemsRef.current = true;
     setIsUpdatingItems(true);
-
+    const visit = checkoutVisit.current;
+    const current = () => visit === checkoutVisit.current;
     setFormError('');
-    removeFromCheckout(itemId);
     try {
-      const response = await fetch('/api/orders/cancel', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          cartItemIds: [itemId],
-          customerId: sessionUser?.customerId ?? null,
-          orderId,
-        }),
-      });
-      const data = response.ok ? null : await response.json().catch(() => null);
-      if (!response.ok) {
-        addToCheckout([removedItem]);
-        setFormError(data?.error || t('checkout.removeItemError'));
+      const result = await requestBookRemoval('return', itemId, orderId ?? removedItem.orderId ?? null,
+        sessionUser?.customerId ?? null, confirmRemoval, current);
+      if (result.status === 'cancelled') return false;
+      if (result.status === 'failed') {
+        setFormError(result.error || t('checkout.removeItemError'));
         return false;
       }
 
-      if (items.length === 1) {
-        setCheckoutStarted(false);
-        setOrderId(null);
+      const remaining = items.filter(item => item.id !== itemId);
+      if (!remaining.length) {
+        // Next may render once more with the old ?ids= before the replacement route commits.
+        leavingCheckout.current = true;
+        removeFromCheckout(itemId, removedItem);
+        router.replace('/cart');
+        return true;
       }
+      if (selectedKey) {
+        const url = new URL(window.location.href);
+        url.searchParams.set('ids', remaining.map(item => item.id).join(','));
+        window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+      }
+      removeFromCheckout(itemId, removedItem);
       setAppliedDiscountCode(null);
       setSelectedRewardVoucherId(null);
       setSelectedRewardVoucherName(null);
@@ -1249,15 +1256,15 @@ function CheckoutPageContent() {
       return true;
     } catch (error) {
       console.error('Checkout item removal failed:', error);
-      addToCheckout([removedItem]);
-      setFormError(t('checkout.removeItemError'));
+      if (current()) setFormError(t('checkout.removeItemError'));
       return false;
     } finally {
       updatingItemsRef.current = false;
       setQuoteRevision(revision => revision + 1);
       setIsUpdatingItems(false);
     }
-  }, [addToCheckout, items, orderId, removeFromCheckout, t, sessionUser?.customerId, guardMergeHealthy]);
+  }, [items, orderId, removeFromCheckout, t, sessionUser?.customerId, guardMergeHealthy, router,
+    confirmRemoval, selectedKey, checkoutStateReady, isApplyingDiscount, checkoutStarted]);
 
   const handleAddFromCartItems = useCallback(async (selected: typeof items) => {
     if (!selected.length) {
@@ -1424,6 +1431,7 @@ function CheckoutPageContent() {
 
   return (
     <div className="mx-auto max-w-6xl px-3 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-5 sm:px-5 min-[800px]:px-8 min-[800px]:py-8">
+      {removalDialog}
       <button type="button" onClick={isPaymentReturn ? goBackToAddress : goBackToSource}
         className="mb-2 inline-flex min-h-10 items-center gap-1 text-sm font-semibold text-amber-800 hover:underline">
         <ChevronLeft className="h-4 w-4" aria-hidden="true" />
@@ -1453,6 +1461,7 @@ function CheckoutPageContent() {
         <section aria-labelledby="checkout-books-title" className="min-w-0 rounded-2xl border border-amber-100 bg-white/90 p-3 sm:p-4 min-[800px]:col-start-2 min-[800px]:row-start-1">
           <div className="flex items-center justify-between gap-3">
             <h2 id="checkout-books-title" className="font-title text-2xl font-bold text-slate-900">{t('checkout.booksTitle')}</h2>
+            <div ref={setBookTools} className="hidden min-[800px]:block" />
             <button type="button" aria-expanded={booksExpanded} aria-controls="checkout-books"
               onClick={() => setBooksExpanded(value => !value)}
               className="min-h-10 shrink-0 px-2 text-sm font-semibold text-amber-800 min-[800px]:hidden">
@@ -1461,6 +1470,7 @@ function CheckoutPageContent() {
           </div>
           <div id="checkout-books" className={booksExpanded ? '' : 'hidden min-[800px]:block'}>
             <CheckoutItemsSection
+              bookTools={bookTools}
               giftItemId={giftAllocation?.selectedItemId}
               originalEdition={originalEdition}
               originalPdf={originalPdf}

@@ -462,6 +462,14 @@ export async function DELETE(request: Request) {
   }
   const filter = ownerFilter(owner)
 
+  // Only an explicit order selection may detach an ordered line. Stale unbound deletes still fail.
+  if (body?.orderId) {
+    const { removeCheckoutItems } = await import('@/lib/checkout-removal-server')
+    return removeCheckoutItems({
+      owner, orderId: String(body.orderId), itemIds: [cartItemId], action: 'remove', confirmation: body.confirmation,
+    })
+  }
+
   const { data: existingItem, error: existingItemError } = await supabaseAdmin
     .from('cart_items')
     .select('cart_item_id, status, order_id, payment_id')
@@ -495,6 +503,7 @@ export async function DELETE(request: Request) {
     .eq('status', 'cart')
     .is('order_id', null)
     .is('payment_id', null)
+    .is('final_job_id', null)
     .select('cart_item_id')
     .maybeSingle()
 
