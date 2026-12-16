@@ -201,6 +201,7 @@ export interface GlobalContextType {
   displayRegion: string;
   cart: CartItem[];
   cartFormats: import('@/lib/cart-format-saves').CartFormatSaves;
+  cartInitializing: boolean;
   cartLoadError: string | null;
   checkoutLoadError: string | null;
   favorites: Book[];
@@ -237,7 +238,7 @@ export interface GlobalContextType {
   prepareCheckout: (items: CartItem[]) => void;
   addToCheckout: (items: CartItem[]) => void;
   hydrateCheckoutItems: (items: unknown) => void;
-  reconcileCartItemPrices: (items: Array<{ cartItemId: string; priceAtPurchase: number }>, orderId?: string) => void;
+  reconcileCartItemPrices: (items: Array<{ cartItemId: string; priceAtPurchase: number; packageType: string }>, orderId?: string) => void;
   restoreCheckout: (items: CartItem[]) => void;
   removeFromCheckout: (itemId: string) => void;
   clearCheckout: () => void;

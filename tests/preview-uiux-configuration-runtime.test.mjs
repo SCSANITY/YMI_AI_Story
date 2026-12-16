@@ -11,7 +11,7 @@ function callback(context,name){context.module={exports:{}};vm.runInContext(ts.t
 const {LatestFormat}=loadUi('src/lib/latest-format.ts',{}, {setTimeout,clearTimeout})
 function harness(){
  const requests=[],changes=[],errors=[],pending=[],noop=()=>{}
- const context=vm.createContext({Promise,editionDelay:new LatestFormat(),cartBook:null,previewActionInFlightRef:{current:null},checkoutInFlightRef:{current:false},addToCartPromiseRef:{current:null},versionSelectionAbortRef:{current:null},isSwitchingPreviewVersion:false,previewAccessState:'available',hasTerminalPreviewFailure:false,purchaseBookTypeRef:{current:'basic'},confirmedPurchaseBookTypeRef:{current:'basic'},queuedPurchaseBookTypeRef:{current:null},editionSelectionRevisionRef:{current:0},purchaseConfigurationDrainPromiseRef:{current:null},creationIdRef:{current:null},previewJobIdRef:{current:null},voiceAssetIdRef:{current:null},pendingVoiceRecordingRef:{current:null},setBookType:value=>changes.push(value),setEditionError:value=>errors.push(value),setVoiceValidationError:noop,setIsSavingEdition:noop,setVoiceAssetId:noop,setVoiceStoragePath:noop,setVoicePlaybackUrl:noop,setVoiceDurationSeconds:noop,setPendingVoiceRecording:noop,setIsVoiceDialogOpen:noop,setIsMessageEditorOpen:noop,resolveEditionError:error=>error.message,saveEditionConfiguration:(type,options)=>{requests.push({type,options});return new Promise((resolve,reject)=>pending.push({resolve:()=>resolve({packageType:type,voiceReady:false}),reject}))}})
+ const context=vm.createContext({Promise,editionDelay:new LatestFormat(),cartBook:null,cartInitializing:false,previewActionInFlightRef:{current:null},checkoutInFlightRef:{current:false},addToCartPromiseRef:{current:null},versionSelectionAbortRef:{current:null},isSwitchingPreviewVersion:false,previewAccessState:'available',hasTerminalPreviewFailure:false,purchaseBookTypeRef:{current:'basic'},confirmedPurchaseBookTypeRef:{current:'basic'},queuedPurchaseBookTypeRef:{current:null},editionSelectionRevisionRef:{current:0},purchaseConfigurationDrainPromiseRef:{current:null},creationIdRef:{current:null},previewJobIdRef:{current:null},voiceAssetIdRef:{current:null},pendingVoiceRecordingRef:{current:null},setBookType:value=>changes.push(value),setEditionError:value=>errors.push(value),setVoiceValidationError:noop,setIsSavingEdition:noop,setVoiceAssetId:noop,setVoiceStoragePath:noop,setVoicePlaybackUrl:noop,setVoiceDurationSeconds:noop,setPendingVoiceRecording:noop,setIsVoiceDialogOpen:noop,setIsMessageEditorOpen:noop,resolveEditionError:error=>error.message,saveEditionConfiguration:(type,options)=>{requests.push({type,options});return new Promise((resolve,reject)=>pending.push({resolve:()=>resolve({packageType:type,voiceReady:false}),reject}))}})
  callback(context,'drainEditionConfigurationQueue');callback(context,'flushEditionConfiguration');callback(context,'handleEditionChange')
  return{context,requests,changes,errors,pending}
 }
@@ -120,4 +120,24 @@ test('standalone Preview coalesces even when the earlier receipt arrives during 
  assert.deepEqual(h.requests.map(x=>x.type),['digital','supreme'])
  h.pending.shift().resolve();await c.purchaseConfigurationDrainPromiseRef.current
  assert.equal(c.confirmedPurchaseBookTypeRef.current,'supreme')
+})
+
+test('a delayed initial cart hands the last local pick to one writer and a removal preserves the confirmed edition',async()=>{
+ const h=harness(),c=h.context,shared=[]
+ c.cartInitializing=true
+ c.creationIdRef.current='creation';c.previewJobIdRef.current='job'
+ c.cartFormats={choose:(row,type)=>shared.push([row.id,type])}
+ await c.handleEditionChange('supreme');await c.handleEditionChange('digital')
+ assert.equal(c.editionDelay.pending,false);assert.equal(h.requests.length,0)
+ c.cartBook={id:'line'};c.cartInitializing=false;c.purchaseBookType='basic';c.bookType='digital'
+ c.cartFormatBusy=false
+ const adopt=callback(c,'adoptCartSelection')
+ adopt()
+ assert.deepEqual(shared,[['line','digital']])
+ assert.equal(c.queuedPurchaseBookTypeRef.current,null)
+ c.cartFormatBusy=true;c.purchaseBookType='digital';adopt()
+ c.cartFormatBusy=false;c.bookType='basic';adopt()
+ assert.equal(h.changes.at(-1),'digital')
+ c.cartBook=null;adopt()
+ assert.equal(h.changes.at(-1),'digital');assert.equal(h.requests.length,0)
 })

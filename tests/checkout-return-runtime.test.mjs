@@ -771,3 +771,37 @@ test('voucher eligibility changes exactly at expiry without an unrelated re-rend
   assert.doesNotMatch(uiText(h.runtime.tree),/checkout.voucherValueHint|checkout.voucherAvailable/)
   h.runtime.unmount()
 })
+
+test('adding a still-saving cart row to an open checkout awaits confirmation before any mutation',async()=>{
+ for (const success of [false,true]) {
+  const h=checkoutFixture()
+  await settleCheckout(h)
+  const extra={...item,id:'extra'}
+  const waiting=deferred()
+  let added=0
+  h.context.cart=[extra]
+  h.context.cartFormats={blocked:id=>id==='extra',flush:()=>waiting.promise}
+  h.context.addToCheckout=()=>{added++}
+  h.runtime.render();await h.runtime.flush()
+  const started=()=>h.calls.filter(r=>r.path==='/api/orders/start').length
+  const result=h.node('items').props.onAddFromCartItems([extra])
+  assert.equal(added,0);assert.equal(started(),0)
+  waiting.resolve(success)
+  assert.equal(await result,success)
+  assert.equal(added,Number(success));assert.equal(started(),Number(success))
+  h.runtime.unmount()
+ }
+})
+test('history into checkout never starts an order while a selected format is pending or unresolved',async()=>{
+ for (const problem of [true,false]) {
+  const h=checkoutFixture({search:'?ids=line-1',withItem:false})
+  const row={...item,id:'line-1'}
+  h.context.cart=[row];h.context.checkoutItems=[row]
+  h.context.cartFormats={blocked:()=>true,issue:()=>problem?{message:'Review the new price.'}:undefined}
+  h.runtime.render();await settleCheckout(h)
+  assert.equal(h.calls.some(r=>r.path==='/api/orders/start'),false)
+  if (problem) assert.match(uiText(h.runtime.tree),/Review the new price/)
+  else assert.ok(uiNodes(h.runtime.tree).some(n=>n.props?.['data-checkout-loading-shell']))
+  h.runtime.unmount()
+ }
+})

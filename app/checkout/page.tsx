@@ -317,7 +317,14 @@ function CheckoutPageContent() {
   const isOrderRestoring = Boolean(restoreKey && restoredOrder?.key !== restoreKey);
   const orderRestoreError = restoredOrder?.key === restoreKey ? restoredOrder?.error : null;
   const closedOrderState = restoredOrder?.key === restoreKey ? restoredOrder?.closed : null;
-  const checkoutStateReady = !isOrderRestoring && !orderRestoreError && !closedOrderState;
+  // History can enter Checkout without CartPage's flush. Wait for the
+  // relevant order before restoring, quoting, or creating its checkout.
+  const waitingLine = [...items, ...cart].find(line =>
+    (items.includes(line) || selectedIdsFromQuery.includes(line.id) ||
+      (queryOrderId && line.orderId === queryOrderId)) && cartFormats.blocked(line.id));
+  const formatError = waitingLine && cartFormats.issue(waitingLine.id)?.message;
+  const waitingForFormat = !!waitingLine;
+  const checkoutStateReady = !waitingForFormat && !isOrderRestoring && !orderRestoreError && !closedOrderState;
 
   const originalPdf = Boolean(restoreKey && restoredOrder?.key === restoreKey && restoredOrder.originalPdf);
   const digitalOnly = originalPdf || (items.length > 0 && items.every(item => item.personalization?.bookType === 'digital'));
@@ -670,7 +677,7 @@ function CheckoutPageContent() {
   }, []);
 
   useEffect(() => {
-    if (!queryOrderId || !restoreKey || !isAuthResolved) return;
+    if (waitingForFormat || !queryOrderId || !restoreKey || !isAuthResolved) return;
     let cancelled = false;
     const controller = new AbortController();
     // Capture the browser draft before the restore starts. The effect is keyed
@@ -733,7 +740,7 @@ function CheckoutPageContent() {
           : { key: restoreKey, error: 'Unable to restore checkout. Please try again.' });
       });
     return () => { cancelled = true; controller.abort(); };
-  }, [queryOrderId, restoreKey, isAuthResolved, setCheckoutEmail, hydrateCheckoutItems, applyDiscountSummary]);
+  }, [waitingForFormat, queryOrderId, restoreKey, isAuthResolved, setCheckoutEmail, hydrateCheckoutItems, applyDiscountSummary]);
 
   useEffect(() => {
     const handlePageShow = (event: PageTransitionEvent) => {
@@ -783,7 +790,7 @@ function CheckoutPageContent() {
   }, [sessionUser?.customerId]);
 
   useEffect(() => {
-    if (queryOrderId) return;
+    if (waitingForFormat || queryOrderId) return;
     if (checkoutItems.length > 0) return;
     if (selectedIdsFromQuery.length === 0) return;
     const selected = cart.filter(item => selectedIdsFromQuery.includes(item.id));
@@ -796,6 +803,7 @@ function CheckoutPageContent() {
       ? `/api/cart?ids=${encodeURIComponent(selectedIdsFromQuery.join(','))}&customerId=${sessionUser.customerId}`
       : `/api/cart?ids=${encodeURIComponent(selectedIdsFromQuery.join(','))}`;
 
+    let cancelled = false;
     fetch(url, { credentials: 'include' })
       .then((res) => {
         if (!res.ok) throw new Error(CART_PRICE_LOAD_ERROR);
@@ -804,11 +812,12 @@ function CheckoutPageContent() {
       .then((data) => {
         if (!Array.isArray(data?.items)) throw new Error(CART_PRICE_LOAD_ERROR);
         const items = data.items;
-        if (!items.length) return;
+        if (cancelled || !items.length) return;
         hydrateCheckoutItems(items);
       })
-      .catch(() => hydrateCheckoutItems(null));
-  }, [queryOrderId, checkoutItems.length, cart, prepareCheckout, selectedIdsFromQuery, sessionUser?.customerId, hydrateCheckoutItems]);
+      .catch(() => { if (!cancelled) hydrateCheckoutItems(null); });
+    return () => { cancelled = true; };
+  }, [waitingForFormat, queryOrderId, checkoutItems.length, cart, prepareCheckout, selectedIdsFromQuery, sessionUser?.customerId, hydrateCheckoutItems]);
 
   const handleFormChange = useCallback((patch: Partial<CheckoutAddressForm>) => {
     if ('email' in patch) emailEditedRef.current = true;
@@ -1249,8 +1258,12 @@ function CheckoutPageContent() {
     updatingItemsRef.current = true;
     setIsUpdatingItems(true);
     setFormError('');
-    addToCheckout(selected);
     try {
+      if (!(await cartFormats.flush(selected))) {
+        setFormError(t('checkout.addItemsError'));
+        return false;
+      }
+      addToCheckout(selected);
       try {
         if (await startCheckoutForItems(selected)) return true;
       } catch (error) {
@@ -1264,7 +1277,7 @@ function CheckoutPageContent() {
       setQuoteRevision(revision => revision + 1);
       setIsUpdatingItems(false);
     }
-  }, [addToCheckout, removeFromCheckout, startCheckoutForItems, t, guardMergeHealthy]);
+  }, [cartFormats, addToCheckout, removeFromCheckout, startCheckoutForItems, t, guardMergeHealthy]);
 
   useEffect(() => {
     if (!checkoutStateReady) return;
@@ -1311,7 +1324,7 @@ function CheckoutPageContent() {
     emitYmiTrackingEvent('begin_checkout', payload);
   }, [checkoutStarted, items, orderId, selectedCurrency, total]);
 
-  const canPay = !items.some(item => cartFormats.blocked(item.id)) && (Boolean(paymentQuote) || customerMergeFailed);
+  const canPay = !waitingForFormat && (Boolean(paymentQuote) || customerMergeFailed);
   const summaryPriceReady = isCheckoutPriceReady && Boolean(paymentQuote);
   const policyModalTitle =
     openPolicyModal === 'shipping'
@@ -1362,7 +1375,14 @@ function CheckoutPageContent() {
     </div>
   );
 
-  if (isOrderRestoring) return <CheckoutLoadingShell />;
+  const lineError = formatError || (!isOrderRestoring && !orderRestoreError && !closedOrderState && priceLoadError);
+  if (lineError) return (
+    <div role="alert" className="mx-auto my-10 max-w-xl rounded-2xl border border-rose-200 bg-rose-50 p-6 text-center text-rose-700">
+      <p>{lineError}</p>
+      <button type="button" className="mt-4 font-semibold underline" onClick={() => router.push('/cart')}>Back to cart</button>
+    </div>
+  );
+  if (waitingForFormat || isOrderRestoring) return <CheckoutLoadingShell />;
   if (closedOrderState) return (
     <div role="status" className="mx-auto my-10 max-w-xl rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center text-slate-700">
       <p>{closedOrderState === 'paid' ? 'This order has been paid.' : 'This checkout is closed.'}</p>
@@ -1387,7 +1407,7 @@ function CheckoutPageContent() {
       >{t('common.retry')}</button>
     </div>
   );
-  if (priceLoadError) return <div role="alert" className="mx-auto my-10 max-w-xl rounded-2xl border border-rose-200 bg-rose-50 p-6 text-center text-rose-700"><p>{priceLoadError}</p><button type="button" className="mt-4 font-semibold underline" onClick={() => router.push('/cart')}>Back to cart</button></div>;
+
 
   return (
     <div className="mx-auto max-w-6xl px-3 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-5 sm:px-5 min-[800px]:px-8 min-[800px]:py-8">

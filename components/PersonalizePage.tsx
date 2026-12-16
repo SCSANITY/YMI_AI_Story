@@ -141,7 +141,7 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
   const fsm = usePersonalizeStage()
   const { t } = useI18n()
 
-  const { user, openLoginModal, logout, addToCart, removeFromCart, updateCartQuantity, prepareCheckout, resumeData, resumePersonalization, displayCurrency, cart, cartFormats, cartLoadError, refreshCart, isHydrated } = useGlobalContext();
+  const { user, openLoginModal, logout, addToCart, removeFromCart, updateCartQuantity, prepareCheckout, resumeData, resumePersonalization, displayCurrency, cart, cartFormats, cartInitializing, cartLoadError, refreshCart, isHydrated } = useGlobalContext();
   const { ask: confirmFormatChange, confirmation: formatConfirmation } = useFormatConfirmation();
   const cartCount = cart.reduce((sum, item) => sum + (item.quantity ?? 1), 0);
   const book = initialBook;
@@ -600,6 +600,22 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
   const isMobile = windowWidth < 768;
   const previewShareImageUrl = previewPublicShareImageUrl || previewUrl || previewPages[0] || resolvedBook?.coverUrl || null;
 
+  // Keep the last confirmed edition when Mini Cart removes the attached line.
+  // A slow first cart read may arrive with an older value. Transfer a local
+  // pick to the shared writer before painting that row or issuing another PATCH.
+  const adoptCartSelection = useCallback(() => {
+    if (!cartBook || cartInitializing || purchaseConfigurationDrainPromiseRef.current) return;
+    const pending = queuedPurchaseBookTypeRef.current;
+    if (pending) {
+      editionDelay.cancel();
+      queuedPurchaseBookTypeRef.current = null;
+      cartFormats.choose(cartBook, pending);
+    } else if (!cartFormatBusy && bookType !== purchaseBookType) {
+      setBookType(purchaseBookType);
+    }
+  }, [bookType, cartBook, cartFormatBusy, cartFormats, cartInitializing, editionDelay, purchaseBookType, setBookType]);
+  useLayoutEffect(adoptCartSelection, [adoptCartSelection]);
+
   useEffect(() => {
     purchaseBookTypeRef.current = purchaseBookType;
     if (!purchaseConfigurationDrainPromiseRef.current && !queuedPurchaseBookTypeRef.current) {
@@ -734,7 +750,7 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
   const hasTerminalPreviewFailure = previewPhase === 'failed'
     || previewPhase === 'partial_failed'
     || previewPhase === 'cancelled';
-  const canConfigurePurchase = hasPurchaseIdentity
+  const canConfigurePurchase = hasPurchaseIdentity && !cartInitializing
     && previewAccessState !== 'unavailable'
     && !hasTerminalPreviewFailure;
   const canAddToCart = stageCanAddToCart && canConfigurePurchase && Boolean(currentPackagePrice);
@@ -1934,11 +1950,11 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
   }, [drainEditionConfigurationQueue]);
 
   useEffect(() => {
-    if (creationId && previewJobId && queuedPurchaseBookTypeRef.current) {
+    if (!cartInitializing && !cartBook && creationId && previewJobId && queuedPurchaseBookTypeRef.current) {
       editionDelay.cancel();
       void flushEditionConfiguration();
     }
-  }, [creationId, previewJobId, flushEditionConfiguration, editionDelay]);
+  }, [cartInitializing, cartBook, creationId, previewJobId, flushEditionConfiguration, editionDelay]);
 
   const handleEditionChange = useCallback((nextPackageType: PurchasePackageType) => {
     if (versionSelectionAbortRef.current || isSwitchingPreviewVersion || previewAccessState === 'unavailable' || hasTerminalPreviewFailure) return Promise.resolve();
@@ -1951,11 +1967,18 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
 
     if (previewActionInFlightRef.current || checkoutInFlightRef.current || addToCartPromiseRef.current) return Promise.resolve();
     if (nextPackageType === 'digital') setIsMessageEditorOpen(false);
-    if (cartBook) {
+    if (cartBook && !cartInitializing) {
       editionDelay.cancel();
       queuedPurchaseBookTypeRef.current = null;
       editionSelectionRevisionRef.current += 1;
       setEditionError(null);
+      const inFlight = purchaseConfigurationDrainPromiseRef.current;
+      if (inFlight) {
+        const revision = editionSelectionRevisionRef.current;
+        return inFlight.then(() => {
+          if (revision === editionSelectionRevisionRef.current) cartFormats.choose(cartBook, nextPackageType);
+        });
+      }
       cartFormats.choose(cartBook, nextPackageType);
       return Promise.resolve();
     }
@@ -1967,7 +1990,7 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
 
     // Before identity arrival, keep the latest choice locally. The identity
     // effect drains this same queue once; no provisional request is sent.
-    if (!creationIdRef.current || !previewJobIdRef.current) return Promise.resolve();
+    if (cartInitializing || !creationIdRef.current || !previewJobIdRef.current) return Promise.resolve();
     if (!purchaseConfigurationDrainPromiseRef.current && nextPackageType === confirmedPurchaseBookTypeRef.current) {
       editionDelay.cancel();
       queuedPurchaseBookTypeRef.current = null;
@@ -1975,7 +1998,7 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
       editionDelay.schedule(() => { void flushEditionConfiguration(); });
     }
     return Promise.resolve();
-  }, [cartBook, cartFormats, editionDelay, flushEditionConfiguration, hasTerminalPreviewFailure, isSwitchingPreviewVersion, previewAccessState, setBookType]);
+  }, [cartInitializing, cartBook, cartFormats, editionDelay, flushEditionConfiguration, hasTerminalPreviewFailure, isSwitchingPreviewVersion, previewAccessState, setBookType]);
 
   const handleSelectPhotoVersion = useCallback(async (version: PreviewVariantView) => {
     if (versionSelectionAbortRef.current || isPreviewVariantBusy
@@ -3011,7 +3034,7 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
                     cap={restoredPreviewGroup.group?.changeCap ?? PREVIEW_VARIANT_SESSION_CAP}
                     changeCount={Math.max(previewVariantSessionCount, restoredPreviewGroup.group?.changeCount ?? 0)}
                     waiting={isPreviewCoverPending} changing={isSwitchingPreviewVersion || isPreviewVariantBusy}
-                    disabled={Boolean(previewError) || isPreviewCoverPending || isPreviewVariantBusy || isSavingEdition || cartFormatBusy || isSwitchingPreviewVersion || !restoredPreviewGroup.ready}
+                    disabled={Boolean(previewError) || isPreviewCoverPending || isPreviewVariantBusy || isSavingEdition || cartInitializing || cartFormatBusy || isSwitchingPreviewVersion || !restoredPreviewGroup.ready}
                     error={previewVariantError ?? (variantPhotoInspection.status === 'failed'
                       ? t('personalize.photoCheck.' + variantPhotoInspection.reason) : restoredPreviewGroup.error)}
                     onRetry={variantPhotoInspection.status === 'failed' && variantPhotoInspection.reason === 'technical'

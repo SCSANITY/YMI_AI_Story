@@ -209,8 +209,8 @@ test('changed Catalog prices render consistently in card,C,Preview,dialog,cart,c
  }
 })
 
-test('GlobalContext exposes cart and checkout load errors,clears them on a valid server price,and never uses stored/display fallback',async()=>{
- let cursor=0,context,fail=true
+function cartProvider(fetch) {
+ let cursor=0,context
  const cells=[],fixture=cartHarness().item
  const react={
   createContext:()=>({Provider:props=>{context=props.value;return null}}),useContext(){},
@@ -219,8 +219,47 @@ test('GlobalContext exposes cart and checkout load errors,clears them on a valid
  }
  const provider=loadUi('contexts/GlobalContext.tsx',{
   react:{__esModule:true,default:react,...react},'@/lib/supabase':{supabase:{}},'@/components/Button':{Button:'button'},'@/app/actions/auth':{},
- },{...globals,fetch:async()=>fail?new Response('{}',{status:503}):Response.json({items:[{...fixture,unit_price_usd:123}]})}).GlobalProvider
+ },{...globals,fetch}).GlobalProvider
  const render=()=>{cursor=0;provider({children:null,suspendAuthSync:true});return context}
+ return {render,fixture}
+}
+
+test('late quantity and start receipts keep the new price while binding the correct order',async()=>{
+ for(const action of ['updateCartQuantity','updateCheckoutQuantity']){
+  let payload,finish
+  const {fixture,render}=cartProvider(async (_url,init)=>{
+   if(init?.method==='PATCH') return new Promise(resolve=>{finish=()=>resolve(Response.json({priceAtPurchase:89}))})
+   return Response.json({items:[payload]})
+  })
+  payload={...fixture,unit_price_usd:89}
+  await render().refreshCart()
+  render().hydrateCheckoutItems([payload])
+  const old=render()
+  const pending=old[action](fixture.cart_item_id,3)
+  payload={...fixture,package_type:'basic',unit_price_usd:39,quantity:3}
+  await render().refreshCart()
+  finish();assert.equal(await pending,true)
+  const check=()=>{
+   const current=render()
+   for(const line of [current.cart[0],current.checkoutItems[0]]){
+    assert.equal(line.personalization.bookType,'basic')
+    assert.equal(line.priceAtPurchase,39)
+    assert.equal(line.quantity,3)
+   }
+  }
+  check()
+  old.reconcileCartItemPrices([{cartItemId:fixture.cart_item_id,packageType:'supreme',priceAtPurchase:89}],'bound')
+  check()
+  assert.equal(render().cart[0].orderId,'bound')
+  old.reconcileCartItemPrices([{cartItemId:fixture.cart_item_id,packageType:'basic',priceAtPurchase:41}],'bound')
+  assert.equal(render().checkoutItems[0].priceAtPurchase,41)
+ }
+})
+
+test('GlobalContext exposes cart and checkout load errors,clears them on a valid server price,and never uses stored/display fallback',async()=>{
+ let fail=true,context
+ const {render:draw,fixture}=cartProvider(async()=>fail?new Response('{}',{status:503}):Response.json({items:[{...fixture,unit_price_usd:123}]}))
+ const render=()=>context=draw()
  await render().refreshCart();assert.match(render().cartLoadError,/current book prices/);assert.equal(context.cart.length,0)
  fail=false;await context.refreshCart();assert.equal(render().cartLoadError,null);assert.equal(context.cart[0].priceAtPurchase,123)
  context.hydrateCheckoutItems([{...fixture,unit_price_usd:undefined}]);assert.match(render().checkoutLoadError,/current book prices/);assert.equal(context.checkoutItems.length,0)
@@ -230,7 +269,7 @@ test('GlobalContext exposes cart and checkout load errors,clears them on a valid
  const checkout=readFileSync(new URL('../app/checkout/page.tsx',import.meta.url),'utf8')
  // New-order item hydration keeps its loud price error; returning orders now
  // hydrate the complete order/items together and expose a retryable restore error.
- assert.equal(checkout.match(/\.catch\(\(\) => hydrateCheckoutItems\(null\)\)/g)?.length,1)
+ assert.equal(checkout.match(/\.catch\(\(\) => \{ if \(!cancelled\) hydrateCheckoutItems\(null\); \}\)/g)?.length,1)
  assert.match(checkout,/const itemsResponsePromise = fetch\(`\/api\/cart\?orderId=[\s\S]*?fetch\(`\/api\/orders\/[\s\S]*?await itemsResponsePromise/)
  assert.match(checkout,/if \(orderRestoreError\) return \(\s*<div role="alert"/)
 })

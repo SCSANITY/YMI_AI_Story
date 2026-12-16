@@ -1,4 +1,4 @@
-import type { CartItem } from '@/types'
+import type { CartItem, BookPackagePrice } from '@/types'
 import { normalizePurchasePackageType, type PurchasePackageType as Format } from '@/lib/purchase-configuration'
 import { LatestFormat } from '@/lib/latest-format'
 import { PurchaseConfigurationRequestError, savePurchaseConfiguration } from '@/services/purchaseConfiguration'
@@ -14,6 +14,8 @@ type Effects = {
 type Change = {
   base: CartItem
   target: Format
+  quote: BookPackagePrice
+  initialFormat: Format
   delay: LatestFormat
   ready: boolean
   saving: boolean
@@ -45,6 +47,8 @@ export class CartFormatSaves {
 
   get epoch() { return this.revision }
   get saving() { return this.pending.size > 0 }
+  // Dedication reads change only once, after the final physical/PDF choice.
+  initialFormat(item: CartItem) { return this.pending.get(item.id)?.initialFormat ?? typeOf(item) }
   busy(id: string) { return this.pending.has(id) }
   issue(id: string) { return this.issues.get(id) }
   blocked(id: string) { return this.busy(id) || this.issues.has(id) }
@@ -71,15 +75,14 @@ export class CartFormatSaves {
   display(item: CartItem) {
     const task = this.pending.get(item.id)
     if (!task || task.base.creationId !== item.creationId) return item
-    const price = task.base.book.packagePricing?.[task.target]
-    return price ? applyCartFormat(item, task.target, price.effectivePriceUsd) : item
+    return applyCartFormat(item, task.target, task.quote.effectivePriceUsd)
   }
 
   choose(item: CartItem, target: Format) {
     if (this.closed || this.confirming || this.issue(item.id)?.reload) return
     let task = this.pending.get(item.id)
     const base = task?.base ?? item
-    const price = base.book.packagePricing?.[target]
+    const price = item.book.packagePricing?.[target]
     if (!typeOf(base) || !base.creationId || !base.personalization?.previewJobId ||
         !price || !(price.effectivePriceUsd > 0) || !Number.isSafeInteger(price.version) ||
         (task ? task.target : typeOf(item)) === target) return
@@ -87,10 +90,11 @@ export class CartFormatSaves {
     if (!task) {
       let resolve!: (ok: boolean) => void
       const done = new Promise<boolean>(ok => { resolve = ok })
-      task = {base, target, delay: new LatestFormat(), ready:false, saving:false, done, resolve}
+      task = {base, target, initialFormat: typeOf(base)!, quote: price, delay: new LatestFormat(), ready:false, saving:false, done, resolve}
       this.pending.set(item.id, task)
     }
     task.target = target
+    task.quote = price
     task.ready = false
     task.delay.cancel()
     if (!task.saving && target === typeOf(task.base)) {
@@ -161,7 +165,7 @@ export class CartFormatSaves {
   private async write(task: Change) {
     const {base, target} = task
     const expected = typeOf(base)!
-    const price = base.book.packagePricing![target]!
+    const price = task.quote
     const current = () => !this.closed && this.pending.get(base.id) === task
     const commit = (row: CartItem) => {
       task.base = row
@@ -218,6 +222,17 @@ export class CartFormatSaves {
         this.finish(task, false, {message: 'Couldn’t verify this book. Reload your cart before continuing.', reload:true})
         return
       }
+      // A lost acknowledgement can be followed by a newer pick. Never
+      // silently adopt a new quote for that pick from the recovery GET.
+      const desired = row.book.packagePricing?.[task.target]
+      if (desired?.version !== task.quote.version ||
+          desired.effectivePriceUsd !== task.quote.effectivePriceUsd ||
+          group(row) !== group(base) || row.quantity !== base.quantity) {
+        this.revision++
+        this.effects.commit(row)
+        this.finish(task, false, {message:'This book changed. Review its current format and price.'})
+        return
+      }
       const latest = row.book.packagePricing?.[target]
       const sameQuote = latest?.version === price.version && latest.effectivePriceUsd === price.effectivePriceUsd
       const refused = denied && denied.status < 500
@@ -231,7 +246,7 @@ export class CartFormatSaves {
         this.finish(task, false, {message:'Saving timed out. Reload your cart to check the latest format.', reload:true})
         return
       }
-      if (!refused && sameQuote && typeOf(row) === expected && group(row) === group(base)) {
+      if (!refused && sameQuote && typeOf(row) === expected) {
         task.base = row
         if (task.target !== target) {
           if (task.target === expected) this.finish(task, true)

@@ -204,6 +204,7 @@ export const GlobalProvider: React.FC<{
   const [isHydrated, setIsHydrated] = useState(false);
   const [isAuthResolved, setIsAuthResolved] = useState(false);
   const [readIdentity, setReadIdentity] = useState<ReadIdentity | null>(null);
+  const [cartIdentity, setCartIdentity] = useState<ReadIdentity | null>(null);
 
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
   const [loginModalMode, setLoginModalMode] = useState<'login' | 'signup'>('login');
@@ -377,7 +378,7 @@ export const GlobalProvider: React.FC<{
     commit: row => {
       const replace = (items: CartItem[]) => items.map(item =>
         item.id === row.id && item.creationId === row.creationId
-          ? { ...row, quantity: item.quantity } : item);
+          ? { ...row, quantity: item.quantity, orderId: row.orderId ?? item.orderId } : item);
       setCart(replace);
       setCheckoutItems(replace);
     },
@@ -443,9 +444,11 @@ export const GlobalProvider: React.FC<{
     let isActive = true;
 
     const epoch = cartFormats.epoch;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
     const loadCartFromDb = async () => {
       try {
-        const items = await readCartFromDb();
+        const items = await readCartFromDb(controller.signal);
         if (!isActive || epoch !== cartFormats.epoch) return;
         setCart(items);
         setCartLoadError(null);
@@ -453,6 +456,9 @@ export const GlobalProvider: React.FC<{
         if (!isActive || epoch !== cartFormats.epoch) return;
         setCart([]);
         setCartLoadError(CART_PRICE_LOAD_ERROR);
+      } finally {
+        clearTimeout(timer);
+        if (isActive) setCartIdentity(readIdentity);
       }
     };
 
@@ -460,6 +466,8 @@ export const GlobalProvider: React.FC<{
 
     return () => {
       isActive = false;
+      clearTimeout(timer);
+      controller.abort();
     };
   }, [readCartFromDb, readIdentity, customerMergeFailed, cartFormats]);
 
@@ -1105,6 +1113,7 @@ export const GlobalProvider: React.FC<{
   const updateCartQuantity = useCallback(async (itemId: string, quantity: number) => {
     if (cartFormats.busy(itemId)) return false;
     const safeQuantity = Number.isFinite(quantity) && quantity > 0 ? Math.floor(quantity) : 1;
+    const expectedFormat = cart.find(row => row.id === itemId)?.personalization?.bookType;
     let previousCart: CartItem[] | null = null;
     let previousCheckoutItems: CartItem[] | null = null;
     setCart(prev => {
@@ -1135,7 +1144,7 @@ export const GlobalProvider: React.FC<{
         credentials: 'include',
         body: JSON.stringify({
           cartItemId: itemId,
-          expectedFormat: cart.find(row => row.id === itemId)?.personalization?.bookType,
+          expectedFormat,
           quantity: safeQuantity,
           customerId: user?.customerId ?? null,
         }),
@@ -1147,8 +1156,10 @@ export const GlobalProvider: React.FC<{
       const data = await response.json().catch(() => null)
       const authoritativePrice = Number(data?.priceAtPurchase)
       if (Number.isFinite(authoritativePrice) && authoritativePrice > 0) {
-        setCart(prev => prev.map(item => item.id === itemId ? { ...item, priceAtPurchase: authoritativePrice } : item))
-        setCheckoutItems(prev => prev.map(item => item.id === itemId ? { ...item, priceAtPurchase: authoritativePrice } : item))
+        const applyPrice = (item: CartItem) => item.id === itemId && item.personalization?.bookType === expectedFormat
+          ? { ...item, priceAtPurchase: authoritativePrice } : item
+        setCart(prev => prev.map(applyPrice))
+        setCheckoutItems(prev => prev.map(applyPrice))
       }
       return true;
     } catch (error) {
@@ -1160,6 +1171,7 @@ export const GlobalProvider: React.FC<{
 
   const updateCheckoutQuantity = useCallback((itemId: string, quantity: number) => {
     if (cartFormats.busy(itemId)) return Promise.resolve(false);
+    const expectedFormat = checkoutItems.find(row => row.id === itemId)?.personalization?.bookType;
     const safeQuantity = Number.isFinite(quantity) && quantity > 0 ? Math.floor(quantity) : 1;
     return fetch('/api/cart', {
       method: 'PATCH',
@@ -1167,7 +1179,7 @@ export const GlobalProvider: React.FC<{
       credentials: 'include',
       body: JSON.stringify({
         cartItemId: itemId,
-        expectedFormat: checkoutItems.find(row => row.id === itemId)?.personalization?.bookType,
+        expectedFormat,
         quantity: safeQuantity,
         customerId: user?.customerId ?? null,
       }),
@@ -1178,7 +1190,7 @@ export const GlobalProvider: React.FC<{
       const updateItem = (item: CartItem) => item.id === itemId ? {
         ...item,
         quantity: safeQuantity,
-        ...(Number.isFinite(authoritativePrice) && authoritativePrice > 0 ? { priceAtPurchase: authoritativePrice } : {}),
+        ...(item.personalization?.bookType === expectedFormat && Number.isFinite(authoritativePrice) && authoritativePrice > 0 ? { priceAtPurchase: authoritativePrice } : {}),
       } : item;
       setCart(prev => prev.map(updateItem));
       setCheckoutItems(prev => prev.map(updateItem));
@@ -1280,17 +1292,21 @@ export const GlobalProvider: React.FC<{
     }
   }, [mapCartItems]);
 
-  const reconcileCartItemPrices = useCallback((pricedItems: Array<{ cartItemId: string; priceAtPurchase: number }>, orderId?: string) => {
+  const reconcileCartItemPrices = useCallback((pricedItems: Array<{ cartItemId: string; priceAtPurchase: number; packageType: string }>, orderId?: string) => {
     const prices = new Map(
       pricedItems
         .filter((item) => item?.cartItemId && Number.isFinite(item.priceAtPurchase) && item.priceAtPurchase > 0)
-        .map((item) => [item.cartItemId, item.priceAtPurchase])
+        .map((item) => [item.cartItemId, item])
     )
     if (!prices.size) return
 
     const applyPrices = (items: CartItem[]) => items.map((item) => {
-      const priceAtPurchase = prices.get(item.id)
-      return priceAtPurchase ? { ...item, priceAtPurchase, orderId: orderId || item.orderId } : item
+      const receipt = prices.get(item.id)
+      if (!receipt || (orderId && item.orderId && item.orderId !== orderId)) return item
+      // A late start receipt can bind the order, never price a different edition.
+      const sameFormat = receipt.packageType === item.personalization?.bookType
+      return { ...item, orderId: orderId || item.orderId,
+        priceAtPurchase: sameFormat ? receipt.priceAtPurchase : item.priceAtPurchase }
     })
     setCart(applyPrices)
     setCheckoutItems(applyPrices)
@@ -1405,6 +1421,7 @@ export const GlobalProvider: React.FC<{
     displayCurrency,
     displayRegion,
     cart: visibleCart,
+    cartInitializing: !isAuthResolved || (!customerMergeFailed && readIdentity !== cartIdentity),
     cartFormats,
     cartLoadError,
     checkoutLoadError,
@@ -1455,6 +1472,7 @@ export const GlobalProvider: React.FC<{
     displayCurrency,
     displayRegion,
     visibleCart,
+    cartIdentity,
     cartFormats,
     cartLoadError,
     checkoutLoadError,

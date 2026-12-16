@@ -165,3 +165,30 @@ test('one embedded lock read handles cart-only, unpaid, paid and missing order r
     assert.equal(reads,1)
   }
 })
+
+test('a lost first receipt cannot silently reprice the latest queued choice or move it into checkout',async()=>{
+  for (const saved of [false,true]) {
+    const h=harness(),{a,calls,saves,commits}=h
+    saves.choose(a,'digital')
+    const first=saves.flush([a])
+    saves.choose(saves.display(a),'supreme')
+    const checkout=saves.flush([saves.display(a)])
+    const pricing={...a.book.packagePricing,supreme:{version:5,effectivePriceUsd:99}}
+    h.setRows([{...a,book:{packagePricing:pricing},priceAtPurchase:saved?19:49,
+      personalization:{...a.personalization,bookType:saved?'digital':'basic'}}])
+    calls[0].respond({},503)
+    assert.equal(await first,false);assert.equal(await checkout,false)
+    assert.equal(calls.length,1)
+    assert.equal(commits[0].priceAtPurchase,saved?19:49)
+    assert.equal(saves.issue(a.id).retry,undefined)
+    assert.equal(saves.blocked(a.id),true)
+  }
+})
+test('dedication lookup membership remains stable until a format is confirmed',async()=>{
+  const {a,saves,calls,commits}=harness()
+  saves.choose(a,'digital')
+  assert.equal(saves.initialFormat(saves.display(a)),'basic')
+  const pending=saves.flush([a])
+  calls[0].respond();await pending
+  assert.equal(saves.initialFormat(commits[0]),'digital')
+})

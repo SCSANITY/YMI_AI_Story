@@ -10,7 +10,7 @@ function harness() {
   let stateIndex = 0, cleanup
   const states = [], prepared = [], navigations = []
   const context = {
-    cart: [], isHydrated: false, displayCurrency: 'USD', cartFormats: { flush: async () => true },
+    cart: [], isHydrated: false, displayCurrency: 'USD', cartFormats: { initialFormat: item => item.personalization?.bookType, flush: async () => true },
     prepareCheckout: items => prepared.push(items.map(item => item.id)),
   }
   const jsx = (type, props) => ({ type, props })
