@@ -1458,3 +1458,34 @@ test('cold checkout can return added books in batches ending at the original ids
   assert.equal(h.node('payment').props.canPay,true)
   h.runtime.unmount()
 })
+
+test('cold checkout waits for matching rows when the new URL arrives first',async()=>{
+  for(const next of [['line-1','line-2','line-3'],['line-2'],['line-3','line-4'],['line-1','line-2']]){
+    const original=deferred()
+    let calls=0
+    const h=await slowReturns({search:'?ids=line-1,line-2',draft:address,
+      onStart:()=>++calls===1?original.promise:Response.json({orderId:'fresh',items:[]})})
+    const removed=removeLine(h,'line-2')
+    await h.runtime.flush()
+    h.pay()
+    await h.runtime.flush()
+    if(next.join(',')==='line-1,line-2'){
+      h.runtime.window.location.search='?ids=line-3'
+      await h.runtime.flush()
+      h.context.checkoutItems=returnRows(3)
+    }
+    h.runtime.window.location.search='?ids='+next.join(',')
+    await h.runtime.flush()
+    assert.equal(await removed,false)
+    assert.equal(calls,1,'must not restart with stale lines for '+next.join(','))
+    h.context.checkoutItems=returnRows(4).filter(row=>next.includes(row.id))
+    await settleCheckout(h)
+    original.resolve(Response.json({orderId:'old',items:[]}))
+    await settleCheckout(h)
+    assert.deepEqual(h.requests('orders/start').map(c=>c.body.items.map(i=>i.cartItemId)),[['line-1','line-2'],next])
+    assert.deepEqual(h.requests('checkout/quote').map(c=>[c.body.orderId,c.body.expectedBooks.map(i=>i.id)]),[['fresh',next]])
+    assert.equal(h.requests('orders/cancel').length,0)
+    assert.equal(h.requests('checkout/session').length,0)
+    h.runtime.unmount()
+  }
+})

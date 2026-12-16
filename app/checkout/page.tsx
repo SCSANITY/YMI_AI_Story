@@ -338,7 +338,7 @@ function CheckoutPageContent() {
   const checkoutVisit = useRef(0);
   const leavingCheckout = useRef(false);
   const selectedKey = selectedIdsFromQuery.join(',');
-  const [entrySelection] = useState(selectedKey);
+  const reselected = useRef(false);
   // restoreKey follows external orders. The initial /orders/start receipt
   // merely binds this visit and must not cancel a return already on screen.
   const removalScope = useMemo(() => ({ cartFormats, restoreKey, customerId: sessionUser?.customerId }),
@@ -374,6 +374,7 @@ function CheckoutPageContent() {
     };
   }, [endVisit]);
   useLayoutEffect(() => {
+    if (lastSelection.current !== selectedKey) reselected.current = true;
     if (lastScope.current !== removalScope) {
       lastScope.current = removalScope;
       lastSelection.current = selectedKey;
@@ -1324,15 +1325,14 @@ function CheckoutPageContent() {
     return confirmedOrder;
   }, [sessionUser?.customerId, checkoutContactEmail, reconcileCartItemPrices, guardMergeHealthy, applyDiscountSummary]);
 
-  // Both the initial effect and a very early Remove share one request for
-  // the original rows, even when the projected list has already become empty.
   // History may still list a book removed in Cart, or omit an earlier addition.
-  // Protect an in-place navigation from submitting the previous visit's rows.
-  const selectionMismatch = selectedKey !== entrySelection && selectedIdsFromQuery.length > 0 &&
-    checkoutItems.some(item => !selectedIdsFromQuery.includes(item.id));
+  // After an in-place change, wait for the whole new selection in either direction.
+  const selectionMismatch = selectedIdsFromQuery.length > 0 &&
+    (checkoutItems.length !== selectedIdsFromQuery.length ||
+      checkoutItems.some(item => !selectedIdsFromQuery.includes(item.id)));
   const initializeCheckout = useCallback(() => {
-    // On navigation Next can deliver the new URL before the previous rows leave.
-    if (selectionMismatch) return Promise.resolve(null);
+    if (reselected.current && selectionMismatch) return Promise.resolve(null);
+    // The first effect and early edits share the original (unprojected) rows.
     if (checkoutInitRef.current) return checkoutInitRef.current;
     const visit = checkoutVisit.current;
     const receipt = startCheckoutForItems(checkoutItems, visit, null).catch(() => null).then(id => {
