@@ -246,7 +246,7 @@ function CheckoutPageContent() {
   const [isUpdatingItems, setIsUpdatingItems] = useState(false);
   const updatingItemsRef = useRef(false);
   const trackedCheckoutOrderIdsRef = useRef<Set<string>>(new Set());
-  const isPlacingOrderRef = useRef(false);
+  const isPlacingOrderRef = useRef<symbol | null>(null);
   const [isPlacingOrder, setIsPlacingOrder] = useState(false);
   const stripeCheckoutEnabled = Boolean(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY);
   const resolveCheckoutItemCoverUrl = resolveCartItemPreviewCover;
@@ -349,7 +349,7 @@ function CheckoutPageContent() {
     ownSelections.current = [];
     stopContinuation();
     if (isPlacingOrderRef.current) {
-      isPlacingOrderRef.current = false;
+      isPlacingOrderRef.current = null;
       setIsPlacingOrder(false);
     }
     if (returns.current) {
@@ -820,7 +820,7 @@ function CheckoutPageContent() {
   useEffect(() => {
     const handlePageShow = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
-      isPlacingOrderRef.current = false;
+      isPlacingOrderRef.current = null;
       setIsPlacingOrder(false);
       // bfcache restores React too; explicitly reload the saved order once.
       setPaymentResumeDismissed(false);
@@ -1092,14 +1092,23 @@ function CheckoutPageContent() {
   const startStripeHostedCheckout = async (mode: 'guest' | 'auth') => {
     if (!checkoutStateReady || isApplyingDiscount || !orderId || !paymentQuote || !quoteKey) {
       setFormError(t('checkout.orderNotReadyError'));
-      isPlacingOrderRef.current = false;
+      isPlacingOrderRef.current = null;
       setIsPlacingOrder(false);
       return;
     }
 
     const visit = checkoutVisit.current;
     const { pathname, search } = window.location;
-    const stillHere = () => visit === checkoutVisit.current && pathname === window.location.pathname && search === window.location.search;
+    const attempt = isPlacingOrderRef.current;
+    const acceptResponse = () => {
+      if (visit !== checkoutVisit.current || attempt !== isPlacingOrderRef.current) return false;
+      if (pathname === window.location.pathname && search === window.location.search && quoteKeyRef.current === quoteKey) return true;
+      // Back to address removes only ?step. Release this request's lock even
+      // though the customer stayed on this order and the reply is obsolete.
+      isPlacingOrderRef.current = null;
+      setIsPlacingOrder(false);
+      return false;
+    };
     setIsPlacingOrder(true);
     setFormError('');
     const payload = {
@@ -1131,22 +1140,17 @@ function CheckoutPageContent() {
       });
 
       const data = await response.json();
-      if (!stillHere()) return;
-      if (quoteKeyRef.current !== quoteKey) {
-        isPlacingOrderRef.current = false;
-        setIsPlacingOrder(false);
-        return;
-      }
+      if (!acceptResponse()) return;
       if (response.status === 409 && data?.code === 'checkout_quote_changed' &&
         data.quote?.currency === paymentQuote.currency && Number.isSafeInteger(data.quote.totalMinor)) {
         setQuoteState({ key: quoteKey, quote: data.quote, changed: true });
-        isPlacingOrderRef.current = false;
+        isPlacingOrderRef.current = null;
         setIsPlacingOrder(false);
         return;
       }
       if (!response.ok || !data?.url) {
         setFormError(data?.error || t('checkout.stripeStartError'));
-        isPlacingOrderRef.current = false;
+        isPlacingOrderRef.current = null;
         setIsPlacingOrder(false);
         return;
       }
@@ -1176,9 +1180,9 @@ function CheckoutPageContent() {
       window.history.replaceState(window.history.state, '', returnUrl.pathname + returnUrl.search + returnUrl.hash);
       window.location.assign(data.url);
     } catch {
-      if (!stillHere()) return;
+      if (!acceptResponse()) return;
       setFormError(t('checkout.stripeStartError'));
-      isPlacingOrderRef.current = false;
+      isPlacingOrderRef.current = null;
       setIsPlacingOrder(false);
     }
   };
@@ -1234,10 +1238,10 @@ function CheckoutPageContent() {
 
     const effectiveIdentityMode: 'guest' | 'auth' = sessionUser?.email ? 'auth' : 'guest';
 
-    isPlacingOrderRef.current = true;
+    isPlacingOrderRef.current = Symbol('checkout payment');
     if (!stripeCheckoutEnabled) {
       setFormError(t('checkout.stripeStartError'));
-      isPlacingOrderRef.current = false;
+      isPlacingOrderRef.current = null;
       return;
     }
     void startStripeHostedCheckout(effectiveIdentityMode);

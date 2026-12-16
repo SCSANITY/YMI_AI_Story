@@ -1185,3 +1185,63 @@ test('each confirmed batch updates ids and selected rows before continuing, incl
     }
   }
 })
+
+test('Back to address discards a pending session and releases only its own payment lock',async()=>{
+  for(const kind of ['ok','conflict','network']){
+    const gate=deferred(),next=deferred()
+    let attempt=0
+    const h=await slowReturns({onPayment:async()=>{
+      if(++attempt>1)return next.promise
+      await gate.promise
+      if(kind==='network')throw Error('Offline')
+      if(kind==='conflict')return Response.json({error:'old conflict'},{status:409})
+      return Response.json({url:'https://checkout.example.test/old'})
+    }})
+    const saved=h.node('items').props.onRemoveItem('line-1')
+    await h.runtime.flush()
+    h.pay()
+    await h.runtime.flush()
+    await h.save()
+    assert.equal(await saved,true)
+    assert.equal(attempt,1)
+    uiNodes(h.runtime.tree).find(n=>n.type==='button'&&uiText(n)==='checkout.backToAddress').props.onClick()
+    await h.runtime.flush()
+    gate.resolve()
+    await settleCheckout(h)
+    assert.equal(h.node('payment').props.isPlacingOrder,false,kind)
+    assert.equal(h.node('payment').props.formError,'')
+    assert.deepEqual(h.runtime.navigations,[])
+    assert.equal(new URLSearchParams(h.runtime.window.location.search).has('step'),false)
+    h.node('address-form').props.onFormChange({firstName:'Updated'})
+    await settleCheckout(h)
+    h.pay()
+    await h.runtime.flush()
+    assert.equal(attempt,2)
+    next.resolve(Response.json({url:'https://checkout.example.test/new'}))
+    await h.runtime.flush()
+    assert.deepEqual(h.runtime.navigations,['https://checkout.example.test/new'])
+    h.runtime.unmount()
+  }
+})
+
+test('a stale session response cannot unlock an in-flight payment on the next visit',async()=>{
+  const first=deferred(),second=deferred()
+  let n=0
+  const h=await slowReturns({onPayment:()=>++n===1?first.promise:second.promise})
+  h.pay()
+  await h.runtime.flush()
+  h.runtime.window.dispatch('pagehide')
+  h.runtime.window.dispatch('pageshow',{persisted:true})
+  await settleCheckout(h)
+  h.pay()
+  await h.runtime.flush()
+  assert.equal(n,2)
+  first.resolve(Response.json({url:'https://checkout.example.test/old'}))
+  await h.runtime.flush()
+  assert.equal(h.node('payment').props.isPlacingOrder,true)
+  assert.deepEqual(h.runtime.navigations,[])
+  second.resolve(Response.json({url:'https://checkout.example.test/new'}))
+  await h.runtime.flush()
+  assert.deepEqual(h.runtime.navigations,['https://checkout.example.test/new'])
+  h.runtime.unmount()
+})
