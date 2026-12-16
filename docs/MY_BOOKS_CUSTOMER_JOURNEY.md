@@ -25,7 +25,8 @@ documentation.
   There is no purchased-origin variant or return-history stack.
 - **Add to Cart** keeps the customer on My Books and gives explicit success or
   failure feedback. Success includes a View Cart action.
-- **Buy Now** starts a one-copy order and enters Checkout directly. The action
+- **Buy Now** starts a one-copy order and enters Checkout directly when the
+  Creation has no active Cart or unpaid order line. The action
   stays locked during navigation so rapid repeated clicks cannot create
   duplicate pending orders.
 - Optional dedication reads (including loading or failure) never gate Buy Now.
@@ -45,14 +46,18 @@ documentation.
   partial, or filename-inferred Final assets fail visibly.
 - Reader pages use bounded Previous/Next buttons and preload only the current
   and adjacent spreads.
-- **Buy Again** starts a new one-copy order for the owned creation and goes
-  directly to Checkout. It never calls the add-to-cart action, never increments
+- **Buy Again** starts a new one-copy order and goes directly to Checkout
+  when the owned Creation has no active line. It never calls the add-to-cart action, never increments
   a lingering cart quantity, and ignores rapid duplicate clicks while the
   checkout transition is in flight.
 - Back always returns to the Purchased shelf.
 
 ## Commerce and failure invariants
 
+- If either purchase action finds this Creation in Cart or in an unpaid order,
+  it refreshes Cart and opens `/cart` to let the customer check the existing
+  format and quantity. A concurrent first purchase follows the same path.
+  The rejected attempt leaves no extra line or empty order.
 - Existing paid-order records are not modified by Buy Again.
 - Both purchase actions use the Creation's saved edition and any draft message
   or recording. They do not copy the latest paid-line materials back into the
