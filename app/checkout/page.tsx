@@ -3,12 +3,13 @@
 import { Suspense, useEffect, useMemo, useRef, useState, useCallback, useLayoutEffect } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ChevronLeft } from 'lucide-react';
+import { ChevronLeft, LoaderCircle } from 'lucide-react';
 import { useGlobalContext } from '@/contexts/GlobalContext';
 import { cartItemUnitPrice, hasCartItemPrice, CART_PRICE_LOAD_ERROR } from '@/lib/cart-price';
 import { AddressFormSection } from './AddressFormSection';
 import { CheckoutContactSection } from './CheckoutContactSection';
 import { useRemovalConfirmation } from '@/components/cart/BookRemoval';
+import { createCheckoutReturns } from '@/lib/checkout-returns';
 import { requestBookRemoval } from '@/lib/book-removal';
 import { CheckoutItemsSection } from './CheckoutItemsSection';
 import { CheckoutSummaryPanel } from './CheckoutSummaryPanel';
@@ -22,6 +23,7 @@ import {
   formatCurrencyAmount,
   formatMajorCurrencyValue,
   fromMinorUnit,
+  toMinorUnit,
   toChargeCurrency,
 } from '@/lib/locale-pricing';
 import { fetchPublishedLegalContentSnapshot } from '@/lib/published-legal-content-client';
@@ -106,8 +108,18 @@ function CheckoutPageContent() {
   const sessionUser = isAuthResolved ? user : null;
 
   const [bookTools, setBookTools] = useState<HTMLDivElement | null>(null);
-  const items = checkoutItems;
-  const remainingCartItems = cart.filter(item => !items.some(current => current.id === item.id));
+  // Keep the confirmed rows in GlobalContext until the server has detached them.
+  const returns = useRef<ReturnType<typeof createCheckoutReturns> | null>(null);
+  const [returnIds, setReturnIds] = useState<string[]>([]);
+  const returning = returnIds.length > 0;
+  const expediteQuote = useRef(false);
+  const [rechecking, setRechecking] = useState(false);
+  const [returnError, setReturnError] = useState('');
+  const [continuation, setContinuation] = useState<{ selection: string; estimate: string; query: string } | null>(null);
+  const stopContinuation = useCallback(() => setContinuation(null), []);
+  const items = useMemo(() => returnIds.length
+    ? checkoutItems.filter(row => !returnIds.includes(row.id)) : checkoutItems, [checkoutItems, returnIds]);
+  const remainingCartItems = returning ? [] : cart.filter(item => !checkoutItems.some(current => current.id === item.id));
   const isMultiOrderCheckout = items.length > 1;
   const priceLoadError = checkoutLoadError || (items.some(item => !hasCartItemPrice(item)) ? CART_PRICE_LOAD_ERROR : null);
   const total = useMemo(
@@ -163,6 +175,8 @@ function CheckoutPageContent() {
   const [isUpdatingQuantity, setIsUpdatingQuantity] = useState(false);
   const handleQuantityChange = useCallback((itemId: string, quantity: number) => {
     if (!guardMergeHealthy() || updatingItemsRef.current || isPlacingOrderRef.current) return;
+    if (returns.current?.has(itemId)) return;
+    stopContinuation();
     pendingQuantities.current += 1;
     setIsUpdatingQuantity(true);
     quantityQueue.current = quantityQueue.current.then(async () => {
@@ -177,7 +191,7 @@ function CheckoutPageContent() {
         setIsUpdatingQuantity(false);
       }
     });
-  }, [guardMergeHealthy, t, updateCheckoutQuantity]);
+  }, [guardMergeHealthy, t, updateCheckoutQuantity, stopContinuation]);
 
   // Focus/visibility return heals a deferred merge once the Stripe session has
   // settled; manual banner Retry, payment-inline retry and these listeners all
@@ -200,8 +214,9 @@ function CheckoutPageContent() {
   const [selectedRewardVoucherId, setSelectedRewardVoucherId] = useState<string | null>(null);
   const [selectedRewardVoucherName, setSelectedRewardVoucherName] = useState<string | null>(null);
   const [productDiscount, setProductDiscount] = useState<OrderDiscountSummary['productDiscount']>(null);
-  const bookGift = productDiscount?.bookPrice;
-  const excludesMultiBook = Boolean(bookGift || productDiscount?.exclusive);
+  // The existing return transaction releases both discount instruments.
+  const bookGift = returning ? undefined : productDiscount?.bookPrice;
+  const excludesMultiBook = !returning && Boolean(bookGift || productDiscount?.exclusive);
   const [discountAmountUsd, setDiscountAmountUsd] = useState(0);
   const [quoteRevision, setQuoteRevision] = useState(0);
   const [shippingDiscountAmountUsd, setShippingDiscountAmountUsd] = useState(0);
@@ -325,8 +340,20 @@ function CheckoutPageContent() {
   const selectedKey = selectedIdsFromQuery.join(',');
   const removalScope = useMemo(() => ({ cartFormats, orderId, restoreKey, selectedKey }), [cartFormats, orderId, restoreKey, selectedKey]);
   const { confirmRemoval, removalDialog } = useRemovalConfirmation('return', removalScope);
-  useLayoutEffect(() => () => { checkoutVisit.current += 1; },
-    [cartFormats, orderId, restoreKey, selectedKey]);
+  useLayoutEffect(() => () => {
+    checkoutVisit.current += 1;
+    if (returns.current) {
+      returns.current.stop();
+      returns.current = null;
+      setReturnIds([]);
+      setRechecking(false);
+      stopContinuation();
+    }
+  }, [removalScope, sessionUser?.customerId, stopContinuation]);
+  useEffect(() => {
+    window.addEventListener('pagehide', stopContinuation);
+    return () => window.removeEventListener('pagehide', stopContinuation);
+  }, [stopContinuation]);
 
   const isOrderRestoring = Boolean(restoreKey && restoredOrder?.key !== restoreKey);
   const orderRestoreError = restoredOrder?.key === restoreKey ? restoredOrder?.error : null;
@@ -398,7 +425,7 @@ function CheckoutPageContent() {
 
   const paymentBusy = isPlacingOrder || isApplyingDiscount || isUpdatingItems || isUpdatingQuantity;
   let discountBlockMessage = '';
-  if (!orderId || !checkoutStateReady || paymentBusy) discountBlockMessage = t('checkout.orderNotReadyError');
+  if (!orderId || !checkoutStateReady || paymentBusy || returning || continuation) discountBlockMessage = t('checkout.orderNotReadyError');
   else if (contactIssue) discountBlockMessage = t('checkout.emailInvalidError');
   else if (!canUseShippingQuote) {
     if (shippingQuote.status === 'loading') discountBlockMessage = t('checkout.discountShippingLoading');
@@ -413,7 +440,7 @@ function CheckoutPageContent() {
 
   const quoteRequest = useMemo(() => {
     if (!checkoutStateReady || !isCheckoutDraftHydrated || !isCheckoutPriceReady || !orderId ||
-      !canUseShippingQuote || isApplyingDiscount || isUpdatingQuantity || isUpdatingItems || customerMergeFailed || invalidField) return null;
+      !canUseShippingQuote || returning || isApplyingDiscount || isUpdatingQuantity || isUpdatingItems || customerMergeFailed || invalidField) return null;
     return {
       orderId,
       email: checkoutContactEmail,
@@ -423,7 +450,7 @@ function CheckoutPageContent() {
       shippingAddress: digitalOnly ? undefined : shippingAddressPayload,
       shippingMethod: selectedShippingOption?.methodCode,
     };
-  }, [checkoutStateReady, isCheckoutDraftHydrated, isCheckoutPriceReady, orderId, canUseShippingQuote, isApplyingDiscount, isUpdatingQuantity, isUpdatingItems, invalidField,
+  }, [checkoutStateReady, isCheckoutDraftHydrated, isCheckoutPriceReady, returning, orderId, canUseShippingQuote, isApplyingDiscount, isUpdatingQuantity, isUpdatingItems, invalidField,
     customerMergeFailed, checkoutContactEmail, sessionUser?.customerId, selectedCurrency,
     expectedBooks, digitalOnly, shippingAddressPayload, selectedShippingOption?.methodCode]);
   const quoteKey = quoteRequest
@@ -455,15 +482,20 @@ function CheckoutPageContent() {
       }).then(async response => {
         const data = await response.json();
         if (!active) return;
+        setRechecking(false);
         if (response.ok && data?.quote?.currency === quoteRequest.currency && Number.isSafeInteger(data.quote.totalMinor)) {
           setQuoteState({ key: quoteKey, quote: data.quote });
         } else {
           setQuoteState({ key: quoteKey, error: data?.code === 'checkout_offer_unavailable' ? 'offer' : 'unavailable' });
         }
       }).catch(() => {
-        if (active) setQuoteState({ key: quoteKey, error: 'unavailable' });
+        if (active) {
+          setRechecking(false);
+          setQuoteState({ key: quoteKey, error: 'unavailable' });
+        }
       });
-    }, 250);
+    }, expediteQuote.current ? 0 : 250);
+    expediteQuote.current = false;
     return () => {
       active = false;
       window.clearTimeout(timeout);
@@ -488,7 +520,7 @@ function CheckoutPageContent() {
     id: item.id, quantity: item.quantity ?? 1, unitPriceUsd: cartItemUnitPrice(item),
     bookFormat: item.personalization?.bookType,
   })), bookGift);
-  const discountTotalUsd = paymentQuote?.productDiscountUsd ?? giftAllocation?.savingsUsd ?? Math.min(total, Math.max(0, discountAmountUsd));
+  const discountTotalUsd = paymentQuote?.productDiscountUsd ?? giftAllocation?.savingsUsd ?? (returning ? 0 : Math.min(total, Math.max(0, discountAmountUsd)));
 
   const multiBookDiscountUsd = useMemo(
     () => paymentQuote?.multiBookDiscountUsd ?? (excludesMultiBook ? 0 : capMultiBookOfferToHeadroom(
@@ -514,8 +546,8 @@ function CheckoutPageContent() {
     [discountTotalUsd, selectedCurrency]
   );
   const shippingDiscountTotalUsd = useMemo(
-    () => paymentQuote?.shippingDiscountUsd ?? Math.min(shippingAmountUsd, Math.max(0, shippingDiscountAmountUsd)),
-    [shippingAmountUsd, shippingDiscountAmountUsd, paymentQuote]
+    () => paymentQuote?.shippingDiscountUsd ?? (returning ? 0 : Math.min(shippingAmountUsd, Math.max(0, shippingDiscountAmountUsd))),
+    [shippingAmountUsd, shippingDiscountAmountUsd, paymentQuote, returning]
   );
   const netShippingAmountUsd = useMemo(
     () => Math.max(0, displayedShippingAmountUsd - shippingDiscountTotalUsd),
@@ -565,9 +597,10 @@ function CheckoutPageContent() {
   ]);
 
   const handleCurrencyChange = useCallback((currency: CheckoutCurrency) => {
+    stopContinuation();
     setDisplayCurrency(currency);
     setQuoteRevision(revision => revision + 1);
-  }, [setDisplayCurrency]);
+  }, [setDisplayCurrency, stopContinuation]);
 
   const primaryCheckoutItem = useMemo(() => (items.length === 1 ? items[0] : null), [items]);
   const checkoutSourceTarget = useMemo(() => {
@@ -834,14 +867,16 @@ function CheckoutPageContent() {
   }, [waitingForFormat, queryOrderId, checkoutItems.length, cart, prepareCheckout, selectedIdsFromQuery, sessionUser?.customerId, hydrateCheckoutItems]);
 
   const handleFormChange = useCallback((patch: Partial<CheckoutAddressForm>) => {
+    stopContinuation();
     if ('email' in patch) emailEditedRef.current = true;
     if (['country', 'shippingRegionKey', 'shippingDestinationLabel', 'region', 'city', 'zip', 'addressLine1'].some(key => key in patch)) setRestoredShippingQuote(null);
     setForm(current => ({ ...current, ...patch }));
     setQuoteRevision(revision => revision + 1);
     setFormError('');
-  }, []);
+  }, [stopContinuation]);
 
   const handleShippingMethodChange = (method: Parameters<typeof selectShippingMethod>[0]) => {
+    stopContinuation();
     selectShippingMethod(method);
     setQuoteRevision(revision => revision + 1);
     setFormError('');
@@ -994,7 +1029,7 @@ function CheckoutPageContent() {
 
   const clearAppliedDiscount = useCallback(async (stackingGroup?: 'product_discount' | 'shipping_discount') => {
     if (!guardMergeHealthy()) return false;
-    if (!checkoutStateReady || isApplyingDiscount || !orderId) return false;
+    if (!checkoutStateReady || isApplyingDiscount || returning || continuation || !orderId) return false;
     setDiscountError('');
     setIsApplyingDiscount(true);
     try {
@@ -1018,7 +1053,7 @@ function CheckoutPageContent() {
     } finally {
       setIsApplyingDiscount(false);
     }
-  }, [applyDiscountSummary, checkoutStateReady, isApplyingDiscount, orderId, t, guardMergeHealthy]);
+  }, [applyDiscountSummary, checkoutStateReady, isApplyingDiscount, returning, continuation, orderId, t, guardMergeHealthy]);
 
   useEffect(() => {
     if (discountError || appliedDiscountCode || selectedRewardVoucherId || appliedProductDiscountInstrumentId || appliedShippingDiscountInstrumentId) {
@@ -1115,6 +1150,19 @@ function CheckoutPageContent() {
     }
   };
 
+  const checkingTotal = rechecking && !visibleQuote && (returning || Boolean(quoteRequest));
+  const canContinue = checkingTotal && checkoutStateReady && isCheckoutDraftHydrated && isCheckoutPriceReady &&
+    Boolean(orderId) && canUseShippingQuote && !invalidField && !customerMergeFailed && !paymentBusy && stripeCheckoutEnabled;
+  // Exclude quoteRevision and the URL cleanup performed by commitRemoval. No other
+  // change to the shopper, delivery details or line selection can inherit a click.
+  const selection = JSON.stringify([orderId, restoreKey, sessionUser?.customerId, isAuthResolved, checkoutContactEmail,
+    form, saveAddress, selectedCurrency, selectedShippingOption?.methodCode, expectedBooks, queryStep]);
+  const amounts = JSON.stringify([selectedCurrency,
+    paymentQuote?.totalMinor ?? toMinorUnit(convertUsdToCurrency(orderTotalUsd, selectedCurrency), selectedCurrency),
+    ...[displayedSubtotalUsd, discountTotalUsd, shippingDiscountTotalUsd, multiBookDiscountUsd, displayedShippingAmountUsd,
+      displayedShippingSnapshot?.originalShippingAmountUsd ?? displayedShippingAmountUsd].map(value => Math.round(Number(value) * 100)),
+  ]);
+
   const handlePlaceOrder = () => {
     if (items.some(item => cartFormats.blocked(item.id))) return;
     if (!checkoutStateReady || isApplyingDiscount || pendingQuantities.current || updatingItemsRef.current || isPlacingOrderRef.current || isPlacingOrder) return;
@@ -1144,7 +1192,12 @@ function CheckoutPageContent() {
       return;
     }
 
-    if (addressIssue || !paymentQuote) return;
+    if (canContinue) {
+      setContinuation({ selection, estimate: amounts, query: selectedKey });
+      void returns.current?.flush();
+      return;
+    }
+    if (returns.current || addressIssue || !paymentQuote || quoteKeyRef.current !== quoteKey) return;
 
     const effectiveIdentityMode: 'guest' | 'auth' = sessionUser?.email ? 'auth' : 'guest';
 
@@ -1170,6 +1223,24 @@ function CheckoutPageContent() {
     pendingPaymentAfterMergeRef.current = false;
     handlePlaceOrderRef.current();
   }, [customerMergeFailed, checkoutStateReady, paymentQuote]);
+
+  useEffect(() => {
+    if (!continuation) return;
+    const ownUrlUpdate = !returning && selectedKey === expectedBooks.map(book => book.id).join(',');
+    if (continuation.selection !== selection || (selectedKey !== continuation.query && !ownUrlUpdate) ||
+      customerMergeFailed || paymentBusy || !checkoutStateReady || openPolicyModal || (!canContinue && !paymentQuote)) {
+      stopContinuation();
+      return;
+    }
+    if (returning || !paymentQuote || !visibleQuote) return;
+    stopContinuation();
+    if (continuation.estimate !== amounts) {
+      setQuoteState({ ...visibleQuote, changed: true });
+      return;
+    }
+    handlePlaceOrderRef.current();
+  }, [continuation, selection, amounts, selectedKey, returning, expectedBooks, customerMergeFailed, paymentBusy,
+    checkoutStateReady, openPolicyModal, canContinue, paymentQuote, visibleQuote, stopContinuation]);
 
   const startCheckoutForItems = useCallback(async (selected: typeof items, visit?: number) => {
     if (!selected.length) return;
@@ -1211,49 +1282,88 @@ function CheckoutPageContent() {
     return true;
   }, [sessionUser?.customerId, orderId, checkoutContactEmail, reconcileCartItemPrices, guardMergeHealthy, applyDiscountSummary]);
 
+  const commitRemoval = useCallback((ids: string[], action: 'return' | 'remove') => {
+    if (!ids.length) return;
+    const remaining = checkoutItems.filter(item => !ids.includes(item.id));
+    if (!remaining.length) {
+      // The old ?ids= can render again before Next commits the replacement route.
+      leavingCheckout.current = true;
+    } else if (selectedKey) {
+      const url = new URL(window.location.href);
+      url.searchParams.set('ids', remaining.map(item => item.id).join(','));
+      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+    }
+    for (const item of checkoutItems) {
+      if (ids.includes(item.id)) removeFromCheckout(item.id, item, action);
+    }
+    if (!remaining.length) {
+      router.replace('/cart');
+      return;
+    }
+    setAppliedDiscountCode(null);
+    setSelectedRewardVoucherId(null);
+    setSelectedRewardVoucherName(null);
+    setDiscountAmountUsd(0);
+    setShippingDiscountAmountUsd(0);
+    setAppliedProductDiscountInstrumentId(null);
+    setAppliedShippingDiscountInstrumentId(null);
+    setProductDiscount(null);
+    setAppliedProductCode(null);
+    setAppliedShippingCode(null);
+    setDiscountError('');
+  }, [checkoutItems, selectedKey, removeFromCheckout, router]);
+
   const handleRemoveCheckoutItem = useCallback(async (itemId: string, action: 'return' | 'remove' = 'return') => {
     const removedItem = items.find(item => item.id === itemId);
     if (!removedItem || !checkoutStateReady || isApplyingDiscount || (checkoutInitRef.current && !checkoutStarted && !orderId)) return false;
     if (!guardMergeHealthy() || updatingItemsRef.current || pendingQuantities.current || isPlacingOrderRef.current) return false;
-    updatingItemsRef.current = true;
-    setIsUpdatingItems(true);
+    if (returns.current && (action === 'remove' || returns.current.has(itemId))) return false;
     const visit = checkoutVisit.current;
     const current = () => visit === checkoutVisit.current;
+    const boundOrder = orderId ?? removedItem.orderId ?? null;
+    const customerId = sessionUser?.customerId ?? null;
+    stopContinuation();
     setFormError('');
+    setReturnError('');
+    if (action === 'return') {
+      if (!returns.current) {
+        returns.current = createCheckoutReturns(
+          ids => requestBookRemoval('return', ids, boundOrder, customerId, () => confirmRemoval('return', ids.length), current),
+          setReturnIds,
+          (saved, result) => {
+            if (!current()) return;
+            returns.current = null;
+            expediteQuote.current = true;
+            commitRemoval(saved, 'return');
+            setReturnIds([]);
+            setQuoteRevision(revision => revision + 1);
+            if (result.status !== 'saved') {
+              stopContinuation();
+              setRechecking(false);
+              if (result.status === 'failed') {
+                const message = result.error || t('checkout.removeItemError');
+                setFormError(message);
+                setReturnError(message);
+              }
+            }
+          },
+        );
+      }
+      setRechecking(true);
+      return returns.current.add(itemId);
+    }
+
+    // A MiniCart deletion is still a separate, single-line operation.
+    updatingItemsRef.current = true;
+    setIsUpdatingItems(true);
     try {
-      const result = await requestBookRemoval(action, itemId, orderId ?? removedItem.orderId ?? null,
-        sessionUser?.customerId ?? null, () => confirmRemoval(action), current);
-      if (result.status === 'cancelled') return action === 'remove';
+      const result = await requestBookRemoval('remove', itemId, boundOrder, customerId, () => confirmRemoval('remove'), current);
+      if (result.status === 'cancelled') return true;
       if (result.status === 'failed') {
         setFormError(result.error || t('checkout.removeItemError'));
         return false;
       }
-
-      const remaining = items.filter(item => item.id !== itemId);
-      if (!remaining.length) {
-        // Next may render once more with the old ?ids= before the replacement route commits.
-        leavingCheckout.current = true;
-        removeFromCheckout(itemId, removedItem, action);
-        router.replace('/cart');
-        return true;
-      }
-      if (selectedKey) {
-        const url = new URL(window.location.href);
-        url.searchParams.set('ids', remaining.map(item => item.id).join(','));
-        window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
-      }
-      removeFromCheckout(itemId, removedItem, action);
-      setAppliedDiscountCode(null);
-      setSelectedRewardVoucherId(null);
-      setSelectedRewardVoucherName(null);
-      setDiscountAmountUsd(0);
-      setShippingDiscountAmountUsd(0);
-      setAppliedProductDiscountInstrumentId(null);
-      setAppliedShippingDiscountInstrumentId(null);
-      setProductDiscount(null);
-      setAppliedProductCode(null);
-      setAppliedShippingCode(null);
-      setDiscountError('');
+      commitRemoval([itemId], 'remove');
       return true;
     } catch (error) {
       console.error('Checkout item removal failed:', error);
@@ -1261,20 +1371,22 @@ function CheckoutPageContent() {
       return false;
     } finally {
       updatingItemsRef.current = false;
-      setQuoteRevision(revision => revision + 1);
+      if (current()) setQuoteRevision(revision => revision + 1);
       setIsUpdatingItems(false);
     }
-  }, [items, orderId, removeFromCheckout, t, sessionUser?.customerId, guardMergeHealthy, router,
-    confirmRemoval, selectedKey, checkoutStateReady, isApplyingDiscount, checkoutStarted]);
+  }, [items, orderId, commitRemoval, t, sessionUser?.customerId, guardMergeHealthy,
+    confirmRemoval, checkoutStateReady, isApplyingDiscount, checkoutStarted, stopContinuation]);
 
   useLayoutEffect(() => registerCheckoutRemoval(id => {
-    if (items.some(item => item.id === id)) return handleRemoveCheckoutItem(id, 'remove');
+    if (checkoutItems.some(item => item.id === id)) return handleRemoveCheckoutItem(id, 'remove');
     // Do not detach a line while its order is still being restored.
     if (isOrderRestoring || selectedIdsFromQuery.includes(id)) return Promise.resolve(false);
     return undefined;
-  }), [registerCheckoutRemoval, items, handleRemoveCheckoutItem, isOrderRestoring, selectedIdsFromQuery]);
+  }), [registerCheckoutRemoval, checkoutItems, handleRemoveCheckoutItem, isOrderRestoring, selectedIdsFromQuery]);
 
   const handleAddFromCartItems = useCallback(async (selected: typeof items) => {
+    if (returns.current) return false;
+    stopContinuation();
     if (!selected.length) {
       return true;
     }
@@ -1305,7 +1417,7 @@ function CheckoutPageContent() {
       setQuoteRevision(revision => revision + 1);
       setIsUpdatingItems(false);
     }
-  }, [cartFormats, addToCheckout, removeFromCheckout, startCheckoutForItems, t, guardMergeHealthy]);
+  }, [cartFormats, addToCheckout, removeFromCheckout, startCheckoutForItems, t, guardMergeHealthy, stopContinuation]);
 
   useEffect(() => {
     if (!checkoutStateReady) return;
@@ -1352,8 +1464,9 @@ function CheckoutPageContent() {
     emitYmiTrackingEvent('begin_checkout', payload);
   }, [checkoutStarted, items, orderId, selectedCurrency, total]);
 
-  const canPay = !waitingForFormat && (Boolean(paymentQuote) || customerMergeFailed);
-  const summaryPriceReady = isCheckoutPriceReady && Boolean(paymentQuote);
+  const canPay = !waitingForFormat && (Boolean(paymentQuote) || customerMergeFailed || canContinue);
+  const estimating = checkingTotal && canUseShippingQuote && isCheckoutPriceReady;
+  const summaryPriceReady = isCheckoutPriceReady && (Boolean(paymentQuote) || estimating);
   const policyModalTitle =
     openPolicyModal === 'shipping'
       ? t('footer.legalTitleShipping')
@@ -1440,7 +1553,7 @@ function CheckoutPageContent() {
   return (
     <div className="mx-auto max-w-6xl px-3 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-5 sm:px-5 min-[800px]:px-8 min-[800px]:py-8">
       {removalDialog}
-      <button type="button" onClick={isPaymentReturn ? goBackToAddress : goBackToSource}
+      <button type="button" onClick={() => { stopContinuation(); return isPaymentReturn ? goBackToAddress() : goBackToSource(); }}
         className="mb-2 inline-flex min-h-10 items-center gap-1 text-sm font-semibold text-amber-800 hover:underline">
         <ChevronLeft className="h-4 w-4" aria-hidden="true" />
         {isPaymentReturn ? t(digitalOnly ? 'checkout.backToContact' : 'checkout.backToAddress') : checkoutSourceTarget.label}
@@ -1476,8 +1589,14 @@ function CheckoutPageContent() {
               {t(booksExpanded ? 'checkout.hideBooks' : 'checkout.showBooks')}
             </button>
           </div>
-          <div id="checkout-books" className={booksExpanded ? '' : 'hidden min-[800px]:block'}>
-            <CheckoutItemsSection
+          {returnError && returnError === formError && <p role="alert" className="text-sm text-rose-700">{returnError}</p>}
+          <div id="checkout-books" className={booksExpanded || !items.length ? '' : 'hidden min-[800px]:block'}>
+            {returning && !items.length ? (
+              <div role="status" className="flex items-center justify-center gap-2 py-8 text-sm text-amber-900">
+                <LoaderCircle size={18} className="motion-safe:animate-spin" aria-hidden="true" />
+                {t('checkout.movingBooks')}
+              </div>
+            ) : <CheckoutItemsSection
               bookTools={bookTools}
               giftItemId={giftAllocation?.selectedItemId}
               originalEdition={originalEdition}
@@ -1491,11 +1610,11 @@ function CheckoutPageContent() {
               onQuantityChange={handleQuantityChange}
               onRemoveItem={handleRemoveCheckoutItem}
               onAddFromCartItems={handleAddFromCartItems}
-            />
+            />}
           </div>
         </section>
 
-        <div className="min-w-0 space-y-3 min-[800px]:col-start-1 min-[800px]:row-span-2 min-[800px]:row-start-1">
+        <div hidden={returning && !items.length} className="min-w-0 space-y-3 min-[800px]:col-start-1 min-[800px]:row-span-2 min-[800px]:row-start-1">
           <section id="checkout-contact" tabIndex={-1} className="space-y-3 rounded-2xl border border-amber-100 bg-white/90 p-3 sm:p-4">
             <CheckoutContactSection
               form={form}
@@ -1519,14 +1638,14 @@ function CheckoutPageContent() {
               showErrors={reviewAttempted}
               t={t}
               onFormChange={handleFormChange}
-              onSaveAddressChange={setSaveAddress}
+              onSaveAddressChange={value => { stopContinuation(); setSaveAddress(value); }}
               onShippingMethodChange={handleShippingMethodChange}
               onRetryShippingQuote={retryShippingQuote}
             />
           </section>}
         </div>
 
-        <section id="checkout-order-summary" tabIndex={-1}
+        <section id="checkout-order-summary" hidden={returning && !items.length} tabIndex={-1}
           className="min-w-0 scroll-mt-24 space-y-3 rounded-2xl border border-amber-100 bg-white/90 p-3 sm:p-4 min-[800px]:col-start-2 min-[800px]:row-start-2">
           <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
             <h2 className="font-title text-2xl font-bold text-slate-900">{t('checkout.summaryTitle')}</h2>
@@ -1575,6 +1694,7 @@ function CheckoutPageContent() {
             onClearAppliedDiscount={clearAppliedDiscount}
           />
           <CheckoutSummaryPanel
+            estimated={estimating}
             isPriceReady={summaryPriceReady}
             isSubtotalReady={isCheckoutPriceReady}
             showShipping={!digitalOnly}
@@ -1595,6 +1715,14 @@ function CheckoutPageContent() {
             formattedTotal={formattedTotal}
             t={t}
           />
+          {checkingTotal && items.length > 0 && (
+            <div role="status" className="flex flex-wrap items-center gap-1.5 text-xs text-amber-900">
+              <LoaderCircle size={15} className="motion-safe:animate-spin" aria-hidden="true" />
+              {t(continuation ? 'checkout.checkBeforePayment' : canContinue ? 'checkout.checkAndContinue' : 'checkout.checkingTotal')}
+              {continuation && <button type="button" onClick={stopContinuation}
+                className="ml-auto whitespace-nowrap p-0.5 underline underline-offset-4">{t('checkout.stayHere')}</button>}
+            </div>
+          )}
           {visibleQuote?.changed ? (
             <p role="status" className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">{t('checkout.quoteChanged')}</p>
           ) : null}
@@ -1610,7 +1738,8 @@ function CheckoutPageContent() {
             contactEmail={checkoutContactEmail}
             accountEmail={sessionUser?.email ?? null}
             isSignedIn={Boolean(sessionUser?.customerId)}
-            isPlacingOrder={paymentBusy}
+            isPlacingOrder={paymentBusy || Boolean(continuation)}
+            preparingPayment={Boolean(continuation)}
             canPay={canPay}
             stripeCheckoutEnabled={stripeCheckoutEnabled}
             formError={formError}
@@ -1626,7 +1755,8 @@ function CheckoutPageContent() {
 
       <MobilePaymentBar
         visible={items.length > 0 && !openPolicyModal}
-        isPriceReady={Boolean(paymentQuote)}
+        isPriceReady={summaryPriceReady}
+        estimated={estimating}
         totalLabel={formattedTotal}
         actionLabel={t('checkout.reviewAndPay')}
         disabled={isPlacingOrder}

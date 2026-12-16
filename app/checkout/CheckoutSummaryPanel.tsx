@@ -5,6 +5,7 @@ import { ShippingPrice } from './ShippingPrice';
 type ShippingQuoteStatus = 'idle' | 'missing' | 'loading' | 'available' | 'unavailable' | 'error';
 
 type CheckoutSummaryPanelProps = {
+  estimated?: boolean;
   isPriceReady: boolean;
   isSubtotalReady?: boolean;
   showShipping: boolean;
@@ -27,6 +28,7 @@ type CheckoutSummaryPanelProps = {
 };
 
 export function CheckoutSummaryPanel({
+  estimated,
   isPriceReady,
   isSubtotalReady = isPriceReady,
   showShipping,
@@ -114,7 +116,7 @@ export function CheckoutSummaryPanel({
           </div>
         ) : null}
         <div className="border-t border-gray-100 pt-3 flex items-center justify-between text-base">
-          <span className="font-bold text-gray-900">{t('common.total')}</span>
+          <span className="font-bold text-gray-900">{t(estimated ? 'checkout.estimatedTotal' : 'common.total')}</span>
           <span
             aria-busy={!isPriceReady}
             className="min-h-6 min-w-20 text-right font-bold text-gray-900"

@@ -95,6 +95,11 @@ function checkoutFixture({ originalPdf = false, originalEdition = originalPdf, r
   return { runtime, calls, context, pending, retryCalls, quantityCalls, node: type => uiNodes(runtime.tree).find(n => n.type === type),
     set order(value) { currentOrder = value }, set status(value) { responseStatus = value } }
 }
+async function removeLine(h, id) {
+  const saved = h.node('items').props.onRemoveItem(id)
+  h.runtime.advance(120)
+  return saved
+}
 function translate(key) { return key }
 function shippingResponse(amountUsd = 8) {
   return Response.json({ available: true, selectedMethod: 'speedy', options: [{ methodCode: 'speedy', methodName: 'Speedy', amountUsd, snapshot }] })
@@ -388,7 +393,7 @@ test('an unresolved cached session stays guest until Supabase resolves it', asyn
   for (const [authResolved, expectedCustomerId] of [[false, null], [true, 'customer-1']]) {
     const h = checkoutFixture({ search: '', authResolved })
     await walkToPayment(h, expectedCustomerId)
-    assert.equal(await h.node('items').props.onRemoveItem('line-1'), true)
+    assert.equal(await removeLine(h, 'line-1'), true)
     assert.equal(h.calls.find(call => call.path === '/api/orders/cancel').body.customerId, expectedCustomerId)
     h.runtime.unmount()
   }
@@ -850,12 +855,12 @@ test('removing checkout lines updates the URL and the last one returns to Cart w
     await h.runtime.flush()
     const starts=()=>h.calls.filter(c=>c.path==='/api/orders/start').length
     const initial=starts()
-    assert.equal(await h.node('items').props.onRemoveItem('line-1'),true)
+    assert.equal(await removeLine(h, 'line-1'),true)
     await h.runtime.flush()
     assert.deepEqual(h.context.checkoutItems.map(r=>r.id),['line-2'])
     if(search.includes('ids='))assert.equal(h.runtime.window.location.search,'?ids=line-2&source=cart')
     assert.equal(h.runtime.replacement,undefined)
-    assert.equal(await h.node('items').props.onRemoveItem('line-2'),true)
+    assert.equal(await removeLine(h, 'line-2'),true)
     await h.runtime.flush()
     assert.equal(h.runtime.replacement,'/cart')
     assert.equal(h.context.checkoutItems.length,0)
@@ -874,8 +879,11 @@ test('failed, duplicate and late removals preserve selection and do not redirect
     await h.runtime.flush()
     const changes=[]
     h.context.removeFromCheckout=id=>changes.push(id)
-    const request=h.node('items').props.onRemoveItem('line-1')
-    assert.equal(await h.node('items').props.onRemoveItem('line-1'),false)
+    const remove=h.node('items').props.onRemoveItem
+    const request=remove('line-1')
+    h.runtime.advance(120)
+    assert.equal(h.node('items'),undefined)
+    assert.equal(await remove('line-1'),false)
     assert.equal(h.calls.filter(c=>c.path==='/api/orders/cancel').length,1)
     if(late){
       h.runtime.window.location.search='?ids=line-2'
@@ -914,5 +922,187 @@ test('Checkout MiniCart removes selected rows, updates ids and leaves the last l
     assert.equal(h.calls.filter(c=>c.path.startsWith('/api/cart?ids=')).length,0)
     h.runtime.unmount()
     assert.equal(h.context.miniRemove,null)
+  }
+})
+
+const returnRows = n => Array.from({length:n}, (_,i)=>({...item,id:'line-'+(i+1),personalization:{bookType:'basic'}}))
+const confirmedPrice = (overrides = {}) => Response.json({ quote: {
+  currency:'USD',totalMinor:4700,subtotalUsd:39,productDiscountUsd:0,shippingDiscountUsd:0,
+  multiBookDiscountUsd:0,shippingAmountUsd:8,originalShippingAmountUsd:20,...overrides,
+} })
+async function slowReturns({n=2, ...options}={}) {
+  const pending = deferred()
+  const rows = returnRows(n)
+  const h = checkoutFixture({rows,onCancel:()=>pending.promise,onQuote:()=>confirmedPrice(),...options})
+  h.context.cart = rows
+  h.context.removeFromCheckout = (id,row,action) => {
+    assert.equal(action,'return')
+    assert.equal(row.id,id)
+    h.context.checkoutItems=h.context.checkoutItems.filter(r=>r.id!==id)
+  }
+  h.pay = () => h.node('payment').props.onPlaceOrder()
+  h.lines = () => h.node('items').props.items.map(r=>r.id)
+  h.requests = name => h.calls.filter(c=>c.path==='/api/'+name)
+  h.save = async (response=Response.json({ok:true})) => {
+    pending.resolve(response)
+    await settleCheckout(h)
+  }
+  await settleCheckout(h)
+  return h
+}
+
+test('returns project instantly, coalesce, and one click waits for both commit and fresh quote',async()=>{
+  const quote=deferred()
+  const h=await slowReturns({n:3,onQuote:body=>body.expectedBooks.length===1?quote.promise:confirmedPrice()})
+  const before=h.requests('checkout/quote').length
+  const remove=h.node('items').props.onRemoveItem
+  const a=remove('line-1'),b=remove('line-2')
+  await h.runtime.flush()
+  assert.deepEqual(h.lines(),['line-3'])
+  assert.equal(h.context.checkoutItems.length,3)
+  assert.equal(h.node('items').props.remainingCartItems.length,0)
+  assert.equal(await h.context.miniRemove('line-1'),false)
+  assert.equal(h.node('summary').props.estimated,true)
+  assert.equal(h.node('summary').props.discountTotalUsd,0)
+  assert.equal(h.node('summary').props.shippingDiscountTotalUsd,0)
+  assert.equal(h.node('mobile-payment').props.estimated,true)
+  assert.equal(h.node('payment').props.canPay,true)
+  assert.equal(h.requests('orders/cancel').length,0)
+  h.pay();h.pay()
+  await settleCheckout(h)
+  assert.equal(h.node('payment').props.preparingPayment,true)
+  assert.deepEqual(h.requests('orders/cancel').map(c=>c.body.cartItemIds),[['line-1','line-2']])
+  assert.equal(h.requests('checkout/quote').length,before)
+  assert.equal(h.requests('checkout/session').length,0)
+  await h.save()
+  assert.equal(await a,true);assert.equal(await b,true)
+  assert.equal(h.requests('checkout/session').length,0)
+  assert.equal(h.requests('checkout/quote').length,before+1)
+  quote.resolve(confirmedPrice())
+  await settleCheckout(h)
+  const sessions=h.requests('checkout/session')
+  assert.equal(sessions.length,1)
+  assert.equal(sessions[0].body.expectedTotalMinor,4700)
+  assert.deepEqual(sessions[0].body.expectedBooks,[{id:'line-3',quantity:1,format:'basic'}])
+  h.runtime.unmount()
+})
+
+test('a second batch failure restores only unsaved rows and cancels payment',async()=>{
+  const first=deferred(), second=deferred()
+  let calls=0
+  const h=await slowReturns({n:4,onCancel:()=>++calls===1?first.promise:second.promise})
+  const a=removeLine(h,'line-2')
+  await h.runtime.flush()
+  const b=h.node('items').props.onRemoveItem('line-1')
+  const c=h.node('items').props.onRemoveItem('line-4')
+  await h.runtime.flush()
+  assert.deepEqual(h.lines(),['line-3'])
+  h.pay()
+  await h.runtime.flush()
+  assert.equal(calls,1)
+  first.resolve(Response.json({ok:true}))
+  await h.runtime.flush()
+  assert.deepEqual(h.requests('orders/cancel').map(c=>c.body.cartItemIds),[['line-2'],['line-1','line-4']])
+  second.resolve(Response.json({error:'Please retry'},{status:409}))
+  await settleCheckout(h)
+  assert.deepEqual(await Promise.all([a,b,c]),[true,false,false])
+  assert.deepEqual(h.lines(),['line-1','line-3','line-4'])
+  assert.equal(h.node('payment').props.formError,'Please retry')
+  assert.equal(h.requests('checkout/session').length,0)
+  h.runtime.unmount()
+})
+
+test('a changed breakdown even at the same total, an unavailable quote or a return error never starts payment',async()=>{
+  for(const scenario of ['price','breakdown','unavailable','failed']){
+    const h=await slowReturns({onQuote:body=>{
+      if(body.expectedBooks.length!==1)return confirmedPrice()
+      if(scenario==='unavailable')return Response.json({},{status:409})
+      return confirmedPrice(scenario==='price'?{totalMinor:4900,shippingAmountUsd:10}:{shippingAmountUsd:10,shippingDiscountUsd:2})
+    }})
+    const saved=h.node('items').props.onRemoveItem('line-1')
+    await h.runtime.flush()
+    h.pay()
+    await h.runtime.flush()
+    await h.save(scenario==='failed'?Response.json({error:'failed'},{status:500}):undefined)
+    assert.equal(await saved,scenario!=='failed')
+    assert.equal(h.requests('checkout/session').length,0,scenario)
+    assert.equal(h.node('payment').props.preparingPayment,false)
+    if(scenario==='failed') assert.deepEqual(h.lines(),['line-1','line-2'])
+    else if(scenario==='unavailable') assert.equal(h.node('payment').props.canPay,false)
+    else {
+      assert.match(uiText(h.runtime.tree),/checkout.quoteChanged/)
+      h.pay()
+      await h.runtime.flush()
+      assert.equal(h.requests('checkout/session').length,1)
+    }
+    h.runtime.unmount()
+  }
+})
+
+test('editing checkout, another removal or Stay here revokes a queued click',async()=>{
+  for(const scenario of ['address','currency','quantity','remove','stay','merge','pagehide']){
+    const h=await slowReturns({n:scenario==='remove'?3:2})
+    const first=h.node('items').props.onRemoveItem('line-1')
+    await h.runtime.flush()
+    h.pay()
+    await h.runtime.flush()
+    assert.equal(h.node('payment').props.preparingPayment,true)
+    if(scenario==='address')h.node('address-form').props.onFormChange({firstName:'Edited'})
+    if(scenario==='currency')h.node('currency').props.onChange('HKD')
+    if(scenario==='quantity')h.node('items').props.onQuantityChange('line-2',2)
+    if(scenario==='remove')void h.node('items').props.onRemoveItem('line-2')
+    if(scenario==='stay')uiNodes(h.runtime.tree).find(n=>n.type==='button'&&uiText(n)==='checkout.stayHere').props.onClick()
+    if(scenario==='pagehide')h.runtime.window.dispatch('pagehide')
+    if(scenario==='merge')h.context.customerMergeFailed=true
+    await h.runtime.flush()
+    assert.equal(h.node('payment').props.preparingPayment,false,scenario)
+    await h.save()
+    assert.equal(await first,true)
+    assert.equal(h.requests('checkout/session').length,0,scenario)
+    h.runtime.unmount()
+  }
+})
+
+test('a guest click survives its own ids cleanup but not an unrelated selection while awaiting the quote',async()=>{
+  for(const navigate of [false,true]){
+    const quote=deferred()
+    const h=await slowReturns({search:'?ids=line-1,line-2&source=cart',signedIn:false,draft:address,
+      onQuote:body=>body.expectedBooks.length===1?quote.promise:confirmedPrice()})
+    const saved=h.node('items').props.onRemoveItem('line-1')
+    await h.runtime.flush()
+    h.pay()
+    await h.runtime.flush()
+    await h.save()
+    assert.equal(await saved,true)
+    assert.equal(h.runtime.window.location.search,'?ids=line-2&source=cart')
+    assert.equal(h.node('payment').props.preparingPayment,true)
+    if(navigate) {
+      h.runtime.window.location.search='?ids=line-3'
+      await h.runtime.flush()
+    }
+    quote.resolve(confirmedPrice())
+    await settleCheckout(h)
+    const requests=h.requests('checkout/session')
+    assert.equal(requests.length,navigate?0:1)
+    if(!navigate)assert.equal(requests[0].body.isGuest,true)
+    h.runtime.unmount()
+  }
+})
+
+test('leaving before the batch starts cancels it, and a late response cannot redirect the next visit',async()=>{
+  for(const inFlight of [false,true]){
+    const pending=deferred()
+    const h=await slowReturns({onCancel:()=>pending.promise})
+    const request=h.node('items').props.onRemoveItem('line-1')
+    await h.runtime.flush()
+    if(inFlight) h.pay()
+    h.runtime.unmount()
+    pending.resolve(Response.json({ok:true}))
+    h.runtime.advance(1000)
+    assert.equal(await request,false)
+    assert.equal(h.requests('orders/cancel').length,inFlight?1:0)
+    assert.equal(h.requests('checkout/session').length,0)
+    assert.equal(h.context.checkoutItems.length,2)
+    assert.equal(h.runtime.replacement,undefined)
   }
 })

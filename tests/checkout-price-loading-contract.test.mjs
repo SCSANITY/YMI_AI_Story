@@ -20,7 +20,12 @@ test('checkout keeps unresolved prices blank while order items are restored', as
   )
   assert.match(
     page,
-    /<MobilePaymentBar[\s\S]{0,220}isPriceReady=\{Boolean\(paymentQuote\)\}/
+    /<MobilePaymentBar[\s\S]{0,220}isPriceReady=\{summaryPriceReady\}/
+  )
+  assert.match(page, /const estimating = checkingTotal && canUseShippingQuote && isCheckoutPriceReady;/)
+  assert.match(
+    page,
+    /const summaryPriceReady = isCheckoutPriceReady && \(Boolean\(paymentQuote\) \|\| estimating\);/
   )
 
   assert.match(summary, /isPriceReady: boolean/)

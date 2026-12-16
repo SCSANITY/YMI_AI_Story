@@ -8,6 +8,7 @@ type PaymentActionsProps = {
   contactEmail: string;
   accountEmail: string | null;
   isSignedIn: boolean;
+  preparingPayment?: boolean;
   isPlacingOrder: boolean;
   canPay: boolean;
   needsDetails: boolean;
@@ -22,6 +23,7 @@ type PaymentActionsProps = {
 
 type MobilePaymentBarProps = {
   visible: boolean;
+  estimated?: boolean;
   isPriceReady: boolean;
   totalLabel: string;
   actionLabel: string;
@@ -56,6 +58,7 @@ function PaymentActionsComponent({
   contactEmail,
   accountEmail,
   isSignedIn,
+  preparingPayment,
   isPlacingOrder,
   canPay,
   needsDetails,
@@ -87,7 +90,7 @@ function PaymentActionsComponent({
           disabled={(!canPay && !needsDetails) || isPlacingOrder}
         >
           {isPlacingOrder
-            ? t('common.loading')
+            ? t(preparingPayment ? 'checkout.preparingPayment' : 'common.loading')
             : stripeCheckoutEnabled
             ? t('checkout.continueToPayment')
             : t('checkout.placeOrder')}
@@ -103,6 +106,7 @@ function PaymentActionsComponent({
 
 function MobilePaymentBarComponent({
   visible,
+  estimated,
   isPriceReady,
   totalLabel,
   actionLabel,
@@ -145,7 +149,7 @@ function MobilePaymentBarComponent({
       <div className="mx-auto flex max-w-7xl items-center gap-3 rounded-[24px] border border-white/85 bg-white/88 px-4 py-3 shadow-[0_18px_40px_rgba(148,93,34,0.14)] backdrop-blur-xl">
         <div className="min-w-0 flex-1">
           <div className="text-xs font-semibold uppercase tracking-[0.1em] text-amber-500">
-            {t('common.total')}
+            {t(estimated ? 'checkout.estimatedTotal' : 'common.total')}
           </div>
           <div
             aria-busy={!isPriceReady}

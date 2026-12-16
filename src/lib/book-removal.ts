@@ -1,9 +1,11 @@
 export type BookRemoval = 'return' | 'remove'
 
-export async function requestBookRemoval(action: BookRemoval, itemId: string, orderId: string | null,
+export async function requestBookRemoval(action: BookRemoval, itemId: string | string[], orderId: string | null,
   customerId: string | null, confirm: () => Promise<boolean>, current: () => boolean) {
   const checkout = action === 'return'
-  const selection = checkout ? { cartItemIds: [itemId] } : { cartItemId: itemId }
+  const ids = Array.isArray(itemId) ? itemId : [itemId]
+  if (!ids.length || (!checkout && ids.length !== 1)) return { status: 'failed', error: undefined } as const
+  const selection = checkout ? { cartItemIds: ids } : { cartItemId: ids[0] }
   const send = (confirmation?: string) => fetch(checkout ? '/api/orders/cancel' : '/api/cart', {
     method: checkout ? 'POST' : 'DELETE',
     headers: { 'Content-Type': 'application/json' },
