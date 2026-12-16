@@ -805,3 +805,30 @@ test('history into checkout never starts an order while a selected format is pen
   h.runtime.unmount()
  }
 })
+
+test('leaving or switching orders during a format save cancels the old checkout addition',async()=>{
+ for(const exit of ['unmount','switch']){
+  const h=checkoutFixture()
+  await settleCheckout(h)
+  const extra={...item,id:'extra'}
+  const waiting=deferred(),mutations=[]
+  h.context.cart=[extra]
+  h.context.cartFormats={blocked:id=>id==='extra',flush:()=>waiting.promise}
+  h.context.addToCheckout=rows=>mutations.push(rows)
+  h.context.removeFromCheckout=id=>mutations.push(id)
+  h.runtime.render();await h.runtime.flush()
+  const result=h.node('items').props.onAddFromCartItems([extra])
+  if(exit==='unmount')h.runtime.unmount()
+  else {
+   h.runtime.window.location.search='?orderId=order-2'
+   h.runtime.render()
+  }
+  h.context.checkoutItems=[{...item,id:'only-b'}]
+  waiting.resolve(true)
+  assert.equal(await result,false)
+  assert.deepEqual(mutations,[])
+  assert.equal(h.calls.some(r=>r.path==='/api/orders/start'),false)
+  assert.deepEqual(h.context.checkoutItems.map(x=>x.id),['only-b'])
+  if(exit!=='unmount')h.runtime.unmount()
+ }
+})

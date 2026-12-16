@@ -314,6 +314,13 @@ function CheckoutPageContent() {
     return raw && raw.trim().length > 0 ? raw.trim() : null;
   }, [searchParams]);
   const restoreKey = queryOrderId ? `${queryOrderId}:${user?.customerId ?? 'anon'}:${restoreAttempt}` : null;
+  // Format saves belong to the cart. Adding another book belongs only
+  // to this visit, shopper and order, even when Next reuses the page.
+  const checkoutVisit = useRef(0);
+  const selectedKey = selectedIdsFromQuery.join(',');
+  useLayoutEffect(() => () => { checkoutVisit.current += 1; },
+    [cartFormats, orderId, restoreKey, selectedKey]);
+
   const isOrderRestoring = Boolean(restoreKey && restoredOrder?.key !== restoreKey);
   const orderRestoreError = restoredOrder?.key === restoreKey ? restoredOrder?.error : null;
   const closedOrderState = restoredOrder?.key === restoreKey ? restoredOrder?.closed : null;
@@ -1157,7 +1164,7 @@ function CheckoutPageContent() {
     handlePlaceOrderRef.current();
   }, [customerMergeFailed, checkoutStateReady, paymentQuote]);
 
-  const startCheckoutForItems = useCallback(async (selected: typeof items) => {
+  const startCheckoutForItems = useCallback(async (selected: typeof items, visit?: number) => {
     if (!selected.length) return;
     if (!guardMergeHealthy()) return false;
     const payload = {
@@ -1179,11 +1186,13 @@ function CheckoutPageContent() {
       credentials: 'include',
       body: JSON.stringify(payload),
     });
+    if (visit !== undefined && visit !== checkoutVisit.current) return false;
     if (!response.ok) {
       if (response.status === 409) setFormError('Your books changed. Refresh your cart before continuing.');
       return false;
     }
     const data = await response.json();
+    if (visit !== undefined && visit !== checkoutVisit.current) return false;
     if (data?.discounts) applyDiscountSummary(data.discounts);
     if (Array.isArray(data?.items)) {
       reconcileCartItemPrices(data.items, data.orderId || orderId || undefined);
@@ -1258,17 +1267,21 @@ function CheckoutPageContent() {
     updatingItemsRef.current = true;
     setIsUpdatingItems(true);
     setFormError('');
+    const visit = checkoutVisit.current;
     try {
-      if (!(await cartFormats.flush(selected))) {
+      const confirmed = await cartFormats.flush(selected);
+      if (visit !== checkoutVisit.current) return false;
+      if (!confirmed) {
         setFormError(t('checkout.addItemsError'));
         return false;
       }
       addToCheckout(selected);
       try {
-        if (await startCheckoutForItems(selected)) return true;
+        if (await startCheckoutForItems(selected, visit)) return true;
       } catch (error) {
         console.error('Checkout item addition failed:', error);
       }
+      if (visit !== checkoutVisit.current) return false;
       selected.forEach(item => removeFromCheckout(item.id));
       setFormError(t('checkout.addItemsError'));
       return false;
