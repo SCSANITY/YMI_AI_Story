@@ -80,7 +80,7 @@ test('public ISR handlers throw transient load errors instead of returning cache
  assert.equal(missing.status,404);assert.equal((await missing.json()).error,'Template not found')
 })
 
-function cartHarness({invalid=false}={}){
+function cartHarness({invalid=false, page, offers=''}={}){
  const rpcCalls=[]
  const item={cart_item_id:'cart-a',creation_id:'creation-a',package_type:'supreme',quantity:2,status:'cart',order_id:null,price_at_purchase:70,creations:{template_id:'DB_only_story',templates:{...row(),package_prices:invalid?[]:packages}},_cover_state:'pending',_cover_bucket:'raw-private',_cover_path:null}
  const owner={ownerType:'customer',customerId:'owner-a'}
@@ -89,8 +89,8 @@ function cartHarness({invalid=false}={}){
   '@/lib/checkout-owner':{resolveCheckoutOwner:async()=>owner,ownerFilter:()=>({owner_type:'customer',column:'customer_id',value:'owner-a'}),getRequestAnonSessionId:()=>null,requireCheckoutOrderReadAccess:async(_id,owner)=>({order:{},readOwner:owner}),checkoutOwnerErrorResponse:()=>null},
   '@/lib/storage-signing':{createSignedStorageUrlMap:async()=>new Map()},
   '@/lib/package-pricing-store':{},
-  '@/lib/supabaseAdmin':{supabaseAdmin:{from(table){throw new Error(`unexpected table read ${table}`)},async rpc(name,args){rpcCalls.push({name,args});return{data:{items:[item],linkedOrders:[]},error:null}}}},
- },{URL})
+  '@/lib/supabaseAdmin':{supabaseAdmin:{from(table){throw new Error(`unexpected table read ${table}`)},async rpc(name,args){rpcCalls.push({name,args});return{data:page ? page(item) : {items:[item],linkedOrders:[]},error:null}}}},
+ },{URL,process:{env:{NEXT_PUBLIC_PERSONALIZED_PDF_OFFERS:offers}}})
  return {api,item,rpcCalls}
 }
 
@@ -108,6 +108,64 @@ test('active cart projects the selected edition current price without writing st
  assert.equal(JSON.stringify(h.rpcCalls[1].args),JSON.stringify({p_owner_type:'customer',p_owner_id:'owner-a',p_ids:[],p_order_id:'history',p_status:'ordered'}))
  const invalid=await cartHarness({invalid:true}).api.GET(new Request('https://example.test/api/cart'))
  assert.equal(invalid.status,503);assert.match(invalid.headers.get('cache-control'),/private, no-store/)
+})
+
+function giftLine(format) {
+  return {
+    cart_item_id: 'gift-' + format, order_id: 'gift-order-' + format, status: 'ordered',
+    quantity: 1, package_type: format, price_at_purchase: format === 'softcover' ? 25.51 : 9.62,
+    creations: { template_id: 'DB_only_story', customize_snapshot: { source: 'christmas-gift' }, templates: row() },
+  }
+}
+
+const unpaid = item => ({ order_id: item.order_id, order_status: 'unpaid', payment_id: null })
+
+test('mini cart and Cart price normal books even with unpaid direct gifts for the same story', async () => {
+  const prices = [...packages, { package_type: 'digital', list_price_usd: 15, row_version: 1 }]
+  const gifts = ['softcover', 'digital'].map(format => {
+    const gift = giftLine(format)
+    gift.creations.templates.package_prices = prices
+    return gift
+  })
+  const pdf = {
+    ...giftLine('digital'), cart_item_id: 'regular-pdf', order_id: 'regular-order',
+    creations: { template_id: 'DB_only_story', templates: { ...row(), package_prices: prices } },
+  }
+  const h = cartHarness({
+    page: item => ({ items: [...gifts, item, pdf], linkedOrders: [...gifts, pdf].map(unpaid) }),
+    offers: 'DB_only_story@1',
+  })
+  const response = await h.api.GET(new Request('https://example.test/api/cart'))
+  assert.equal(response.status, 200)
+  const { items } = await response.json()
+  assert.deepEqual(items.map(i => [i.cart_item_id, i.quantity, i.unit_price_usd]), [['cart-a', 2, 89], ['regular-pdf', 1, 15]])
+})
+
+for (const format of ['softcover', 'digital']) {
+  test('unpaid gift ' + format + ' alone yields a valid empty active cart and preserves the stored line', async () => {
+    const gift = giftLine(format)
+    const h = cartHarness({ page: () => ({ items: [gift], linkedOrders: [unpaid(gift)] }) })
+    const active = await h.api.GET(new Request('https://example.test/api/cart?status=cart'))
+    assert.equal(active.status, 200)
+    assert.deepEqual(await active.json(), { items: [] })
+    const saved = await h.api.GET(new Request('https://example.test/api/cart?ids=' + gift.cart_item_id))
+    assert.equal(saved.status, 200)
+    const { items } = await saved.json()
+    assert.equal(items[0].cart_item_id, gift.cart_item_id)
+    assert.equal(items[0].unit_price_usd, gift.price_at_purchase)
+  })
+}
+
+test('a mixed cart still rejects missing regular prices and unmarked unsupported editions', async () => {
+  const gift = giftLine('softcover')
+  for (const invalid of [true, false]) {
+    const h = cartHarness({ invalid, page: item => ({
+      items: [gift, invalid ? item : { ...item, package_type: 'softcover' }], linkedOrders: [unpaid(gift)],
+    }) })
+    const response = await h.api.GET(new Request('https://example.test/api/cart'))
+    assert.equal(response.status, 503)
+    assert.match((await response.json()).error, /current book prices/)
+  }
 })
 
 test('cart prices never fall back to the public display package,including mini cart;invalid selected-edition amounts fail closed',()=>{

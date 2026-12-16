@@ -34,6 +34,9 @@ GET `/api/cart` projects `unit_price_usd` for active unpaid items from the joine
 current package prices and the line's `package_type`, without an extra per-line
 query. It never writes `price_at_purchase`. Non-active/history reads project the
 stored amount. Existing owner filters and paid-order exclusion remain in place.
+The active basket excludes Original books and Christmas Gift orders before
+Catalog pricing. Both gift formats (Softcover and PDF) use the gift creation
+source and their own checkout. A regular personalised PDF remains eligible.
 
 GlobalContext validates that amount and maps it into the existing CartItem
 `priceAtPurchase` UI field. Cart, mini cart and Checkout use `cartItemUnitPrice`;
