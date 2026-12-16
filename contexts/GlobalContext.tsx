@@ -2,6 +2,8 @@
 import React, { createContext, useContext, useState, ReactNode, useCallback, useEffect, useMemo, useRef } from 'react';
 import type { Provider, User as SupabaseUser } from '@supabase/supabase-js';
 import { User, Book, CartItem, GlobalContextType, ToggleFavoriteResult, PersonalizationData, type DisplayCurrency } from '@/types';
+import { CartFormatSaves } from '@/lib/cart-format-saves';
+import { useFormatConfirmation } from '@/components/cart/CartFormat';
 import { supabase } from '@/lib/supabase';
 import { templateRowToBook } from '@/lib/book-catalog';
 import { CART_PRICE_LOAD_ERROR, requireCartUnitPrice, hasCartItemPrice } from '@/lib/cart-price';
@@ -165,6 +167,16 @@ const clearMergePendingClaim = () => {
   }
 };
 
+// Rolling back a quantity/removal must not undo another book's confirmed format.
+function restoreCartLine(current: CartItem[], snapshot: CartItem[], id: string) {
+  const index = snapshot.findIndex(item => item.id === id);
+  if (index < 0) return current;
+  if (current.some(item => item.id === id)) {
+    return current.map(item => item.id === id ? { ...item, quantity: snapshot[index].quantity } : item);
+  }
+  return [...current.slice(0, index), snapshot[index], ...current.slice(index)];
+}
+
 export const GlobalProvider: React.FC<{
   children: ReactNode;
   suspendAuthSync?: boolean;
@@ -319,6 +331,7 @@ export const GlobalProvider: React.FC<{
 
       return {
         id: row.cart_item_id,
+        orderId: row.order_id ?? undefined,
         creationId: row.creation_id ?? creation.creation_id ?? undefined,
         bookID: templateId,
         quantity: row.quantity ?? 1,
@@ -343,8 +356,9 @@ export const GlobalProvider: React.FC<{
     });
   }, []);
 
-  const readCartFromDb = useCallback(async () => {
+  const readCartFromDb = useCallback(async (signal?: AbortSignal) => {
     const response = await fetch('/api/cart', withReadIdentity(readIdentity, {
+      signal,
       credentials: 'include',
       cache: 'no-store',
     }));
@@ -354,11 +368,42 @@ export const GlobalProvider: React.FC<{
     return mapCartItems(data.items);
   }, [mapCartItems, readIdentity]);
 
+  const { ask, confirmation } = useFormatConfirmation(readIdentity);
+  const [formatRevision, renderFormats] = useState(0);
+  const cartFormats = useMemo(() => new CartFormatSaves({
+    customerId: user?.customerId,
+    confirm: ask,
+    read: readCartFromDb,
+    commit: row => {
+      const replace = (items: CartItem[]) => items.map(item =>
+        item.id === row.id && item.creationId === row.creationId
+          ? { ...row, quantity: item.quantity } : item);
+      setCart(replace);
+      setCheckoutItems(replace);
+    },
+    changed: () => renderFormats(n => n + 1),
+  }), [ask, readCartFromDb, user?.customerId]);
+  useEffect(() => {
+    cartFormats.open();
+    return () => cartFormats.dispose();
+  }, [cartFormats]);
+  const visibleCart = useMemo(() => {
+    // The store lives across route transitions. Its revision invalidates this projection.
+    return formatRevision ? cart.map(item => cartFormats.display(item)) : cart;
+  }, [cart, cartFormats, formatRevision]);
+  useEffect(() => {
+    if (!cartFormats.saving) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [cartFormats, formatRevision]);
+
   const refreshCartFromDb = useCallback(async () => {
     if (customerMergeFailedRef.current) return;
+    const epoch = cartFormats.epoch;
     try {
       const items = await readCartFromDb();
-      if (customerMergeFailedRef.current) return;
+      if (customerMergeFailedRef.current || epoch !== cartFormats.epoch) return;
       setCart(items);
       // Browser history can reopen a prepared checkout without another prepareCheckout.
       // Only replace still-active lines whose format changed, never historical rows.
@@ -371,11 +416,11 @@ export const GlobalProvider: React.FC<{
       });
       setCartLoadError(null);
     } catch {
-      if (customerMergeFailedRef.current) return;
+      if (customerMergeFailedRef.current || epoch !== cartFormats.epoch) return;
       setCart([]);
       setCartLoadError(CART_PRICE_LOAD_ERROR);
     }
-  }, [readCartFromDb]);
+  }, [readCartFromDb, cartFormats]);
 
   const mapFavouriteItems = useCallback((items: any[]) => {
     return items
@@ -397,14 +442,15 @@ export const GlobalProvider: React.FC<{
     if (customerMergeFailed) return;
     let isActive = true;
 
+    const epoch = cartFormats.epoch;
     const loadCartFromDb = async () => {
       try {
         const items = await readCartFromDb();
-        if (!isActive) return;
+        if (!isActive || epoch !== cartFormats.epoch) return;
         setCart(items);
         setCartLoadError(null);
       } catch {
-        if (!isActive) return;
+        if (!isActive || epoch !== cartFormats.epoch) return;
         setCart([]);
         setCartLoadError(CART_PRICE_LOAD_ERROR);
       }
@@ -415,7 +461,7 @@ export const GlobalProvider: React.FC<{
     return () => {
       isActive = false;
     };
-  }, [readCartFromDb, readIdentity, customerMergeFailed]);
+  }, [readCartFromDb, readIdentity, customerMergeFailed, cartFormats]);
 
   useEffect(() => {
     if (!isHydrated || !readIdentity) return;
@@ -1057,6 +1103,7 @@ export const GlobalProvider: React.FC<{
   );
 
   const updateCartQuantity = useCallback(async (itemId: string, quantity: number) => {
+    if (cartFormats.busy(itemId)) return false;
     const safeQuantity = Number.isFinite(quantity) && quantity > 0 ? Math.floor(quantity) : 1;
     let previousCart: CartItem[] | null = null;
     let previousCheckoutItems: CartItem[] | null = null;
@@ -1071,10 +1118,12 @@ export const GlobalProvider: React.FC<{
 
     const restoreCart = () => {
       if (previousCart) {
-        setCart(previousCart);
+        const snapshot = previousCart;
+        setCart(current => restoreCartLine(current, snapshot, itemId));
       }
       if (previousCheckoutItems) {
-        setCheckoutItems(previousCheckoutItems);
+        const snapshot = previousCheckoutItems;
+        setCheckoutItems(current => restoreCartLine(current, snapshot, itemId));
       }
       void refreshCartFromDb();
     };
@@ -1107,9 +1156,10 @@ export const GlobalProvider: React.FC<{
       restoreCart();
       return false;
     }
-  }, [refreshCartFromDb, user?.customerId, cart]);
+  }, [refreshCartFromDb, user?.customerId, cart, cartFormats]);
 
   const updateCheckoutQuantity = useCallback((itemId: string, quantity: number) => {
+    if (cartFormats.busy(itemId)) return Promise.resolve(false);
     const safeQuantity = Number.isFinite(quantity) && quantity > 0 ? Math.floor(quantity) : 1;
     return fetch('/api/cart', {
       method: 'PATCH',
@@ -1137,9 +1187,10 @@ export const GlobalProvider: React.FC<{
       console.error('Order quantity update failed:', error);
       return false;
     });
-  }, [user?.customerId, checkoutItems]);
+  }, [user?.customerId, checkoutItems, cartFormats]);
 
   const removeFromCart = useCallback(async (itemId: string) => {
+    if (cartFormats.busy(itemId)) return false;
     let previousCart: CartItem[] | null = null;
     let previousCheckoutItems: CartItem[] | null = null;
     setCart(prev => {
@@ -1153,10 +1204,12 @@ export const GlobalProvider: React.FC<{
 
     const restoreCart = () => {
       if (previousCart) {
-        setCart(previousCart);
+        const snapshot = previousCart;
+        setCart(current => restoreCartLine(current, snapshot, itemId));
       }
       if (previousCheckoutItems) {
-        setCheckoutItems(previousCheckoutItems);
+        const snapshot = previousCheckoutItems;
+        setCheckoutItems(current => restoreCartLine(current, snapshot, itemId));
       }
       void refreshCartFromDb();
     };
@@ -1178,7 +1231,7 @@ export const GlobalProvider: React.FC<{
       restoreCart();
       return false;
     }
-  }, [refreshCartFromDb, user?.customerId]);
+  }, [refreshCartFromDb, user?.customerId, cartFormats]);
 
   const prepareCheckout = useCallback((items: CartItem[]) => {
     if (items.some(item => !hasCartItemPrice(item))) {
@@ -1191,7 +1244,9 @@ export const GlobalProvider: React.FC<{
     setCart(prev => {
       const existingIds = new Set(prev.map(item => item.id));
       const missingItems = items.filter(item => !existingIds.has(item.id));
-      return missingItems.length ? [...prev, ...missingItems] : prev;
+      const bound = new Map(items.filter(item => item.orderId).map(item => [item.id, item.orderId]));
+      const current = bound.size ? prev.map(item => bound.has(item.id) ? { ...item, orderId: bound.get(item.id) } : item) : prev;
+      return missingItems.length ? [...current, ...missingItems] : current;
     });
   }, []);
 
@@ -1225,7 +1280,7 @@ export const GlobalProvider: React.FC<{
     }
   }, [mapCartItems]);
 
-  const reconcileCartItemPrices = useCallback((pricedItems: Array<{ cartItemId: string; priceAtPurchase: number }>) => {
+  const reconcileCartItemPrices = useCallback((pricedItems: Array<{ cartItemId: string; priceAtPurchase: number }>, orderId?: string) => {
     const prices = new Map(
       pricedItems
         .filter((item) => item?.cartItemId && Number.isFinite(item.priceAtPurchase) && item.priceAtPurchase > 0)
@@ -1235,7 +1290,7 @@ export const GlobalProvider: React.FC<{
 
     const applyPrices = (items: CartItem[]) => items.map((item) => {
       const priceAtPurchase = prices.get(item.id)
-      return priceAtPurchase ? { ...item, priceAtPurchase } : item
+      return priceAtPurchase ? { ...item, priceAtPurchase, orderId: orderId || item.orderId } : item
     })
     setCart(applyPrices)
     setCheckoutItems(applyPrices)
@@ -1349,7 +1404,8 @@ export const GlobalProvider: React.FC<{
     user,
     displayCurrency,
     displayRegion,
-    cart,
+    cart: visibleCart,
+    cartFormats,
     cartLoadError,
     checkoutLoadError,
     favorites,
@@ -1398,7 +1454,8 @@ export const GlobalProvider: React.FC<{
     user,
     displayCurrency,
     displayRegion,
-    cart,
+    visibleCart,
+    cartFormats,
     cartLoadError,
     checkoutLoadError,
     favorites,
@@ -1446,6 +1503,7 @@ export const GlobalProvider: React.FC<{
   return (
     <GlobalContext.Provider value={value}>
       {children}
+      {confirmation}
       {accountSwitchNotice ? (
         <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/35 px-4 backdrop-blur-sm">
           <div className="w-full max-w-md rounded-[28px] border border-white/45 bg-white/90 p-6 text-center shadow-[0_24px_80px_rgba(120,64,32,0.28)]">

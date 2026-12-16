@@ -22,6 +22,7 @@ type CartItemsListProps = {
   selectedIds: string[];
   allSelected: boolean;
   pendingAction: PendingCartAction;
+  formats?: import('@/lib/cart-format-saves').CartFormatSaves;
   pendingCustomizeHref: string | null;
   dedicationChoices: Record<string, DedicationChoice>;
   displayCurrency: DisplayCurrency;
@@ -40,13 +41,14 @@ type CartItemsListProps = {
 
 type PendingCartAction = {
   itemId: string;
-  action: 'format' | 'quantity' | 'remove' | 'preview' | 'edit';
+  action: 'checkout' | 'quantity' | 'remove' | 'preview' | 'edit';
 } | null;
 
 type CartItemCardProps = {
   item: CartItem;
   isSelected: boolean;
   pendingAction: PendingCartAction;
+  formats?: import('@/lib/cart-format-saves').CartFormatSaves;
   pendingCustomizeHref: string | null;
   dedicationChoices: Record<string, DedicationChoice>;
   displayCurrency: DisplayCurrency;
@@ -66,6 +68,7 @@ const CartItemCard = memo(function CartItemCard({
   item,
   isSelected,
   pendingAction,
+  formats,
   pendingCustomizeHref,
   dedicationChoices,
   displayCurrency,
@@ -85,6 +88,8 @@ const CartItemCard = memo(function CartItemCard({
   const displayTitle = resolveCartItemDisplayTitle(item);
   const activeAction = pendingAction?.itemId === item.id ? pendingAction.action : null;
   const hasPendingAction = Boolean(pendingAction);
+  const saving = Boolean(formats?.busy(item.id));
+  const issue = formats?.issue(item.id);
   const dedicationId = item.creationId || item.personalization?.creationId || '';
   const dedicationChoice = dedicationChoices[dedicationId];
   const dedicationUndecided = item.personalization?.bookType !== 'digital' && !dedicationChoice?.dedicationUnavailable && dedicationChoice?.decision === 'undecided';
@@ -133,7 +138,18 @@ const CartItemCard = memo(function CartItemCard({
               <h2 className="font-display text-base sm:text-lg font-bold text-gray-900 hover:text-amber-600 transition-colors line-clamp-2">{displayTitle}</h2>
             </button>
             <p className="text-xs text-gray-500 uppercase tracking-wide">{item.book.author}</p>
-            <CartFormat item={item} currency={displayCurrency} disabled={hasPendingAction} busy={activeAction === 'format'} onChange={onFormat}/>
+            <CartFormat item={item} currency={displayCurrency} disabled={hasPendingAction || !!issue?.reload} busy={saving} onChange={onFormat}/>
+            {issue && <div data-format-error role="alert" className={css.error}>
+              {issue.message}
+              <div>
+                {issue.reload ? <button onClick={() => window.location.reload()}>Reload cart</button> : <>
+                  {issue.retry && <button disabled={hasPendingAction} onClick={() => onFormat(item, issue.retry!)}>Try again</button>}
+                  <button disabled={hasPendingAction} onClick={() => formats?.dismiss(item.id)}>
+                    {issue.retry ? 'Keep ' + (item.personalization?.bookType === 'basic' ? 'Hardcover' : item.personalization?.bookType === 'supreme' ? 'Hardcover + Voice' : 'PDF only') : 'Got it'}
+                  </button>
+                </>}
+              </div>
+            </div>}
           </div>
 
           <div className={css.quantity + " mt-2 sm:mt-0 sm:text-right shrink-0 space-y-2"}>
@@ -146,7 +162,7 @@ const CartItemCard = memo(function CartItemCard({
                   type="button"
                   className="h-7 w-7 rounded-full bg-amber-50 text-amber-700 hover:bg-amber-100 inline-flex items-center justify-center"
                   onClick={() => onQuantityChange(item.id, Math.max(1, quantity - 1))}
-                  disabled={hasPendingAction}
+                  disabled={hasPendingAction || saving}
                   aria-label="Decrease quantity"
                 >
                   <span className="text-base font-semibold leading-none">-</span>
@@ -155,7 +171,7 @@ const CartItemCard = memo(function CartItemCard({
                   type="number"
                   min={1}
                   value={quantity}
-                  disabled={hasPendingAction}
+                  disabled={hasPendingAction || saving}
                   onChange={(event) => {
                     const nextValue = Number.parseInt(event.target.value, 10);
                     onQuantityChange(item.id, Number.isNaN(nextValue) ? 1 : nextValue);
@@ -166,7 +182,7 @@ const CartItemCard = memo(function CartItemCard({
                   type="button"
                   className="h-7 w-7 rounded-full bg-amber-50 text-amber-700 hover:bg-amber-100 inline-flex items-center justify-center"
                   onClick={() => onQuantityChange(item.id, quantity + 1)}
-                  disabled={hasPendingAction}
+                  disabled={hasPendingAction || saving}
                   aria-label="Increase quantity"
                 >
                   <span className="text-base font-semibold leading-none">+</span>
@@ -185,7 +201,7 @@ const CartItemCard = memo(function CartItemCard({
           <div className={css.dedication + " mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900"}>
             <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
             <span className="font-semibold">Optional dedication: now or after purchase</span>
-            <button type="button" disabled={hasPendingAction} onClick={() => onFinishDedication(item.id, item.bookID)} className="font-bold underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-amber-500">Do it now</button>
+            <button type="button" disabled={hasPendingAction || saving} onClick={() => onFinishDedication(item.id, item.bookID)} className="font-bold underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-amber-500">Do it now</button>
           </div>
         ) : null}
 
@@ -195,7 +211,7 @@ const CartItemCard = memo(function CartItemCard({
             size="sm"
             className="rounded-full"
             onClick={() => onCustomizeEdit(item.id)}
-            disabled={hasPendingAction || pendingCustomizeHref === `/personalize/${item.bookID}`}
+            disabled={hasPendingAction || saving || pendingCustomizeHref === `/personalize/${item.bookID}`}
           >
             {activeAction === 'edit' ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Pencil className="h-4 w-4 mr-2" />}
             {t('cart.edit')}
@@ -205,7 +221,7 @@ const CartItemCard = memo(function CartItemCard({
             size="sm"
             className="rounded-full text-red-500 hover:text-red-600"
             onClick={() => onRemove(item.id)}
-            disabled={hasPendingAction}
+            disabled={hasPendingAction || saving}
           >
             {activeAction === 'remove' ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Trash2 className="h-4 w-4 mr-2" />}
             {t('common.remove')}
@@ -221,6 +237,7 @@ export function CartItemsList({
   selectedIds,
   allSelected,
   pendingAction,
+  formats,
   pendingCustomizeHref,
   dedicationChoices,
   displayCurrency,
@@ -239,7 +256,7 @@ export function CartItemsList({
   return (
     <div className="space-y-4">
       <button
-        onClick={onToggleSelectAll}
+        disabled={!!pendingAction} onClick={onToggleSelectAll}
         className="flex items-center gap-2 text-sm font-semibold text-gray-600"
       >
         {allSelected ? <CheckSquare className="h-4 w-4 text-amber-600" /> : <Square className="h-4 w-4" />}
@@ -252,6 +269,7 @@ export function CartItemsList({
           item={item}
           isSelected={selectedIds.includes(item.id)}
           pendingAction={pendingAction}
+          formats={formats}
           pendingCustomizeHref={pendingCustomizeHref}
           dedicationChoices={dedicationChoices}
           displayCurrency={displayCurrency}

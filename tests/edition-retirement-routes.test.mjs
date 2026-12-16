@@ -17,6 +17,7 @@ function load(path, dependencies = {}) {
     require(name) {
       if (Object.hasOwn(dependencies, name)) return dependencies[name]
       if (name === 'server-only') return {}
+      if (name === '@/lib/a9-diagnostics') return { withA9Diagnostics: fn => fn() }
       if (name === '@/lib/checkout-quote-server') return load('src/lib/checkout-quote-server.ts', dependencies)
       if (name === 'next/server') return { NextResponse: { json: Response.json } }
       if (name === '@/lib/package-pricing') return load('src/lib/package-pricing.ts')

@@ -61,6 +61,7 @@ export function CartSummaryPanel({
       <Button
         size="lg"
         className="mt-6 w-full rounded-full"
+        style={isCheckingOut ? {opacity: 1, color: '#622f09', background: 'linear-gradient(110deg,#ffe3a8,#ffcc88)', cursor:'progress'} : undefined}
         onClick={handleCheckout}
         disabled={!hasSelection || isCheckingOut || busy}
       >
@@ -69,7 +70,7 @@ export function CartSummaryPanel({
         ) : (
           <Sparkles className="h-5 w-5 mr-2" />
         )}
-        {isCheckingOut ? t('checkout.loadingCheckout') : t('cart.checkoutSelected')}
+        {isCheckingOut ? 'Confirming formats…' : t('cart.checkoutSelected')}
       </Button>
       <p className="text-xs text-gray-500 mt-3">{t('cart.selectHint')}</p>
       <p className="text-xs text-gray-500 mt-2">{t('cart.verifyHint')}</p>

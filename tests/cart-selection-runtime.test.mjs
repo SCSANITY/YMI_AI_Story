@@ -7,10 +7,10 @@ import {loadUi} from './helpers/preview-uiux-harness.mjs'
 
 // Run CartPage itself, preserving hook state across hydration and cart updates.
 function harness() {
-  let stateIndex = 0
+  let stateIndex = 0, cleanup
   const states = [], prepared = [], navigations = []
   const context = {
-    cart: [], isHydrated: false, displayCurrency: 'USD',
+    cart: [], isHydrated: false, displayCurrency: 'USD', cartFormats: { flush: async () => true },
     prepareCheckout: items => prepared.push(items.map(item => item.id)),
   }
   const jsx = (type, props) => ({ type, props })
@@ -23,6 +23,7 @@ function harness() {
       if (name === '@/components/cart/CartFormat') return { useFormatConfirmation: () => ({ confirmation: null }) }
       if (name === '@/lib/cart-price') return loadUi('src/lib/cart-price.ts')
       if (name === 'react') return {
+        useEffect: fn => { cleanup = fn() }, useRef: current => ({current}),
         useMemo: fn => fn(),
         useState(initial) {
           const index = stateIndex++
@@ -45,7 +46,7 @@ function harness() {
     return [node.props?.children].flat(Infinity).map(child => find(child, type)).find(Boolean)
   }
   return {
-    context, prepared, navigations,
+    context, prepared, navigations, unmount: () => cleanup(),
     render() {
       stateIndex = 0
       const tree = fixtureModule.exports.default()
@@ -130,4 +131,18 @@ test('a missing selected-edition price shows a load error and no book display-pa
  assert.equal(view.list,undefined);assert.equal(view.summary,undefined)
  assert.match(JSON.stringify(view.tree),/current book prices/)
  assert.equal(h.prepared.length,0)
+})
+
+test('leaving Cart during a save cannot pull the shopper back into Checkout', async () => {
+  const h = harness()
+  h.context.isHydrated = true
+  h.context.cart = [item('a')]
+  let finish
+  h.context.cartFormats.flush = () => new Promise(resolve => { finish = resolve })
+  const pending = h.render().summary.onCheckout()
+  h.unmount()
+  finish(true)
+  assert.equal(await pending, false)
+  assert.deepEqual(h.navigations, [])
+  assert.deepEqual(h.prepared, [])
 })

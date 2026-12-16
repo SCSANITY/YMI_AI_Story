@@ -65,7 +65,7 @@ function mergeFixture({ anonFavorites = ['guest'], customerFavorites = [], bootU
     if (parsed.pathname === '/api/anon/session') return Response.json({})
     unexpected.push(url); throw Error(`Unexpected fixture fetch: ${url}`)
   }
-  const Provider = runtime.load('contexts/GlobalContext.tsx', { '@/lib/supabase': { supabase }, '@/app/actions/auth': actions }, { fetch }).GlobalProvider
+  const Provider = runtime.load('contexts/GlobalContext.tsx', { '@/lib/supabase': { supabase }, '@/components/Button':{Button:'button'},'@/app/actions/auth': actions }, { fetch }).GlobalProvider
   runtime.mount(Provider, { children: null, suspendAuthSync })
   return { runtime, requests, unexpected, mergeQueue,
     get context() { return context },

@@ -67,19 +67,20 @@ function FormatDialog({ anchor, close, title, children }: {
 }
 
 // Prompt only after the server finds a still-bound payment session.
-export function useFormatConfirmation() {
-  const [target, setTarget] = useState<PurchasePackageType | null>(null)
+export function useFormatConfirmation(owner?: unknown) {
+  const [question, setQuestion] = useState<{ owner: unknown; format: PurchasePackageType } | null>(null)
+  const target = question && question.owner === owner ? question.format : null
   const pending = useRef<((confirmed: boolean) => void) | null>(null)
-  useEffect(() => () => { pending.current?.(false); pending.current = null }, [])
+  useEffect(() => () => { pending.current?.(false); pending.current = null }, [owner])
   const ask = useCallback((format: PurchasePackageType) => new Promise<boolean>(resolve => {
     pending.current?.(false)
     pending.current = resolve
-    setTarget(format)
-  }), [])
+    setQuestion({ owner, format })
+  }), [owner])
   const finish = (answer: boolean) => {
     pending.current?.(answer)
     pending.current = null
-    setTarget(null)
+    setQuestion(null)
   }
   const confirmation = target && <FormatDialog title="Update your checkout?" close={() => finish(false)}>
     <div className={css.confirm}>
@@ -107,8 +108,9 @@ export function CartFormat({ item, currency, disabled, busy, onChange }: {
   const close = () => setAnchor(null)
   return <>
     <button type="button" className={css.trigger} aria-label={'Change format for ' + (child || item.book.title) + ', ' + active.name}
+      aria-busy={busy} title={busy ? 'Saving your format…' : undefined}
       aria-expanded={!!anchor} aria-haspopup="dialog" aria-disabled={disabled} onClick={event => !disabled && setAnchor(event.currentTarget)}>
-      <Icon size={15} className={busy ? 'animate-spin' : ''}/><span>{busy ? 'Updating…' : active.name}</span><ChevronDown size={14}/>
+      <Icon size={15} className={busy ? 'animate-spin' : ''}/><span>{active.name}</span><ChevronDown size={14}/>
     </button>
     {anchor && <FormatDialog title="Choose a format" anchor={anchor} close={close}>
       <p className={css.legend}>{child ? child + '’s book · ' : ''}Price per copy{count > 1 ? ' · Changes all ' + count + ' copies' : ''}</p>

@@ -119,7 +119,7 @@ export function shippingHarness({ admin = true, percent = 0, minimum = 0, noRule
   const mocks = {
     'server-only': {}, 'next/server': { NextResponse: { redirect: target => Response.redirect(target), json: (body, init) => Response.json(body, init) } },
     '@/lib/supabaseAdmin': { supabaseAdmin },
-    '@/lib/storage-signing': {}, '@/lib/a9-diagnostics': {},
+    '@/lib/storage-signing': {}, '@/lib/a9-diagnostics': { withA9Diagnostics: fn => fn() },
     '@/lib/unpaid-reminder-server': { registerUnpaidReminder: async () => null },
     '@/lib/purchase-state': { loadCreationPhotoLockState: async () => ({ purchaseState: 'unpurchased', hasCartAttachment: false }) },
     '@/lib/adminAuth': { requireAdminCustomer: async () => admin ? { customer_id: 'test-admin' } : null },

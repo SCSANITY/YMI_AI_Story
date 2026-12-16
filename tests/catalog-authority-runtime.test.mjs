@@ -218,7 +218,7 @@ test('GlobalContext exposes cart and checkout load errors,clears them on a valid
   useRef:value=>({current:value}),useMemo:fn=>fn(),useCallback:fn=>fn,useEffect(){},
  }
  const provider=loadUi('contexts/GlobalContext.tsx',{
-  react:{__esModule:true,default:react,...react},'@/lib/supabase':{supabase:{}},'@/app/actions/auth':{},
+  react:{__esModule:true,default:react,...react},'@/lib/supabase':{supabase:{}},'@/components/Button':{Button:'button'},'@/app/actions/auth':{},
  },{...globals,fetch:async()=>fail?new Response('{}',{status:503}):Response.json({items:[{...fixture,unit_price_usd:123}]})}).GlobalProvider
  const render=()=>{cursor=0;provider({children:null,suspendAuthSync:true});return context}
  await render().refreshCart();assert.match(render().cartLoadError,/current book prices/);assert.equal(context.cart.length,0)

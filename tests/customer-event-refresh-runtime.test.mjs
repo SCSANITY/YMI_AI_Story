@@ -40,7 +40,7 @@ function favoritesFixture() {
     if (parsed.pathname === '/api/anon/session') { owned.set('anon', []); return Response.json({}) }
     unexpected.push(url); throw Error(`Unexpected fixture fetch: ${url}`)
   }
-  const Provider = runtime.load('contexts/GlobalContext.tsx', { '@/lib/supabase': { supabase: {} }, '@/app/actions/auth': actions }, { fetch }).GlobalProvider
+  const Provider = runtime.load('contexts/GlobalContext.tsx', { '@/lib/supabase': { supabase: {} }, '@/components/Button':{Button:'button'},'@/app/actions/auth': actions }, { fetch }).GlobalProvider
   runtime.mount(Provider, { children: null, suspendAuthSync: true })
   return { runtime, requests, unexpected, pendingReads, response, owned,
     get context() { return context },

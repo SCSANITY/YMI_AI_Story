@@ -35,7 +35,7 @@ function checkoutFixture({ originalPdf = false, originalEdition = originalPdf, r
   runtime.localStorage.setItem('ymi_discount_code', 'LAST_CACHED_CODE')
   const context = {
     user: signedIn ? { customerId: 'customer-1', email: address.email } : null,
-    cart: [], checkoutItems: withItem ? rows : [], checkoutLoadError: null, checkoutEmail: '', isAuthResolved: authResolved, displayCurrency: 'USD',
+    cart: [], cartFormats: { blocked: () => false }, checkoutItems: withItem ? rows : [], checkoutLoadError: null, checkoutEmail: '', isAuthResolved: authResolved, displayCurrency: 'USD',
     setCheckoutEmail(value) { context.checkoutEmail = value },
     hydrateCheckoutItems(rows) { context.checkoutItems = rows; context.checkoutLoadError = null },
     reconcileCartItemPrices() {}, prepareCheckout() {}, addToCheckout() {}, removeFromCheckout() {},

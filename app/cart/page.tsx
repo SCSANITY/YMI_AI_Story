@@ -1,12 +1,9 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Check, ShoppingCart } from 'lucide-react';
-import { useFormatConfirmation } from '@/components/cart/CartFormat';
-import css from '@/components/cart/CartFormat.module.css';
-import { normalizePurchasePackageType, type PurchasePackageType } from '@/lib/purchase-configuration';
-import { savePurchaseConfiguration, PurchaseConfigurationRequestError } from '@/services/purchaseConfiguration';
+import { ShoppingCart } from 'lucide-react';
+import type { PurchasePackageType } from '@/lib/purchase-configuration';
 import { useGlobalContext } from '@/contexts/GlobalContext';
 import { Button } from '@/components/Button';
 import { useI18n } from '@/lib/useI18n';
@@ -19,7 +16,7 @@ import { cartItemUnitPrice, hasCartItemPrice, CART_PRICE_LOAD_ERROR } from '@/li
 
 type PendingCartAction = {
   itemId: string;
-  action: 'format' | 'quantity' | 'remove' | 'preview' | 'edit';
+  action: 'checkout' | 'quantity' | 'remove' | 'preview' | 'edit';
 } | null;
 
 function CartLoadingContent() {
@@ -72,9 +69,14 @@ function CartLoadingContent() {
 export default function CartPage() {
   const { t } = useI18n();
   const router = useRouter();
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const {
     cart,
-    user,
+    cartFormats,
     cartLoadError,
     refreshCart,
     displayCurrency,
@@ -123,44 +125,29 @@ export default function CartPage() {
     });
   };
 
-  const { ask, confirmation } = useFormatConfirmation();
-  const [saved, setSaved] = useState('');
-  const changeFormat = async (item: CartItem, packageType: PurchasePackageType) => {
-    const expected = normalizePurchasePackageType(item.personalization?.bookType);
-    const preview = item.personalization?.previewJobId;
-    const price = item.book.packagePricing?.[packageType];
-    if (pendingAction || !expected || !price || !item.creationId || !preview || expected === packageType) return;
-    setPendingAction({ itemId: item.id, action: 'format' });
+  const changeFormat = (item: CartItem, target: PurchasePackageType) => {
+    if (pendingAction) return;
     setCartActionError(null);
-    setSaved('');
-    try {
-      const result = await savePurchaseConfiguration({
-        creationId: item.creationId, expectedPreviewJobId: preview, packageType,
-        customerId: user?.customerId,
-        change: { expected, cartItemId: item.id, version: price.version },
-        confirmChange: () => ask(packageType),
-      });
-      if (result.packageType !== packageType) throw new Error('Format changed');
-      await refreshCart();
-      const name = packageType === 'digital' ? 'PDF only' : packageType === 'supreme' ? 'Hardcover + Voice' : 'Hardcover';
-      const note = (item.personalization?.childName || item.book.title) + ' · ' + name + ' saved' +
-        (item.quantity > 1 ? ' for all ' + item.quantity + ' copies' : '');
-      setSaved(note);
-      window.setTimeout(() => setSaved(previous => previous === note ? '' : previous), 2600);
-    } catch (error) {
-      if (error instanceof PurchaseConfigurationRequestError && error.code === 'cart_format_cancelled') return;
-      setCartActionError(error instanceof PurchaseConfigurationRequestError ? error.message
-        : 'Couldn’t confirm your format. Check the latest price and try again.');
-      await refreshCart();
-    } finally {
-      setPendingAction(null);
-    }
+    cartFormats.choose(item, target);
   };
 
   const handleCheckout = async () => {
-    if (pendingAction) return false;
+    if (pendingAction || !selectedItems.length || priceLoadError) return false;
     const items = selectedItems;
-    if (!items.length) return false;
+    setPendingAction({itemId: '', action: 'checkout'});
+    const confirmed = await cartFormats.flush(items);
+    // The save survives a route change, this page's navigation intent does not.
+    if (!mounted.current) return false;
+    if (!confirmed) {
+      setPendingAction(null);
+      requestAnimationFrame(() => {
+        const error = document.querySelector<HTMLElement>('[data-format-error]');
+        error?.scrollIntoView({block: 'center'});
+        error?.querySelector('button')?.focus({preventScroll: true});
+      });
+      return false;
+    }
+    setPendingAction(null);
     prepareCheckout(items);
     const ids = items.map(item => item.id).join(',');
     const suffix = ids ? `?ids=${encodeURIComponent(ids)}` : '';
@@ -266,8 +253,7 @@ export default function CartPage() {
         </div>
       </div>
 
-      {confirmation}
-      <div role="status" aria-live="polite">{saved && !cartLoadError && <div className={css.toast}><Check size={18}/>{saved}</div>}</div>
+      <div role="status" aria-live="polite" className="sr-only">{cartFormats.saving ? 'Saving your format.' : ''}</div>
       {isHydrated && cartActionError ? (
         <div
           role="alert"
@@ -300,6 +286,7 @@ export default function CartPage() {
           selectedIds={selectedIds}
           allSelected={allSelected}
           pendingAction={pendingAction}
+          formats={cartFormats}
           pendingCustomizeHref={pendingCustomizeHref}
           dedicationChoices={dedicationChoices}
           displayCurrency={displayCurrency}
@@ -320,7 +307,7 @@ export default function CartPage() {
           subtotal={subtotal}
           selectedTotal={selectedTotal}
           hasPhysical={(selectedItems.length ? selectedItems : cart).some(item => item.personalization?.bookType !== 'digital')}
-          busy={!!pendingAction}
+          busy={!!pendingAction && pendingAction.action !== 'checkout'}
           selectedItemsCount={selectedItems.length}
           displayCurrency={displayCurrency}
           t={t}

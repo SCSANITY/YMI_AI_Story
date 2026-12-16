@@ -45,6 +45,23 @@ A missing/invalid amount or failed cart load produces a load error and prevents
 checkout from that state. Cart retry is user initiated. Existing order-start
 repricing, persisted checkout/session facts and paid amounts are unchanged.
 
+## Changing formats before payment
+
+Cart and Preview share one coordinator for active cart lines. Selection
+immediately projects the catalog price and totals. Each line waits 300 ms
+after the last change and retains only the newest target during a write.
+Lines on the same order share one write slot. Checkout flushes and waits for
+the selected orders. A payment-link confirmation is scoped to the exact
+server challenge. An unrelated line can still change independently.
+
+A matching item, edition, price and catalog version acknowledge the change.
+Cart updates that line without a second full cart read. On a failed or
+ambiguous response the coordinator checks the server line before offering
+recovery. Unknown state requires a reload. The server still validates the
+order, price and payment state at write time. No browser price authorizes
+payment. Preview without a cart line uses the same trailing delay and its
+existing creation identity checks.
+
 ## Verification
 
 `tests/catalog-authority-runtime.test.mjs` exercises all existing Admin mutation

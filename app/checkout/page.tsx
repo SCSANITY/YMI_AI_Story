@@ -79,6 +79,7 @@ function CheckoutPageContent() {
   const {
     user,
     cart,
+    cartFormats,
     checkoutItems,
     checkoutLoadError,
     openLoginModal,
@@ -1092,6 +1093,7 @@ function CheckoutPageContent() {
   };
 
   const handlePlaceOrder = () => {
+    if (items.some(item => cartFormats.blocked(item.id))) return;
     if (!checkoutStateReady || isApplyingDiscount || pendingQuantities.current || updatingItemsRef.current || isPlacingOrderRef.current || isPlacingOrder) return;
 
     if (customerMergeFailed) {
@@ -1175,7 +1177,7 @@ function CheckoutPageContent() {
     const data = await response.json();
     if (data?.discounts) applyDiscountSummary(data.discounts);
     if (Array.isArray(data?.items)) {
-      reconcileCartItemPrices(data.items);
+      reconcileCartItemPrices(data.items, data.orderId || orderId || undefined);
     }
     if (data?.orderId && !orderId) {
       setOrderId(data.orderId);
@@ -1309,7 +1311,7 @@ function CheckoutPageContent() {
     emitYmiTrackingEvent('begin_checkout', payload);
   }, [checkoutStarted, items, orderId, selectedCurrency, total]);
 
-  const canPay = Boolean(paymentQuote) || customerMergeFailed;
+  const canPay = !items.some(item => cartFormats.blocked(item.id)) && (Boolean(paymentQuote) || customerMergeFailed);
   const summaryPriceReady = isCheckoutPriceReady && Boolean(paymentQuote);
   const policyModalTitle =
     openPolicyModal === 'shipping'

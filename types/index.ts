@@ -113,6 +113,7 @@ export interface PersonalizationData {
 }
 
 export interface CartItem {
+  orderId?: string; // Coalesce changes sharing an unpaid order.
   id: string; // Unique ID for cart item
   creationId?: string;
   bookID: string;
@@ -199,6 +200,7 @@ export interface GlobalContextType {
   displayCurrency: DisplayCurrency;
   displayRegion: string;
   cart: CartItem[];
+  cartFormats: import('@/lib/cart-format-saves').CartFormatSaves;
   cartLoadError: string | null;
   checkoutLoadError: string | null;
   favorites: Book[];
@@ -235,7 +237,7 @@ export interface GlobalContextType {
   prepareCheckout: (items: CartItem[]) => void;
   addToCheckout: (items: CartItem[]) => void;
   hydrateCheckoutItems: (items: unknown) => void;
-  reconcileCartItemPrices: (items: Array<{ cartItemId: string; priceAtPurchase: number }>) => void;
+  reconcileCartItemPrices: (items: Array<{ cartItemId: string; priceAtPurchase: number }>, orderId?: string) => void;
   restoreCheckout: (items: CartItem[]) => void;
   removeFromCheckout: (itemId: string) => void;
   clearCheckout: () => void;

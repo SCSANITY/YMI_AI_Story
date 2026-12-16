@@ -115,7 +115,7 @@ test('PX-001 purchase configuration is owner-scoped, preview-guarded, lock-aware
   assert.match(purchasePanel, /selectedValue === 'supreme'/)
   assert.match(page, /onChange=\{handleEditionChange\}/)
   assert.match(page, /queuedPurchaseBookTypeRef/)
-  assert.match(page, /while \(queuedPurchaseBookTypeRef\.current\)/)
+  assert.match(page, /while \(queuedPurchaseBookTypeRef\.current && !editionDelay\.pending\)/)
   assert.match(page, /setBookType\(nextPackageType\)/)
   assert.match(page, /confirmedPurchaseBookTypeRef/)
   assert.match(page, /await ensureCurrentPurchaseConfiguration\(\)/g)

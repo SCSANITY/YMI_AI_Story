@@ -21,7 +21,7 @@ export function loadUi(file,stubs={},globals={}) {
     if(name==='next/dynamic')return {default:()=> 'LazyComponent',__esModule:true}
     if(name==='lucide-react')return new Proxy({},{get:(_,key)=>key})
     if(name.endsWith('.css'))return {default:new Proxy({},{get:(_,key)=>key}),__esModule:true}
-    let base=name.startsWith('@/')?name.replace('@/','').replace(/^lib\//,'src/lib/'):path.posix.join(path.posix.dirname(file),name)
+    let base=name.startsWith('@/')?name.replace('@/','').replace(/^(lib|services)\//,'src/$1/'):path.posix.join(path.posix.dirname(file),name)
     const target=[base,base+'.ts',base+'.tsx'].find(p=>fs.existsSync(new URL(p,root)))
     if(target)return load(target)
     throw Error('Unmocked import '+name+' from '+file)

@@ -8,9 +8,10 @@ const page=ts.createSourceFile('PersonalizePage.tsx',readFileSync(new URL('../co
 const callbacks=new Map()
 function visit(node){if(ts.isVariableDeclaration(node)&&node.initializer&&ts.isCallExpression(node.initializer)&&node.initializer.expression.getText(page)==='useCallback')callbacks.set(node.name.getText(page),node.initializer.arguments[0].getText(page));ts.forEachChild(node,visit)}visit(page)
 function callback(context,name){context.module={exports:{}};vm.runInContext(ts.transpileModule('module.exports = '+callbacks.get(name),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText,context);return context[name]=context.module.exports}
+const {LatestFormat}=loadUi('src/lib/latest-format.ts',{}, {setTimeout,clearTimeout})
 function harness(){
  const requests=[],changes=[],errors=[],pending=[],noop=()=>{}
- const context=vm.createContext({Promise,versionSelectionAbortRef:{current:null},isSwitchingPreviewVersion:false,previewAccessState:'available',hasTerminalPreviewFailure:false,purchaseBookTypeRef:{current:'basic'},confirmedPurchaseBookTypeRef:{current:'basic'},queuedPurchaseBookTypeRef:{current:null},editionSelectionRevisionRef:{current:0},purchaseConfigurationDrainPromiseRef:{current:null},creationIdRef:{current:null},previewJobIdRef:{current:null},voiceAssetIdRef:{current:null},pendingVoiceRecordingRef:{current:null},setBookType:value=>changes.push(value),setEditionError:value=>errors.push(value),setVoiceValidationError:noop,setIsSavingEdition:noop,setVoiceAssetId:noop,setVoiceStoragePath:noop,setVoicePlaybackUrl:noop,setVoiceDurationSeconds:noop,setPendingVoiceRecording:noop,setIsVoiceDialogOpen:noop,setIsMessageEditorOpen:noop,resolveEditionError:error=>error.message,saveEditionConfiguration:(type,options)=>{requests.push({type,options});return new Promise((resolve,reject)=>pending.push({resolve:()=>resolve({packageType:type,voiceReady:false}),reject}))}})
+ const context=vm.createContext({Promise,editionDelay:new LatestFormat(),cartBook:null,previewActionInFlightRef:{current:null},checkoutInFlightRef:{current:false},addToCartPromiseRef:{current:null},versionSelectionAbortRef:{current:null},isSwitchingPreviewVersion:false,previewAccessState:'available',hasTerminalPreviewFailure:false,purchaseBookTypeRef:{current:'basic'},confirmedPurchaseBookTypeRef:{current:'basic'},queuedPurchaseBookTypeRef:{current:null},editionSelectionRevisionRef:{current:0},purchaseConfigurationDrainPromiseRef:{current:null},creationIdRef:{current:null},previewJobIdRef:{current:null},voiceAssetIdRef:{current:null},pendingVoiceRecordingRef:{current:null},setBookType:value=>changes.push(value),setEditionError:value=>errors.push(value),setVoiceValidationError:noop,setIsSavingEdition:noop,setVoiceAssetId:noop,setVoiceStoragePath:noop,setVoicePlaybackUrl:noop,setVoiceDurationSeconds:noop,setPendingVoiceRecording:noop,setIsVoiceDialogOpen:noop,setIsMessageEditorOpen:noop,resolveEditionError:error=>error.message,saveEditionConfiguration:(type,options)=>{requests.push({type,options});return new Promise((resolve,reject)=>pending.push({resolve:()=>resolve({packageType:type,voiceReady:false}),reject}))}})
  callback(context,'drainEditionConfigurationQueue');callback(context,'flushEditionConfiguration');callback(context,'handleEditionChange')
  return{context,requests,changes,errors,pending}
 }
@@ -41,7 +42,7 @@ test('an identity change during fork preparation clears its status and revokes t
 test('the real version-switch callback keeps the current Creation/Job and choices after an unpaid cart refusal',async()=>{
  const {carryPreviewVersionChoices,PreviewVersionLockedError}=loadUi('src/lib/preview-version-selection.ts')
  const source={creationId:'source',jobId:'source-job'},target={creationId:'target',jobId:'target-job',status:'ready'},states=[],errors=[],writes=[]
- const c=vm.createContext({AbortController,versionSelectionAbortRef:{current:null},isPreviewVariantBusy:false,isSavingVoice:false,restoredPreviewGroup:{ready:true},previewVariants:[source,target],displayedPreviewJobId:source.jobId,creationIdRef:{current:source.creationId},previewJobIdRef:{current:source.jobId},editionSelectionRevisionRef:{current:0},setIsSwitchingPreviewVersion:value=>states.push(value),setPreviewVariantError:value=>errors.push(value),purchaseConfigurationDrainPromiseRef:{current:null},getPreviewJobState:async()=>({assets:{}}),resolvePreviewDisplayAssets:()=>({coverUrl:'target-art'}),carryPreviewVersionChoices,PreviewVersionLockedError,PurchaseConfigurationRequestError:class extends Error{},readPreviewVersionLock:async()=>true,readPreviewDedications:async()=>{throw Error('Message read must not be reached')},savePreviewDedication:async()=>writes.push('message'),savePurchaseConfiguration:async()=>writes.push('config'),purchaseBookTypeRef:{current:'supreme'},voiceAssetIdRef:{current:'same-voice'},user:null,cancelPreviewWatch:()=>writes.push('cancel-watch'),selectPreviewJobId:()=>writes.push('select'),setCreationId:()=>writes.push('identity')})
+ const c=vm.createContext({AbortController,editionDelay:new LatestFormat(),cartBook:null,versionSelectionAbortRef:{current:null},isPreviewVariantBusy:false,isSavingVoice:false,restoredPreviewGroup:{ready:true},previewVariants:[source,target],displayedPreviewJobId:source.jobId,creationIdRef:{current:source.creationId},previewJobIdRef:{current:source.jobId},editionSelectionRevisionRef:{current:0},setIsSwitchingPreviewVersion:value=>states.push(value),setPreviewVariantError:value=>errors.push(value),purchaseConfigurationDrainPromiseRef:{current:null},getPreviewJobState:async()=>({assets:{}}),resolvePreviewDisplayAssets:()=>({coverUrl:'target-art'}),carryPreviewVersionChoices,PreviewVersionLockedError,PurchaseConfigurationRequestError:class extends Error{},readPreviewVersionLock:async()=>true,readPreviewDedications:async()=>{throw Error('Message read must not be reached')},savePreviewDedication:async()=>writes.push('message'),savePurchaseConfiguration:async()=>writes.push('config'),purchaseBookTypeRef:{current:'supreme'},voiceAssetIdRef:{current:'same-voice'},user:null,cancelPreviewWatch:()=>writes.push('cancel-watch'),selectPreviewJobId:()=>writes.push('select'),setCreationId:()=>writes.push('identity')})
  await callback(c,'handleSelectPhotoVersion')(target)
  assert.deepEqual(writes,[]);assert.equal(c.creationIdRef.current,source.creationId);assert.equal(c.previewJobIdRef.current,source.jobId)
  assert.equal(c.purchaseBookTypeRef.current,'supreme');assert.equal(c.voiceAssetIdRef.current,'same-voice')
@@ -49,7 +50,10 @@ test('the real version-switch callback keeps the current Creation/Job and choice
 })
 test('an in-flight old edition cannot replace the newer local selection',async()=>{
  const h=harness(),c=h.context;c.creationIdRef.current='creation';c.previewJobIdRef.current='job'
- const save=c.handleEditionChange('supreme');c.handleEditionChange('basic')
+ c.handleEditionChange('supreme');assert.equal(h.requests.length,0)
+ c.editionDelay.flush()
+ const save=c.purchaseConfigurationDrainPromiseRef.current;c.handleEditionChange('basic')
+ c.editionDelay.flush()
  h.pending.shift().resolve();await new Promise(resolve=>setImmediate(resolve))
  assert.deepEqual(h.requests.map(r=>r.type),['supreme','basic'])
  assert.equal(h.changes.at(-1),'basic')
@@ -93,4 +97,27 @@ test('PDF version switches skip both message reads and writes; returning to hard
  calls.length=0
  await carryPreviewVersionChoices(source,target,{packageType:'basic',voiceAssetId:null},ports)
  assert.deepEqual(calls,['a,b','basic','b',[4,'confirmed','For Mia']])
+})
+
+test('attached Preview sends every choice to the cart controller, with no second local write',async()=>{
+ const h=harness(),c=h.context,choices=[]
+ c.cartBook={id:'cart-line'}
+ c.cartFormats={choose:(row,format)=>choices.push([row.id,format])}
+ c.creationIdRef.current='creation';c.previewJobIdRef.current='job'
+ await c.handleEditionChange('digital');await c.handleEditionChange('supreme')
+ assert.deepEqual(choices,[['cart-line','digital'],['cart-line','supreme']])
+ assert.equal(h.requests.length,0);assert.equal(c.editionDelay.pending,false)
+ assert.equal(c.queuedPurchaseBookTypeRef.current,null)
+})
+test('standalone Preview coalesces even when the earlier receipt arrives during debounce',async()=>{
+ const h=harness(),c=h.context
+ c.creationIdRef.current='creation';c.previewJobIdRef.current='job'
+ c.handleEditionChange('digital');c.editionDelay.flush()
+ c.handleEditionChange('basic');h.pending.shift().resolve()
+ await c.purchaseConfigurationDrainPromiseRef.current
+ assert.equal(h.requests.length,1)
+ c.handleEditionChange('supreme');c.editionDelay.flush()
+ assert.deepEqual(h.requests.map(x=>x.type),['digital','supreme'])
+ h.pending.shift().resolve();await c.purchaseConfigurationDrainPromiseRef.current
+ assert.equal(c.confirmedPurchaseBookTypeRef.current,'supreme')
 })

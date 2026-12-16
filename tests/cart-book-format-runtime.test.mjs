@@ -17,6 +17,7 @@ function harness() {
   h.tables.cart_items.push(line)
   const lock={purchaseState:'unpurchased',hasCartAttachment:true}
   h.mocks['@/lib/purchase-state'].loadCreationPhotoLockState=async()=>lock
+  h.mocks['@/lib/purchase-state'].loadCartFormatLockState=async()=>lock
   const calls=[]
   const state={session:null,closed:0,payment:'unpaid'}
   h.mocks['@/lib/supabaseAdmin'].supabaseAdmin.rpc=async(name,args)=>{

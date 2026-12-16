@@ -92,6 +92,24 @@ export function getEmptyPurchaseSummary(): PurchaseSummary {
   }
 }
 
+// Cart switches already know which creation is attached. Embed order status
+// with a left join so unattached-to-order cart rows still count as photo locks.
+// Never infer "unpaid" from a missing relation. The RPC locks and rechecks it.
+export async function loadCartFormatLockState(creationId: string): Promise<CreationPhotoLockState> {
+  const {data, error} = await supabaseAdmin.from('cart_items')
+    .select('order_id,orders(order_status)')
+    .eq('creation_id', creationId)
+  if (error) throw new Error('Cannot read linked order state')
+  const rows = data ?? []
+  const orders = rows.flatMap(row => {
+    if (!row.order_id) return []
+    const order = Array.isArray(row.orders) ? row.orders[0] : row.orders
+    if (!order?.order_status) throw new Error('Missing linked order state')
+    return [order]
+  })
+  return {purchaseState: classifyPurchaseState(orders), hasCartAttachment: rows.length > 0}
+}
+
 export async function loadCreationPhotoLockState(
   creationId: string
 ): Promise<CreationPhotoLockState> {

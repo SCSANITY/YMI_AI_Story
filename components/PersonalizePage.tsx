@@ -2,6 +2,7 @@
 import dynamic from 'next/dynamic';
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import { useGlobalContext } from '@/contexts/GlobalContext';
+import { LatestFormat } from '@/lib/latest-format';
 import { useFormatConfirmation } from '@/components/cart/CartFormat';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { usePersonalizeState } from '@/components/personalize/usePersonalizeState';
@@ -140,7 +141,7 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
   const fsm = usePersonalizeStage()
   const { t } = useI18n()
 
-  const { user, openLoginModal, logout, addToCart, removeFromCart, updateCartQuantity, prepareCheckout, resumeData, resumePersonalization, displayCurrency, cart, cartLoadError, refreshCart, isHydrated } = useGlobalContext();
+  const { user, openLoginModal, logout, addToCart, removeFromCart, updateCartQuantity, prepareCheckout, resumeData, resumePersonalization, displayCurrency, cart, cartFormats, cartLoadError, refreshCart, isHydrated } = useGlobalContext();
   const { ask: confirmFormatChange, confirmation: formatConfirmation } = useFormatConfirmation();
   const cartCount = cart.reduce((sum, item) => sum + (item.quantity ?? 1), 0);
   const book = initialBook;
@@ -370,6 +371,8 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
   const confirmedPurchaseBookTypeRef = useRef<PurchasePackageType>(purchaseBookTypeRef.current);
   const queuedPurchaseBookTypeRef = useRef<PurchasePackageType | null>(null);
   const editionSelectionRevisionRef = useRef(0);
+  const [editionDelay] = useState(() => new LatestFormat());
+  useEffect(() => () => editionDelay.cancel(), [editionDelay]);
   const purchaseConfigurationDrainPromiseRef = useRef<Promise<void> | null>(null);
   const voiceAssetIdRef = useRef<string | null>(null);
   const selectedPreviewCreationIdRef = useRef<string | null>(null);
@@ -583,10 +586,15 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
   }, [setAge, setName]);
 
   // --- Calculations ---
-  const purchaseBookType: PurchasePackageType = normalizePurchasePackageType(bookType) ?? 'basic';
-  const previewPricing = useMemo(() => book ? {
+  // The live line stays authoritative even if a slower Preview restore arrives later.
+  const cartBook = creationId && previewJobId ? cart.find(item =>
+    item.creationId === creationId && item.personalization?.previewJobId === previewJobId) : undefined;
+  const cartFormatIssue = cartBook && cartFormats.issue(cartBook.id);
+  const cartFormatBusy = !!cartBook && cartFormats.busy(cartBook.id);
+  const purchaseBookType: PurchasePackageType = normalizePurchasePackageType(cartBook?.personalization?.bookType ?? bookType) ?? 'basic';
+  const previewPricing = useMemo(() => cartBook?.book.packagePricing ?? (book ? {
     digital: book.packagePricing?.digital, basic: getBookPackagePrice(book, 'basic'), supreme: getBookPackagePrice(book, 'supreme'),
-  } : null, [book]);
+  } : null), [book, cartBook?.book.packagePricing]);
   const currentPackagePrice = previewPricing?.[purchaseBookType] ?? null;
   const currentPrice = currentPackagePrice?.effectivePriceUsd ?? 0;
   const isMobile = windowWidth < 768;
@@ -1865,7 +1873,7 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
   const drainEditionConfigurationQueue = useCallback(async () => {
     setIsSavingEdition(true);
     try {
-      while (queuedPurchaseBookTypeRef.current) {
+      while (queuedPurchaseBookTypeRef.current && !editionDelay.pending) {
         const requestedPackageType = queuedPurchaseBookTypeRef.current;
         queuedPurchaseBookTypeRef.current = null;
 
@@ -1875,7 +1883,9 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
             voiceAssetId: requestedPackageType === 'supreme' ? voiceAssetIdRef.current : null,
           });
           confirmedPurchaseBookTypeRef.current = result.packageType;
+          // A concurrent attach outside this page needs a full reconciliation.
           if (result.cartItemId) await refreshCart();
+          if (queuedPurchaseBookTypeRef.current === result.packageType) queuedPurchaseBookTypeRef.current = null;
 
           const isLatestSelection = (
             !queuedPurchaseBookTypeRef.current
@@ -1910,7 +1920,7 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
     } finally {
       setIsSavingEdition(false);
     }
-  }, [resolveEditionError, saveEditionConfiguration, setBookType, refreshCart]);
+  }, [resolveEditionError, saveEditionConfiguration, setBookType, refreshCart, editionDelay]);
 
   const flushEditionConfiguration = useCallback(() => {
     if (!purchaseConfigurationDrainPromiseRef.current && queuedPurchaseBookTypeRef.current) {
@@ -1924,8 +1934,11 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
   }, [drainEditionConfigurationQueue]);
 
   useEffect(() => {
-    if (creationId && previewJobId && queuedPurchaseBookTypeRef.current) void flushEditionConfiguration();
-  }, [creationId, previewJobId, flushEditionConfiguration]);
+    if (creationId && previewJobId && queuedPurchaseBookTypeRef.current) {
+      editionDelay.cancel();
+      void flushEditionConfiguration();
+    }
+  }, [creationId, previewJobId, flushEditionConfiguration, editionDelay]);
 
   const handleEditionChange = useCallback((nextPackageType: PurchasePackageType) => {
     if (versionSelectionAbortRef.current || isSwitchingPreviewVersion || previewAccessState === 'unavailable' || hasTerminalPreviewFailure) return Promise.resolve();
@@ -1936,7 +1949,16 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
       return purchaseConfigurationDrainPromiseRef.current ?? Promise.resolve();
     }
 
+    if (previewActionInFlightRef.current || checkoutInFlightRef.current || addToCartPromiseRef.current) return Promise.resolve();
     if (nextPackageType === 'digital') setIsMessageEditorOpen(false);
+    if (cartBook) {
+      editionDelay.cancel();
+      queuedPurchaseBookTypeRef.current = null;
+      editionSelectionRevisionRef.current += 1;
+      setEditionError(null);
+      cartFormats.choose(cartBook, nextPackageType);
+      return Promise.resolve();
+    }
     purchaseBookTypeRef.current = nextPackageType;
     editionSelectionRevisionRef.current += 1;
     queuedPurchaseBookTypeRef.current = nextPackageType;
@@ -1946,8 +1968,14 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
     // Before identity arrival, keep the latest choice locally. The identity
     // effect drains this same queue once; no provisional request is sent.
     if (!creationIdRef.current || !previewJobIdRef.current) return Promise.resolve();
-    return flushEditionConfiguration();
-  }, [flushEditionConfiguration, hasTerminalPreviewFailure, isSwitchingPreviewVersion, previewAccessState, setBookType]);
+    if (!purchaseConfigurationDrainPromiseRef.current && nextPackageType === confirmedPurchaseBookTypeRef.current) {
+      editionDelay.cancel();
+      queuedPurchaseBookTypeRef.current = null;
+    } else {
+      editionDelay.schedule(() => { void flushEditionConfiguration(); });
+    }
+    return Promise.resolve();
+  }, [cartBook, cartFormats, editionDelay, flushEditionConfiguration, hasTerminalPreviewFailure, isSwitchingPreviewVersion, previewAccessState, setBookType]);
 
   const handleSelectPhotoVersion = useCallback(async (version: PreviewVariantView) => {
     if (versionSelectionAbortRef.current || isPreviewVariantBusy
@@ -1966,6 +1994,8 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
     const isCurrent = () => !abort.signal.aborted && versionSelectionAbortRef.current === abort
       && creationIdRef.current === sourceCreationId && previewJobIdRef.current === sourceJobId;
     try {
+      editionDelay.flush();
+      if (cartBook && !(await cartFormats.flush([cartBook]))) return;
       await purchaseConfigurationDrainPromiseRef.current;
       if (!isCurrent()) return;
       // Re-sign through the existing owned reader before selecting an older
@@ -2014,7 +2044,7 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
         setIsSwitchingPreviewVersion(false);
       }
     }
-  }, [cancelPreviewWatch, displayedPreviewJobId, isPreviewVariantBusy, photoPreparation, previewVariants,
+  }, [cartBook, cartFormats, editionDelay, cancelPreviewWatch, displayedPreviewJobId, isPreviewVariantBusy, photoPreparation, previewVariants,
     replacePreviewUrl, resetBookNavigation, restoredPreviewGroup.ready, selectPreviewJobId, setCreationId, setFaceImageUrl,
     setPhoto, setPhotoAssetId, setPhotoPreview, setPhotoStoragePath, setPreviewBookPresentation,
     setPreviewJobId, setPreviewPages, setPreviewUrl, user?.customerId]);
@@ -2022,8 +2052,11 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
 
   const ensureCurrentPurchaseConfiguration = useCallback(async () => {
     setEditionError(null);
-    await purchaseConfigurationDrainPromiseRef.current;
     const selectedPackageType = purchaseBookTypeRef.current;
+    editionDelay.flush();
+    if (cartBook && !(await cartFormats.flush([cartBook]))) return null;
+    await purchaseConfigurationDrainPromiseRef.current;
+    if (purchaseBookTypeRef.current !== selectedPackageType) return null;
     setIsSavingEdition(true);
     try {
       const result = await saveEditionConfiguration(selectedPackageType, {
@@ -2037,7 +2070,7 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
     } finally {
       setIsSavingEdition(false);
     }
-  }, [resolveEditionError, saveEditionConfiguration]);
+  }, [cartBook, cartFormats, editionDelay, resolveEditionError, saveEditionConfiguration]);
 
   const performAddToCart = useCallback(async () => {
     if (!canAddToCart) return null
@@ -2048,6 +2081,7 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
     const currentAge = ageRef.current
     const parsedAge = Number.parseInt(currentAge, 10)
 
+    const bookType = purchaseConfiguration.packageType
     const ensuredCreationId = purchaseConfiguration.creationId
     const currentPreviewJobId = purchaseConfiguration.previewJobId
     if (!isUuid(ensuredCreationId) || !isUuid(currentPreviewJobId)) {
@@ -2089,7 +2123,7 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
     }
 
     return item ?? null;
-    }, [canAddToCart, resolvedBook, addToCart, selectedLang, bookType, savedStep, photoPreview, photoAssetId, photoStoragePath, faceImageUrl, voiceAssetId, voiceStoragePath, previewPages, previewUrl, ensureCurrentPurchaseConfiguration]);
+    }, [canAddToCart, resolvedBook, addToCart, selectedLang, savedStep, photoPreview, photoAssetId, photoStoragePath, faceImageUrl, voiceAssetId, voiceStoragePath, previewPages, previewUrl, ensureCurrentPurchaseConfiguration]);
 
   const startAddToCart = useCallback(() => {
     const promise = performAddToCart()
@@ -2135,6 +2169,7 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
     const currentName = nameRef.current
     const currentAge = ageRef.current
     const parsedAge = Number.parseInt(currentAge, 10)
+    const bookType = purchaseConfiguration.packageType
     const ensuredCreationId = purchaseConfiguration.creationId
             const currentPreviewJobId = purchaseConfiguration.previewJobId
             if (!isUuid(ensuredCreationId) || !isUuid(currentPreviewJobId)) {
@@ -2231,7 +2266,7 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
             if (!checkoutItem?.id) throw new Error('Checkout item could not be prepared')
 
             setCheckoutTransitionPhase('opening')
-            prepareCheckout([checkoutItem])
+            prepareCheckout([{ ...checkoutItem, orderId: orderId ?? undefined }])
             router.push(orderId ? `/checkout?orderId=${orderId}` : '/checkout')
             return true
         }
@@ -2239,7 +2274,7 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
         } finally {
           checkoutInFlightRef.current = false
         }
-    }, [canCheckout, resolvedBook, selectedLang, bookType, photoPreview, photoAssetId, photoStoragePath, faceImageUrl, voiceAssetId, voiceStoragePath, savedStep, prepareCheckout, router, cart, user?.customerId, ensureCurrentPurchaseConfiguration, previewPages, previewUrl]);
+    }, [canCheckout, resolvedBook, selectedLang, photoPreview, photoAssetId, photoStoragePath, faceImageUrl, voiceAssetId, voiceStoragePath, savedStep, prepareCheckout, router, cart, user?.customerId, ensureCurrentPurchaseConfiguration, previewPages, previewUrl]);
 
   const handleAddToCartClick = () => {
     if (!canAddToCart || isExiting) return;
@@ -2685,7 +2720,7 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
     : previewCoverState === 'restoring' ? 'restoring' : 'generating';
   const waitingNotice = previewError || (isGeneratingPreviewCapacityWaiting
     ? t('personalize.capacityLoadingBody') : null);
-  const panelNotice = previewError || editionError || (!currentPackagePrice && 'Choose an available book type to continue.') || previewVariantError || restoredPreviewGroup.error || shareError
+  const panelNotice = previewError || cartFormatIssue?.message || editionError || (!currentPackagePrice && 'Choose an available book type to continue.') || previewVariantError || restoredPreviewGroup.error || shareError
     || (isRetryingPreview ? t('personalize.previewRetrying') : null)
     || (isPreviewPartialFailure ? t('personalize.previewPartialFailure') : null)
     || (isPreviewVariantCapacityWaiting ? t('personalize.capacityPhotoBody') : null)
@@ -2968,7 +3003,7 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
                     waitingLeft={waitingStatus}
                     waitingRight={<PreviewWaitingPages name={name} value={purchaseBookType} pricing={previewPricing!}
                       currency={displayCurrency} progress={waitingProgress} generating={waitingMode === 'generating'}
-                      disabled={isSwitchingPreviewVersion || hasTerminalPreviewFailure || previewAccessState === 'unavailable'}
+                      disabled={isSwitchingPreviewVersion || hasTerminalPreviewFailure || previewAccessState === 'unavailable' || !!previewActionPending || !!cartFormatIssue?.reload}
                       onChange={handleEditionChange} onMessage={() => setIsMessageEditorOpen(true)} />}
                     currentSpread={currentSpread} transition={bookNavigation.transition} maxSpread={maxSpreadIndex}
                     renderPage={renderPageContent} onTurn={turnPage} onCover={returnToPreviewCover} onComplete={bookNavigation.complete} />}
@@ -2976,7 +3011,7 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
                     cap={restoredPreviewGroup.group?.changeCap ?? PREVIEW_VARIANT_SESSION_CAP}
                     changeCount={Math.max(previewVariantSessionCount, restoredPreviewGroup.group?.changeCount ?? 0)}
                     waiting={isPreviewCoverPending} changing={isSwitchingPreviewVersion || isPreviewVariantBusy}
-                    disabled={Boolean(previewError) || isPreviewCoverPending || isPreviewVariantBusy || isSavingEdition || isSwitchingPreviewVersion || !restoredPreviewGroup.ready}
+                    disabled={Boolean(previewError) || isPreviewCoverPending || isPreviewVariantBusy || isSavingEdition || cartFormatBusy || isSwitchingPreviewVersion || !restoredPreviewGroup.ready}
                     error={previewVariantError ?? (variantPhotoInspection.status === 'failed'
                       ? t('personalize.photoCheck.' + variantPhotoInspection.reason) : restoredPreviewGroup.error)}
                     onRetry={variantPhotoInspection.status === 'failed' && variantPhotoInspection.reason === 'technical'
@@ -2994,9 +3029,13 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
                       value={purchaseBookType}
                       pricing={previewPricing!}
                       currency={displayCurrency}
-                      disabled={isSwitchingPreviewVersion || hasTerminalPreviewFailure || previewAccessState === 'unavailable'}
+                      disabled={isSwitchingPreviewVersion || hasTerminalPreviewFailure || previewAccessState === 'unavailable' || !!previewActionPending || !!cartFormatIssue?.reload}
                       notice={panelNotice}
-                      recovery={isPreviewUnavailable ? <button type="button" onClick={leaveUnavailablePreview}>Customize</button>
+                      recovery={cartFormatIssue && cartBook ? <button type="button" onClick={() => {
+                        if (cartFormatIssue.reload) window.location.reload();
+                        else if (cartFormatIssue.retry) cartFormats.choose(cartBook, cartFormatIssue.retry);
+                        else cartFormats.dismiss(cartBook.id);
+                      }}>{cartFormatIssue.reload ? 'Reload' : cartFormatIssue.retry ? 'Try again' : 'Got it'}</button> : isPreviewUnavailable ? <button type="button" onClick={leaveUnavailablePreview}>Customize</button>
                         : previewError || isRetryingPreview ? <button type="button" disabled={isRetryingPreview} aria-busy={isRetryingPreview} onClick={canRetryPreview
                           ? () => void retryPreview(creationId) : () => void requestPreviewCancellation({ showToast: false })}>
                           {isRetryingPreview ? 'Retrying...' : canRetryPreview ? 'Retry remaining' : 'Customize'}</button> : null}

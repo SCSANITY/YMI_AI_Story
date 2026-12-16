@@ -11,7 +11,8 @@ import {
   resolvePurchasePackageFromSnapshot,
 } from '@/lib/purchase-configuration'
 import { packagePriceRowToModel, type TemplatePackagePriceRow } from '@/lib/package-pricing'
-import { loadCreationPhotoLockState } from '@/lib/purchase-state'
+import { withA9Diagnostics } from '@/lib/a9-diagnostics'
+import { loadCartFormatLockState, loadCreationPhotoLockState } from '@/lib/purchase-state'
 import {
   isVerifiedSignatureVoiceDuration,
   parseSignatureVoiceBindingRequest,
@@ -44,6 +45,13 @@ const EMPTY_VOICE_BINDING = {
 }
 
 export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ creationId: string }> }
+) {
+  return withA9Diagnostics(() => saveConfiguration(request, context))
+}
+
+async function saveConfiguration(
   request: Request,
   context: { params: Promise<{ creationId: string }> }
 ) {
@@ -144,7 +152,9 @@ export async function PATCH(
   }
 
   const [lockStateResult, priceRowResult] = await Promise.allSettled([
-    loadCreationPhotoLockState(creationId),
+    typeof body.cart_item_id === 'string'
+      ? loadCartFormatLockState(creationId)
+      : loadCreationPhotoLockState(creationId),
     supabaseAdmin
       .from('template_package_prices')
       .select('package_type, list_price_usd, sale_price_usd, row_version')
