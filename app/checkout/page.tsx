@@ -115,7 +115,7 @@ function CheckoutPageContent() {
   const expediteQuote = useRef(false);
   const [rechecking, setRechecking] = useState(false);
   const [returnError, setReturnError] = useState('');
-  const [continuation, setContinuation] = useState<{ selection: string; estimate: string; query: string } | null>(null);
+  const [continuation, setContinuation] = useState<{ selection: string; estimate: string; visit: number } | null>(null);
   const stopContinuation = useCallback(() => setContinuation(null), []);
   const items = useMemo(() => returnIds.length
     ? checkoutItems.filter(row => !returnIds.includes(row.id)) : checkoutItems, [checkoutItems, returnIds]);
@@ -338,22 +338,50 @@ function CheckoutPageContent() {
   const checkoutVisit = useRef(0);
   const leavingCheckout = useRef(false);
   const selectedKey = selectedIdsFromQuery.join(',');
-  const removalScope = useMemo(() => ({ cartFormats, orderId, restoreKey, selectedKey }), [cartFormats, orderId, restoreKey, selectedKey]);
-  const { confirmRemoval, removalDialog } = useRemovalConfirmation('return', removalScope);
-  useLayoutEffect(() => () => {
+  const removalScope = useMemo(() => ({ cartFormats, orderId, restoreKey, customerId: sessionUser?.customerId }),
+    [cartFormats, orderId, restoreKey, sessionUser?.customerId]);
+  const lastScope = useRef(removalScope);
+  const { confirmRemoval, removalDialog, finish: finishConfirmation } = useRemovalConfirmation('return', removalScope);
+  const lastSelection = useRef(selectedKey);
+  const ownSelections = useRef<string[]>([]);
+  const endVisit = useCallback(() => {
     checkoutVisit.current += 1;
+    ownSelections.current = [];
+    stopContinuation();
+    if (isPlacingOrderRef.current) {
+      isPlacingOrderRef.current = false;
+      setIsPlacingOrder(false);
+    }
     if (returns.current) {
       returns.current.stop();
       returns.current = null;
       setReturnIds([]);
       setRechecking(false);
-      stopContinuation();
     }
-  }, [removalScope, sessionUser?.customerId, stopContinuation]);
-  useEffect(() => {
-    window.addEventListener('pagehide', stopContinuation);
-    return () => window.removeEventListener('pagehide', stopContinuation);
-  }, [stopContinuation]);
+    finishConfirmation(false);
+  }, [finishConfirmation, stopContinuation]);
+  useLayoutEffect(() => {
+    window.addEventListener('pagehide', endVisit);
+    return () => {
+      window.removeEventListener('pagehide', endVisit);
+      checkoutVisit.current += 1;
+      returns.current?.stop();
+    };
+  }, [endVisit]);
+  useLayoutEffect(() => {
+    if (lastScope.current !== removalScope) {
+      lastScope.current = removalScope;
+      lastSelection.current = selectedKey;
+      endVisit();
+      return;
+    }
+    if (lastSelection.current === selectedKey) return;
+    lastSelection.current = selectedKey;
+    // Next may coalesce replaceState updates for several confirmed batches.
+    const index = ownSelections.current.indexOf(selectedKey);
+    if (index === -1) endVisit();
+    else ownSelections.current.splice(0, index + 1);
+  }, [selectedKey, removalScope, endVisit]);
 
   const isOrderRestoring = Boolean(restoreKey && restoredOrder?.key !== restoreKey);
   const orderRestoreError = restoredOrder?.key === restoreKey ? restoredOrder?.error : null;
@@ -1069,6 +1097,9 @@ function CheckoutPageContent() {
       return;
     }
 
+    const visit = checkoutVisit.current;
+    const { pathname, search } = window.location;
+    const stillHere = () => visit === checkoutVisit.current && pathname === window.location.pathname && search === window.location.search;
     setIsPlacingOrder(true);
     setFormError('');
     const payload = {
@@ -1100,6 +1131,7 @@ function CheckoutPageContent() {
       });
 
       const data = await response.json();
+      if (!stillHere()) return;
       if (quoteKeyRef.current !== quoteKey) {
         isPlacingOrderRef.current = false;
         setIsPlacingOrder(false);
@@ -1144,6 +1176,7 @@ function CheckoutPageContent() {
       window.history.replaceState(window.history.state, '', returnUrl.pathname + returnUrl.search + returnUrl.hash);
       window.location.assign(data.url);
     } catch {
+      if (!stillHere()) return;
       setFormError(t('checkout.stripeStartError'));
       isPlacingOrderRef.current = false;
       setIsPlacingOrder(false);
@@ -1193,7 +1226,7 @@ function CheckoutPageContent() {
     }
 
     if (canContinue) {
-      setContinuation({ selection, estimate: amounts, query: selectedKey });
+      setContinuation({ selection, estimate: amounts, visit: checkoutVisit.current });
       void returns.current?.flush();
       return;
     }
@@ -1226,8 +1259,7 @@ function CheckoutPageContent() {
 
   useEffect(() => {
     if (!continuation) return;
-    const ownUrlUpdate = !returning && selectedKey === expectedBooks.map(book => book.id).join(',');
-    if (continuation.selection !== selection || (selectedKey !== continuation.query && !ownUrlUpdate) ||
+    if (continuation.visit !== checkoutVisit.current || continuation.selection !== selection ||
       customerMergeFailed || paymentBusy || !checkoutStateReady || openPolicyModal || (!canContinue && !paymentQuote)) {
       stopContinuation();
       return;
@@ -1239,7 +1271,7 @@ function CheckoutPageContent() {
       return;
     }
     handlePlaceOrderRef.current();
-  }, [continuation, selection, amounts, selectedKey, returning, expectedBooks, customerMergeFailed, paymentBusy,
+  }, [continuation, selection, amounts, returning, customerMergeFailed, paymentBusy,
     checkoutStateReady, openPolicyModal, canContinue, paymentQuote, visibleQuote, stopContinuation]);
 
   const startCheckoutForItems = useCallback(async (selected: typeof items, visit?: number) => {
@@ -1282,15 +1314,17 @@ function CheckoutPageContent() {
     return true;
   }, [sessionUser?.customerId, orderId, checkoutContactEmail, reconcileCartItemPrices, guardMergeHealthy, applyDiscountSummary]);
 
-  const commitRemoval = useCallback((ids: string[], action: 'return' | 'remove') => {
+  const commitRemoval = useCallback((ids: string[], action: 'return' | 'remove', saved = ids) => {
     if (!ids.length) return;
-    const remaining = checkoutItems.filter(item => !ids.includes(item.id));
+    const remaining = checkoutItems.filter(item => !saved.includes(item.id));
     if (!remaining.length) {
       // The old ?ids= can render again before Next commits the replacement route.
       leavingCheckout.current = true;
     } else if (selectedKey) {
       const url = new URL(window.location.href);
-      url.searchParams.set('ids', remaining.map(item => item.id).join(','));
+      const next = remaining.map(item => item.id).join(',');
+      if (next !== selectedKey) ownSelections.current.push(next);
+      url.searchParams.set('ids', next);
       window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
     }
     for (const item of checkoutItems) {
@@ -1330,11 +1364,11 @@ function CheckoutPageContent() {
         returns.current = createCheckoutReturns(
           ids => requestBookRemoval('return', ids, boundOrder, customerId, () => confirmRemoval('return', ids.length), current),
           setReturnIds,
-          (saved, result) => {
+          (batch, saved) => commitRemoval(batch, 'return', saved),
+          result => {
             if (!current()) return;
             returns.current = null;
             expediteQuote.current = true;
-            commitRemoval(saved, 'return');
             setReturnIds([]);
             setQuoteRevision(revision => revision + 1);
             if (result.status !== 'saved') {

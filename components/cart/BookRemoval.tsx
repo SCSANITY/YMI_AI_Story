@@ -45,11 +45,11 @@ export function useRemovalConfirmation(action: BookRemoval, scope: unknown) {
     pending.current = resolve
     setQuestion({ scope, count, action: choice })
   }), [scope, action])
-  const finish = (answer: boolean) => {
+  const finish = useCallback((answer: boolean) => {
     pending.current?.(answer)
     pending.current = null
     setQuestion(null)
-  }
+  }, [])
   const removalDialog = question && question.scope === scope && <RemovalDialog count={question.count} action={question.action} finish={finish} />
-  return { confirmRemoval, removalDialog }
+  return { confirmRemoval, removalDialog, finish }
 }

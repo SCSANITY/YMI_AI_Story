@@ -1057,7 +1057,8 @@ test('editing checkout, another removal or Stay here revokes a queued click',asy
     await h.runtime.flush()
     assert.equal(h.node('payment').props.preparingPayment,false,scenario)
     await h.save()
-    assert.equal(await first,true)
+    assert.equal(await first,scenario!=='pagehide',scenario)
+    if(scenario==='pagehide')assert.equal(h.context.checkoutItems.length,2)
     assert.equal(h.requests('checkout/session').length,0,scenario)
     h.runtime.unmount()
   }
@@ -1104,5 +1105,83 @@ test('leaving before the batch starts cancels it, and a late response cannot red
     assert.equal(h.requests('checkout/session').length,0)
     assert.equal(h.context.checkoutItems.length,2)
     assert.equal(h.runtime.replacement,undefined)
+  }
+})
+
+test('a late session cannot write history, persist an address or redirect a different visit',async()=>{
+  for(const scenario of ['selection','pagehide','unmount','order']){
+    const session=deferred()
+    const h=await slowReturns({search:'?ids=line-1,line-2',draft:address,onPayment:()=>session.promise})
+    h.node('address-form').props.onSaveAddressChange(true)
+    await h.runtime.flush()
+    const request=h.node('items').props.onRemoveItem('line-1')
+    await h.runtime.flush()
+    h.pay()
+    await h.runtime.flush()
+    await h.save()
+    assert.equal(await request,true)
+    assert.equal(h.requests('checkout/session').length,1)
+    const browser=h.runtime.window
+    if(scenario==='pagehide')browser.dispatch('pagehide')
+    if(scenario==='unmount') {
+      h.runtime.unmount()
+      browser.history.replaceState(null,'','/cart')
+    }
+    if(scenario==='selection') browser.history.replaceState(null,'','/checkout?ids=line-3')
+    if(scenario==='order') browser.history.replaceState(null,'','/checkout?orderId=order-2')
+    if(scenario!=='unmount')await h.runtime.flush()
+    const before=browser.location.href
+    session.resolve(Response.json({url:'https://checkout.example.test/old'}))
+    if(scenario!=='unmount')await settleCheckout(h)
+    else await new Promise(resolve=>setImmediate(resolve))
+    assert.equal(browser.location.href,before,scenario)
+    assert.equal(h.requests('user/addresses').length,0,scenario)
+    assert.deepEqual(h.runtime.navigations,[],scenario)
+    if(scenario!=='unmount')h.runtime.unmount()
+  }
+})
+
+test('each confirmed batch updates ids and selected rows before continuing, including on Back',async()=>{
+  for(const leave of [true,false]){
+    const first=deferred(),second=deferred(),session=deferred()
+    let count=0
+    const h=await slowReturns({n:3,search:'?ids=line-1,line-2,line-3&source=cart',draft:address,
+      onCancel:()=>++count===1?first.promise:second.promise,onPayment:()=>session.promise})
+    const a=removeLine(h,'line-1')
+    await h.runtime.flush()
+    const b=h.node('items').props.onRemoveItem('line-2')
+    await h.runtime.flush()
+    h.pay()
+    await h.runtime.flush()
+    first.resolve(Response.json({ok:true}))
+    await h.runtime.flush()
+    assert.equal(count,2)
+    assert.deepEqual(h.context.checkoutItems.map(item=>item.id),['line-2','line-3'])
+    assert.equal(decodeURIComponent(h.runtime.window.location.search),'?ids=line-2,line-3&source=cart')
+    assert.equal(await a,true)
+    if(leave){
+      h.runtime.unmount()
+      assert.equal(await b,false)
+      const back=checkoutFixture({rows:h.context.checkoutItems,search:h.runtime.window.location.search,draft:address})
+      await settleCheckout(back)
+      assert.deepEqual(back.calls.find(c=>c.path==='/api/orders/start').body.items.map(x=>x.cartItemId),['line-2','line-3'])
+      back.runtime.unmount()
+      second.resolve(Response.json({ok:true}))
+      assert.equal(h.requests('checkout/session').length,0)
+    }else{
+      assert.equal(h.node('payment').props.preparingPayment,true)
+      second.resolve(Response.json({ok:true}))
+      await settleCheckout(h)
+      assert.equal(await b,true)
+      assert.equal(h.requests('checkout/session').length,1)
+      assert.deepEqual(h.context.checkoutItems.map(item=>item.id),['line-3'])
+      assert.deepEqual(h.requests('checkout/session')[0].body.items,[{id:'line-3',quantity:1}])
+      assert.equal(h.runtime.window.location.search,'?ids=line-3&source=cart')
+      session.resolve(Response.json({url:'https://checkout.example.test/confirmed'}))
+      await h.runtime.flush()
+      assert.deepEqual(h.runtime.navigations,['https://checkout.example.test/confirmed'])
+      assert.equal(h.runtime.window.location.search,'?ids=line-3&source=cart&orderId=order-1&step=payment')
+      h.runtime.unmount()
+    }
   }
 })

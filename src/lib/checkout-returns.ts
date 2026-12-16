@@ -7,7 +7,8 @@ type RemovalResult = Awaited<ReturnType<typeof requestBookRemoval>>
 export function createCheckoutReturns(
   send: (ids: string[]) => Promise<RemovalResult>,
   project: (ids: string[]) => void,
-  finish: (saved: string[], result: RemovalResult) => void,
+  commit: (batch: string[], saved: string[]) => void,
+  finish: (result: RemovalResult) => void,
 ) {
   const pending = new Map<string, (saved: boolean) => void>()
   const saved: string[] = []
@@ -19,8 +20,8 @@ export function createCheckoutReturns(
     if (stopped) return
     stopped = true
     window.clearTimeout(timer)
-    if (result) finish(saved, result)
-    pending.forEach((resolve, id) => resolve(!!result && saved.includes(id)))
+    if (result) finish(result)
+    pending.forEach((resolve, id) => resolve(saved.includes(id)))
     pending.clear()
   }
 
@@ -37,7 +38,12 @@ export function createCheckoutReturns(
         result = { status: 'failed', error: undefined }
       }
       if (stopped) return
-      if (result.status === 'saved') saved.push(...batch)
+      if (result.status === 'saved') {
+        saved.push(...batch)
+        // Persist each receipt before the next request. Navigation may interrupt it.
+        commit(batch, saved)
+        batch.forEach(id => pending.get(id)?.(true))
+      }
       if (result.status !== 'saved' || saved.length === pending.size) {
         settle(result)
         return
