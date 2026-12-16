@@ -115,7 +115,7 @@ function CheckoutPageContent() {
   const expediteQuote = useRef(false);
   const [rechecking, setRechecking] = useState(false);
   const [returnError, setReturnError] = useState('');
-  const [continuation, setContinuation] = useState<{ selection: string; estimate: string; visit: number } | null>(null);
+  const [continuation, setContinuation] = useState<{ selection: string; estimate: string; visit: number; orderId: string | null } | null>(null);
   const stopContinuation = useCallback(() => setContinuation(null), []);
   const items = useMemo(() => returnIds.length
     ? checkoutItems.filter(row => !returnIds.includes(row.id)) : checkoutItems, [checkoutItems, returnIds]);
@@ -237,7 +237,7 @@ function CheckoutPageContent() {
   const [isRewardVouchersLoading, setIsRewardVouchersLoading] = useState(false);
   const [formError, setFormError] = useState('');
   const [checkoutStarted, setCheckoutStarted] = useState(false);
-  const checkoutInitRef = useRef(false);
+  const checkoutInitRef = useRef<Promise<string | null> | null>(null);
   const [paymentResumeDismissed, setPaymentResumeDismissed] = useState(false);
   const [saveAddress, setSaveAddress] = useState(false);
   const [reviewAttempted, setReviewAttempted] = useState(false);
@@ -338,8 +338,10 @@ function CheckoutPageContent() {
   const checkoutVisit = useRef(0);
   const leavingCheckout = useRef(false);
   const selectedKey = selectedIdsFromQuery.join(',');
-  const removalScope = useMemo(() => ({ cartFormats, orderId, restoreKey, customerId: sessionUser?.customerId }),
-    [cartFormats, orderId, restoreKey, sessionUser?.customerId]);
+  // restoreKey follows external orders. The initial /orders/start receipt
+  // merely binds this visit and must not cancel a return already on screen.
+  const removalScope = useMemo(() => ({ cartFormats, restoreKey, customerId: sessionUser?.customerId }),
+    [cartFormats, restoreKey, sessionUser?.customerId]);
   const lastScope = useRef(removalScope);
   const { confirmRemoval, removalDialog, finish: finishConfirmation } = useRemovalConfirmation('return', removalScope);
   const lastSelection = useRef(selectedKey);
@@ -347,6 +349,7 @@ function CheckoutPageContent() {
   const endVisit = useCallback(() => {
     checkoutVisit.current += 1;
     ownSelections.current = [];
+    checkoutInitRef.current = null;
     stopContinuation();
     if (isPlacingOrderRef.current) {
       isPlacingOrderRef.current = null;
@@ -365,6 +368,7 @@ function CheckoutPageContent() {
     return () => {
       window.removeEventListener('pagehide', endVisit);
       checkoutVisit.current += 1;
+      checkoutInitRef.current = null;
       returns.current?.stop();
     };
   }, [endVisit]);
@@ -1189,10 +1193,10 @@ function CheckoutPageContent() {
 
   const checkingTotal = rechecking && !visibleQuote && (returning || Boolean(quoteRequest));
   const canContinue = checkingTotal && checkoutStateReady && isCheckoutDraftHydrated && isCheckoutPriceReady &&
-    Boolean(orderId) && canUseShippingQuote && !invalidField && !customerMergeFailed && !paymentBusy && stripeCheckoutEnabled;
+    (Boolean(orderId) || returning) && canUseShippingQuote && !invalidField && !customerMergeFailed && !paymentBusy && stripeCheckoutEnabled;
   // Exclude quoteRevision and the URL cleanup performed by commitRemoval. No other
   // change to the shopper, delivery details or line selection can inherit a click.
-  const selection = JSON.stringify([orderId, restoreKey, sessionUser?.customerId, isAuthResolved, checkoutContactEmail,
+  const selection = JSON.stringify([restoreKey, sessionUser?.customerId, isAuthResolved, checkoutContactEmail,
     form, saveAddress, selectedCurrency, selectedShippingOption?.methodCode, expectedBooks, queryStep]);
   const amounts = JSON.stringify([selectedCurrency,
     paymentQuote?.totalMinor ?? toMinorUnit(convertUsdToCurrency(orderTotalUsd, selectedCurrency), selectedCurrency),
@@ -1230,7 +1234,7 @@ function CheckoutPageContent() {
     }
 
     if (canContinue) {
-      setContinuation({ selection, estimate: amounts, visit: checkoutVisit.current });
+      setContinuation({ selection, estimate: amounts, orderId, visit: checkoutVisit.current });
       void returns.current?.flush();
       return;
     }
@@ -1264,6 +1268,7 @@ function CheckoutPageContent() {
   useEffect(() => {
     if (!continuation) return;
     if (continuation.visit !== checkoutVisit.current || continuation.selection !== selection ||
+      (continuation.orderId && continuation.orderId !== orderId) ||
       customerMergeFailed || paymentBusy || !checkoutStateReady || openPolicyModal || (!canContinue && !paymentQuote)) {
       stopContinuation();
       return;
@@ -1275,12 +1280,12 @@ function CheckoutPageContent() {
       return;
     }
     handlePlaceOrderRef.current();
-  }, [continuation, selection, amounts, returning, customerMergeFailed, paymentBusy,
+  }, [continuation, selection, amounts, orderId, returning, customerMergeFailed, paymentBusy,
     checkoutStateReady, openPolicyModal, canContinue, paymentQuote, visibleQuote, stopContinuation]);
 
-  const startCheckoutForItems = useCallback(async (selected: typeof items, visit?: number) => {
-    if (!selected.length) return;
-    if (!guardMergeHealthy()) return false;
+  const startCheckoutForItems = useCallback(async (selected: typeof items, visit: number) => {
+    if (!selected.length) return null;
+    if (!guardMergeHealthy()) return null;
     const payload = {
       customerId: sessionUser?.customerId ?? null,
       orderId,
@@ -1300,23 +1305,44 @@ function CheckoutPageContent() {
       credentials: 'include',
       body: JSON.stringify(payload),
     });
-    if (visit !== undefined && visit !== checkoutVisit.current) return false;
+    if (visit !== checkoutVisit.current) return null;
     if (!response.ok) {
       if (response.status === 409) setFormError('Your books changed. Refresh your cart before continuing.');
-      return false;
+      return null;
     }
     const data = await response.json();
-    if (visit !== undefined && visit !== checkoutVisit.current) return false;
+    if (visit !== checkoutVisit.current) return null;
+    const confirmedOrder = data?.orderId ?? orderId;
+    if (typeof confirmedOrder !== 'string' || !confirmedOrder.trim() || (orderId && orderId !== confirmedOrder)) return null;
     if (data?.discounts) applyDiscountSummary(data.discounts);
     if (Array.isArray(data?.items)) {
       reconcileCartItemPrices(data.items, data.orderId || orderId || undefined);
     }
-    if (data?.orderId && !orderId) {
-      setOrderId(data.orderId);
-    }
+    if (!orderId) setOrderId(confirmedOrder);
     setCheckoutStarted(true);
-    return true;
+    return confirmedOrder;
   }, [sessionUser?.customerId, orderId, checkoutContactEmail, reconcileCartItemPrices, guardMergeHealthy, applyDiscountSummary]);
+
+  // Both the initial effect and a very early Remove share one request for
+  // the original rows, even when the projected list has already become empty.
+  const selectionMismatch = selectedIdsFromQuery.length > 0 &&
+    checkoutItems.some(item => !selectedIdsFromQuery.includes(item.id));
+  const initializeCheckout = useCallback(() => {
+    // On navigation Next can deliver the new URL before the previous rows leave.
+    if (selectionMismatch) return Promise.resolve(null);
+    if (checkoutInitRef.current) return checkoutInitRef.current;
+    const visit = checkoutVisit.current;
+    const receipt = startCheckoutForItems(checkoutItems, visit).catch(() => null).then(id => {
+      if (visit !== checkoutVisit.current) return null;
+      if (!id) {
+        checkoutInitRef.current = null;
+        setFormError(error => error || t('checkout.orderNotReadyError'));
+      }
+      return id;
+    });
+    checkoutInitRef.current = receipt;
+    return receipt;
+  }, [checkoutItems, startCheckoutForItems, selectionMismatch, t]);
 
   const commitRemoval = useCallback((ids: string[], action: 'return' | 'remove', saved = ids) => {
     if (!ids.length) return;
@@ -1353,7 +1379,7 @@ function CheckoutPageContent() {
 
   const handleRemoveCheckoutItem = useCallback(async (itemId: string, action: 'return' | 'remove' = 'return') => {
     const removedItem = items.find(item => item.id === itemId);
-    if (!removedItem || !checkoutStateReady || isApplyingDiscount || (checkoutInitRef.current && !checkoutStarted && !orderId)) return false;
+    if (!removedItem || !checkoutStateReady || isApplyingDiscount || (action === 'remove' && !orderId)) return false;
     if (!guardMergeHealthy() || updatingItemsRef.current || pendingQuantities.current || isPlacingOrderRef.current) return false;
     if (returns.current && (action === 'remove' || returns.current.has(itemId))) return false;
     const visit = checkoutVisit.current;
@@ -1366,7 +1392,8 @@ function CheckoutPageContent() {
     if (action === 'return') {
       if (!returns.current) {
         returns.current = createCheckoutReturns(
-          ids => requestBookRemoval('return', ids, boundOrder, customerId, () => confirmRemoval('return', ids.length), current),
+          orderId ?? initializeCheckout(),
+          (ids, confirmedOrder) => requestBookRemoval('return', ids, confirmedOrder, customerId, () => confirmRemoval('return', ids.length), current),
           setReturnIds,
           (batch, saved) => commitRemoval(batch, 'return', saved),
           result => {
@@ -1413,7 +1440,7 @@ function CheckoutPageContent() {
       setIsUpdatingItems(false);
     }
   }, [items, orderId, commitRemoval, t, sessionUser?.customerId, guardMergeHealthy,
-    confirmRemoval, checkoutStateReady, isApplyingDiscount, checkoutStarted, stopContinuation]);
+    confirmRemoval, checkoutStateReady, isApplyingDiscount, initializeCheckout, stopContinuation]);
 
   useLayoutEffect(() => registerCheckoutRemoval(id => {
     if (checkoutItems.some(item => item.id === id)) return handleRemoveCheckoutItem(id, 'remove');
@@ -1458,27 +1485,13 @@ function CheckoutPageContent() {
   }, [cartFormats, addToCheckout, removeFromCheckout, startCheckoutForItems, t, guardMergeHealthy, stopContinuation]);
 
   useEffect(() => {
-    if (!checkoutStateReady) return;
-    if (customerMergeFailed) return;
-    if (!items.length || checkoutStarted) {
-      if (!items.length && !checkoutStarted) {
-        checkoutInitRef.current = false;
-      }
-      return;
-    }
+    if (!checkoutStateReady || customerMergeFailed || !checkoutItems.length || checkoutStarted || leavingCheckout.current) return;
     if (orderId) {
       setCheckoutStarted(true);
       return;
     }
-    if (checkoutInitRef.current) return;
-    checkoutInitRef.current = true;
-    void (async () => {
-      const ok = await startCheckoutForItems(items);
-      if (!ok) {
-        checkoutInitRef.current = false;
-      }
-    })();
-  }, [checkoutStateReady, items, checkoutStarted, orderId, startCheckoutForItems, customerMergeFailed]);
+    void initializeCheckout();
+  }, [checkoutStateReady, checkoutItems, checkoutStarted, orderId, initializeCheckout, customerMergeFailed, removalScope, selectedKey]);
 
   useEffect(() => {
     if (!checkoutStarted || !orderId || items.length === 0) return;

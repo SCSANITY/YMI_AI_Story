@@ -21,7 +21,7 @@ const component = type => props => ({ type, props })
 const isReadOnlyRequest = call => call.method === 'GET' ||
   (call.method === 'POST' && ['/api/checkout/quote', '/api/checkout/shipping-quote'].includes(call.path))
 
-function checkoutFixture({ originalPdf = false, originalEdition = originalPdf, rows = [item], delayed = false, status = 200, itemsStatus = 200, rejectItems = false, deferItems = false, signedIn = true, authResolved = true, withItem = true, search = '?orderId=order-1&step=payment&source=cart#resume', draft, mergeFailed = false, healOnRetry = true, onPayment, onQuote, onQuantity, onShipping, onAddressSave, onCancel } = {}) {
+function checkoutFixture({ originalPdf = false, originalEdition = originalPdf, rows = [item], delayed = false, status = 200, itemsStatus = 200, rejectItems = false, deferItems = false, signedIn = true, authResolved = true, withItem = true, search = '?orderId=order-1&step=payment&source=cart#resume', draft, mergeFailed = false, healOnRetry = true, onPayment, onQuote, onQuantity, onShipping, onAddressSave, onCancel, onStart } = {}) {
   const runtime = customerRuntime(), calls = [], pending = deferred(), retryCalls = [], quantityCalls = []
   let currentOrder = order(), responseStatus = status
   runtime.react.Suspense = ({ children }) => children
@@ -48,7 +48,7 @@ function checkoutFixture({ originalPdf = false, originalEdition = originalPdf, r
     const path = String(url); calls.push({ path, method: options.method ?? 'GET', body: options.body ? JSON.parse(options.body) : null, keepalive: options.keepalive })
     if (path === '/api/cart' && options.method==='DELETE') return Response.json({ok:true})
     if (path === '/api/orders/cancel') return onCancel?.() ?? Response.json({ ok: true })
-    if (path === '/api/orders/start') return Response.json({ orderId: 'order-1', items: [] })
+    if (path === '/api/orders/start') return onStart?.(JSON.parse(options.body)) ?? Response.json({ orderId: 'order-1', items: [] })
     if (path.startsWith('/api/orders/')) {
       if (delayed) await pending.promise
       return Response.json(responseStatus === 200 ? { order: currentOrder } : { error: 'unavailable' }, { status: responseStatus })
@@ -1244,4 +1244,117 @@ test('a stale session response cannot unlock an in-flight payment on the next vi
   await h.runtime.flush()
   assert.deepEqual(h.runtime.navigations,['https://checkout.example.test/new'])
   h.runtime.unmount()
+})
+
+test('cold checkout accepts Remove before start, batches through the wait and preserves a single payment click',async()=>{
+  const start=deferred()
+  const h=await slowReturns({n:3,search:'?ids=line-1,line-2,line-3',draft:address,onStart:()=>start.promise})
+  assert.equal(h.requests('orders/start').length,1)
+  const first=h.node('items').props.onRemoveItem('line-1')
+  await h.runtime.flush()
+  assert.deepEqual(h.lines(),['line-2','line-3'])
+  h.runtime.advance(500)
+  const second=h.node('items').props.onRemoveItem('line-2')
+  await h.runtime.flush()
+  assert.deepEqual(h.lines(),['line-3'])
+  assert.equal(h.node('payment').props.canPay,true)
+  h.pay()
+  await settleCheckout(h)
+  assert.equal(h.node('payment').props.preparingPayment,true)
+  assert.equal(h.requests('orders/cancel').length,0)
+  assert.equal(h.requests('checkout/quote').length,0)
+  assert.equal(h.requests('checkout/session').length,0)
+  assert.equal(h.requests('orders/start').length,1)
+  start.resolve(Response.json({orderId:'order-cold',items:[],cartItemIds:['line-1','line-2','line-3']}))
+  await settleCheckout(h)
+  assert.deepEqual(h.requests('orders/cancel').map(c=>[c.body.orderId,c.body.cartItemIds]),[['order-cold',['line-1','line-2']]])
+  assert.equal(h.requests('checkout/session').length,0)
+  await h.save()
+  assert.deepEqual(await Promise.all([first,second]),[true,true])
+  assert.equal(h.requests('orders/start').length,1)
+  assert.deepEqual(h.requests('checkout/session').map(c=>[c.body.orderId,c.body.items]),[['order-cold',[{id:'line-3',quantity:1}]]])
+  h.runtime.unmount()
+})
+
+test('cold checkout restores rows on start failure and allows an explicit guest retry',async()=>{
+  for(const failure of ['missing-id','network','conflict']){
+    const start=deferred()
+    let calls=0
+    const h=await slowReturns({search:'?ids=line-1,line-2',draft:address,signedIn:false,onStart:async()=>{
+      if(++calls>1)return Response.json({orderId:'retry-order',items:[]})
+      await start.promise
+      if(failure==='network')throw Error('offline')
+      if(failure==='conflict')return Response.json({error:'changed'},{status:409})
+      return Response.json({items:[]})
+    }})
+    const saved=h.node('items').props.onRemoveItem('line-1')
+    await h.runtime.flush()
+    h.pay()
+    await h.runtime.flush()
+    start.resolve()
+    await settleCheckout(h)
+    assert.equal(await saved,false)
+    assert.equal(calls,1)
+    assert.equal(h.requests('orders/cancel').length,0)
+    assert.equal(h.requests('checkout/session').length,0)
+    assert.deepEqual(h.lines(),['line-1','line-2'])
+    assert.equal(h.node('payment').props.preparingPayment,false)
+    assert.ok(h.node('payment').props.formError)
+    assert.equal(h.runtime.window.location.search,'?ids=line-1,line-2')
+    const retry=removeLine(h,'line-1')
+    await h.save()
+    assert.equal(await retry,true)
+    assert.equal(calls,2)
+    assert.deepEqual(h.requests('orders/cancel').map(c=>[c.body.customerId,c.body.orderId]),[[null,'retry-order']])
+    assert.equal(h.requests('checkout/session').length,0)
+    h.runtime.unmount()
+  }
+})
+
+test('cold checkout removing every book waits for binding before returning to Cart',async()=>{
+  const start=deferred()
+  const h=await slowReturns({search:'?ids=line-1,line-2',onStart:()=>start.promise})
+  const first=removeLine(h,'line-1')
+  await h.runtime.flush()
+  const last=removeLine(h,'line-2')
+  await settleCheckout(h)
+  assert.match(uiText(h.runtime.tree),/checkout.movingBooks/)
+  assert.equal(h.runtime.replacement,undefined)
+  assert.deepEqual(h.requests('orders/start').map(c=>c.body.items.map(i=>i.cartItemId)),[['line-1','line-2']])
+  assert.equal(h.requests('orders/cancel').length,0)
+  start.resolve(Response.json({orderId:'original',items:[]}))
+  await h.save()
+  assert.deepEqual(await Promise.all([first,last]),[true,true])
+  assert.deepEqual(h.requests('orders/cancel').map(c=>[c.body.orderId,c.body.cartItemIds]),[['original',['line-1','line-2']]])
+  assert.equal(h.requests('orders/start').length,1)
+  assert.equal(h.requests('checkout/session').length,0)
+  assert.equal(h.runtime.replacement,'/cart')
+  h.runtime.unmount()
+})
+
+test('cold checkout drops stale returns and does not rebind old rows on selection change or exit',async()=>{
+  for(const scenario of ['unmount','pagehide','selection']){
+    const start=deferred()
+    const h=await slowReturns({search:'?ids=line-1,line-2',draft:address,onStart:()=>start.promise})
+    const saved=removeLine(h,'line-1')
+    await h.runtime.flush()
+    h.pay()
+    await h.runtime.flush()
+    if(scenario==='unmount')h.runtime.unmount()
+    if(scenario==='pagehide')h.runtime.window.dispatch('pagehide')
+    if(scenario==='selection'){
+      h.runtime.window.location.search='?ids=line-3'
+      await h.runtime.flush()
+    }
+    start.resolve(Response.json({orderId:'old-order',items:[]}))
+    if(scenario!=='unmount')await settleCheckout(h)
+    else await new Promise(resolve=>setImmediate(resolve))
+    assert.equal(await saved,false,scenario)
+    assert.equal(h.requests('orders/cancel').length,0,scenario)
+    assert.equal(h.requests('orders/start').length,1,scenario)
+    assert.equal(h.requests('checkout/session').length,0,scenario)
+    assert.equal(h.runtime.replacement,undefined)
+    assert.deepEqual(h.context.checkoutItems.map(r=>r.id),['line-1','line-2'])
+    if(scenario!=='unmount')h.runtime.unmount()
+  }
 })

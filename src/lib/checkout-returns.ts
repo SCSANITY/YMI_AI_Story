@@ -5,7 +5,8 @@ type RemovalResult = Awaited<ReturnType<typeof requestBookRemoval>>
 // One visit, one order. Gather adjacent clicks and keep just one request in flight.
 // A failure ends this run. Only the confirmed prefix may be committed locally.
 export function createCheckoutReturns(
-  send: (ids: string[]) => Promise<RemovalResult>,
+  order: string | Promise<string | null>,
+  send: (ids: string[], orderId: string) => Promise<RemovalResult>,
   project: (ids: string[]) => void,
   commit: (batch: string[], saved: string[]) => void,
   finish: (result: RemovalResult) => void,
@@ -29,11 +30,18 @@ export function createCheckoutReturns(
     if (stopped || sending || !pending.size) return
     window.clearTimeout(timer)
     sending = true
+    // The original selection must finish binding first. Take the batch only
+    // afterwards, so clicks made during that wait require one return request.
+    const orderId = typeof order === 'string' ? order : await order
+    if (!orderId) {
+      settle({ status: 'failed', error: undefined })
+      return
+    }
     while (!stopped) {
       const batch = Array.from(pending.keys()).slice(saved.length)
       let result: RemovalResult
       try {
-        result = await send(batch)
+        result = await send(batch, orderId)
       } catch {
         result = { status: 'failed', error: undefined }
       }
