@@ -1326,11 +1326,10 @@ function CheckoutPageContent() {
 
   // Both the initial effect and a very early Remove share one request for
   // the original rows, even when the projected list has already become empty.
-  // Legacy history entries may omit books successfully added in Checkout.
-  // Reject stale rows on a new selection without blocking those existing visits.
-  const selectionMismatch = selectedIdsFromQuery.length > 0 &&
-    (selectedIdsFromQuery.some(id => !checkoutItems.some(item => item.id === id)) ||
-      (selectedKey !== entrySelection && checkoutItems.some(item => !selectedIdsFromQuery.includes(item.id))));
+  // History may still list a book removed in Cart, or omit an earlier addition.
+  // Protect an in-place navigation from submitting the previous visit's rows.
+  const selectionMismatch = selectedKey !== entrySelection && selectedIdsFromQuery.length > 0 &&
+    checkoutItems.some(item => !selectedIdsFromQuery.includes(item.id));
   const initializeCheckout = useCallback(() => {
     // On navigation Next can deliver the new URL before the previous rows leave.
     if (selectionMismatch) return Promise.resolve(null);
@@ -1349,14 +1348,15 @@ function CheckoutPageContent() {
   }, [checkoutItems, startCheckoutForItems, selectionMismatch, t]);
 
   const replaceSelection = useCallback((rows: typeof checkoutItems) => {
-    if (!selectedKey) return;
-    const next = [...new Set(rows.map(item => item.id))].join(',');
-    if (next === selectedKey) return;
-    ownSelections.current.push(next);
     const url = new URL(window.location.href);
+    const current = url.searchParams.get('ids');
+    if (!current) return;
+    const next = [...new Set(rows.map(item => item.id))].join(',');
+    if (next === current) return;
+    ownSelections.current.push(next);
     url.searchParams.set('ids', next);
     window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
-  }, [selectedKey]);
+  }, []);
 
   const commitRemoval = useCallback((ids: string[], action: 'return' | 'remove', saved = ids) => {
     if (!ids.length) return;

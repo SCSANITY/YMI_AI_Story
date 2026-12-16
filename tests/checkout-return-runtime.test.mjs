@@ -1418,3 +1418,43 @@ test('cold checkout addition cannot create another order when the original start
   assert.deepEqual(h.lines(),['line-1','line-2'])
   h.runtime.unmount()
 })
+
+test('cold checkout from a stale history link uses only surviving rows for payment or return',async()=>{
+  for(const pay of [true,false]){
+    const h=await slowReturns({n:1,search:'?ids=line-1,line-2&source=cart',draft:address})
+    assert.deepEqual(h.requests('orders/start').map(c=>c.body.items.map(i=>i.cartItemId)),[['line-1']])
+    assert.equal(h.node('payment').props.canPay,true)
+    if(pay){
+      h.pay()
+      await h.runtime.flush()
+      assert.deepEqual(h.requests('checkout/session').map(c=>c.body.items.map(i=>i.id)),[['line-1']])
+    }else{
+      const saved=removeLine(h,'line-1')
+      await h.save()
+      assert.equal(await saved,true)
+      assert.equal(h.runtime.replacement,'/cart')
+    }
+    h.runtime.unmount()
+  }
+})
+
+test('cold checkout can return added books in batches ending at the original ids',async()=>{
+  const first=deferred(),second=deferred()
+  let count=0
+  const h=await slowReturns({n:4,search:'?ids=line-1,line-2&source=cart#summary',draft:address,
+    onCancel:()=>++count===1?first.promise:second.promise})
+  const a=removeLine(h,'line-3')
+  await h.runtime.flush()
+  const b=removeLine(h,'line-4')
+  first.resolve(Response.json({ok:true}))
+  await h.runtime.flush()
+  assert.equal(decodeURIComponent(h.runtime.window.location.search),'?ids=line-1,line-2,line-4&source=cart')
+  second.resolve(Response.json({ok:true}))
+  await settleCheckout(h)
+  assert.deepEqual(await Promise.all([a,b]),[true,true])
+  assert.equal(decodeURIComponent(h.runtime.window.location.search),'?ids=line-1,line-2&source=cart')
+  assert.equal(h.runtime.window.location.hash,'#summary')
+  assert.deepEqual(h.lines(),['line-1','line-2'])
+  assert.equal(h.node('payment').props.canPay,true)
+  h.runtime.unmount()
+})
