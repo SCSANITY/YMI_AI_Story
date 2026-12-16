@@ -1358,3 +1358,63 @@ test('cold checkout drops stale returns and does not rebind old rows on selectio
     if(scenario!=='unmount')h.runtime.unmount()
   }
 })
+
+test('cold checkout additions wait for the same order and saved format in either order, with correct history',async()=>{
+  for(const orderFirst of [true,false]){
+    const start=deferred(),format=deferred()
+    const h=await slowReturns({search:'?ids=line-1,line-2&source=cart#summary',draft:address,
+      onStart:body=>body.orderId?Response.json({orderId:body.orderId,items:[]}):start.promise})
+    const extra=returnRows(3)[2]
+    h.context.cart=[...h.context.cart,extra]
+    h.context.cartFormats.flush=()=>format.promise
+    h.context.addToCheckout=rows=>{h.context.checkoutItems=[...h.context.checkoutItems,...rows]}
+    await h.runtime.flush()
+    const add=h.node('items').props.onAddFromCartItems([extra])
+    const bound=()=>start.resolve(Response.json({orderId:'original',items:[]}))
+    if(orderFirst)bound()
+    else format.resolve(true)
+    await h.runtime.flush()
+    assert.equal(h.requests('orders/start').length,1)
+    if(orderFirst)format.resolve(true)
+    else bound()
+    assert.equal(await add,true)
+    await settleCheckout(h)
+    assert.deepEqual(h.requests('orders/start').map(c=>[c.body.orderId,c.body.selectionSource,c.body.items.map(i=>i.cartItemId)]),
+      [[null,'cart',['line-1','line-2']],['original',undefined,['line-3']]])
+    assert.deepEqual(h.lines(),['line-1','line-2','line-3'])
+    assert.equal(decodeURIComponent(h.runtime.window.location.search),'?ids=line-1,line-2,line-3&source=cart')
+    assert.equal(h.runtime.window.location.hash,'#summary')
+    const search=h.runtime.window.location.search
+    h.runtime.unmount()
+    for (const entry of [search,'?ids=line-1,line-2']){
+      const back=await slowReturns({n:3,search:entry,draft:address})
+      assert.deepEqual(back.requests('orders/start').map(c=>c.body.items.map(i=>i.cartItemId)),[['line-1','line-2','line-3']])
+      assert.equal(back.node('payment').props.canPay,true)
+      const remove=removeLine(back,'line-3')
+      await back.save()
+      assert.equal(await remove,true)
+      assert.deepEqual(back.lines(),['line-1','line-2'])
+      assert.equal(back.node('payment').props.canPay,true)
+      back.pay()
+      await back.runtime.flush()
+      assert.deepEqual(back.requests('checkout/session')[0].body.items.map(i=>i.id),['line-1','line-2'])
+      back.runtime.unmount()
+    }
+  }
+})
+
+test('cold checkout addition cannot create another order when the original start fails',async()=>{
+  const start=deferred()
+  const h=await slowReturns({search:'?ids=line-1,line-2',onStart:()=>start.promise})
+  const extra=returnRows(3)[2]
+  h.context.cartFormats.flush=async()=>true
+  h.context.addToCheckout=()=>assert.fail('unbound addition')
+  const add=h.node('items').props.onAddFromCartItems([extra])
+  start.resolve(Response.json({},{status:409}))
+  assert.equal(await add,false)
+  await settleCheckout(h)
+  assert.equal(h.requests('orders/start').length,1)
+  assert.equal(h.runtime.window.location.search,'?ids=line-1,line-2')
+  assert.deepEqual(h.lines(),['line-1','line-2'])
+  h.runtime.unmount()
+})

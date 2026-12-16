@@ -338,6 +338,7 @@ function CheckoutPageContent() {
   const checkoutVisit = useRef(0);
   const leavingCheckout = useRef(false);
   const selectedKey = selectedIdsFromQuery.join(',');
+  const [entrySelection] = useState(selectedKey);
   // restoreKey follows external orders. The initial /orders/start receipt
   // merely binds this visit and must not cancel a return already on screen.
   const removalScope = useMemo(() => ({ cartFormats, restoreKey, customerId: sessionUser?.customerId }),
@@ -1283,13 +1284,13 @@ function CheckoutPageContent() {
   }, [continuation, selection, amounts, orderId, returning, customerMergeFailed, paymentBusy,
     checkoutStateReady, openPolicyModal, canContinue, paymentQuote, visibleQuote, stopContinuation]);
 
-  const startCheckoutForItems = useCallback(async (selected: typeof items, visit: number) => {
+  const startCheckoutForItems = useCallback(async (selected: typeof items, visit: number, targetOrder: string | null) => {
     if (!selected.length) return null;
     if (!guardMergeHealthy()) return null;
     const payload = {
       customerId: sessionUser?.customerId ?? null,
-      orderId,
-      selectionSource: orderId ? undefined : 'cart',
+      orderId: targetOrder,
+      selectionSource: targetOrder ? undefined : 'cart',
       email: checkoutContactEmail || null,
         items: selected.map(item => ({
           cartItemId: item.id,
@@ -1312,27 +1313,30 @@ function CheckoutPageContent() {
     }
     const data = await response.json();
     if (visit !== checkoutVisit.current) return null;
-    const confirmedOrder = data?.orderId ?? orderId;
-    if (typeof confirmedOrder !== 'string' || !confirmedOrder.trim() || (orderId && orderId !== confirmedOrder)) return null;
+    const confirmedOrder = data?.orderId ?? targetOrder;
+    if (typeof confirmedOrder !== 'string' || !confirmedOrder.trim() || (targetOrder && targetOrder !== confirmedOrder)) return null;
     if (data?.discounts) applyDiscountSummary(data.discounts);
     if (Array.isArray(data?.items)) {
-      reconcileCartItemPrices(data.items, data.orderId || orderId || undefined);
+      reconcileCartItemPrices(data.items, confirmedOrder);
     }
-    if (!orderId) setOrderId(confirmedOrder);
+    if (!targetOrder) setOrderId(confirmedOrder);
     setCheckoutStarted(true);
     return confirmedOrder;
-  }, [sessionUser?.customerId, orderId, checkoutContactEmail, reconcileCartItemPrices, guardMergeHealthy, applyDiscountSummary]);
+  }, [sessionUser?.customerId, checkoutContactEmail, reconcileCartItemPrices, guardMergeHealthy, applyDiscountSummary]);
 
   // Both the initial effect and a very early Remove share one request for
   // the original rows, even when the projected list has already become empty.
+  // Legacy history entries may omit books successfully added in Checkout.
+  // Reject stale rows on a new selection without blocking those existing visits.
   const selectionMismatch = selectedIdsFromQuery.length > 0 &&
-    checkoutItems.some(item => !selectedIdsFromQuery.includes(item.id));
+    (selectedIdsFromQuery.some(id => !checkoutItems.some(item => item.id === id)) ||
+      (selectedKey !== entrySelection && checkoutItems.some(item => !selectedIdsFromQuery.includes(item.id))));
   const initializeCheckout = useCallback(() => {
     // On navigation Next can deliver the new URL before the previous rows leave.
     if (selectionMismatch) return Promise.resolve(null);
     if (checkoutInitRef.current) return checkoutInitRef.current;
     const visit = checkoutVisit.current;
-    const receipt = startCheckoutForItems(checkoutItems, visit).catch(() => null).then(id => {
+    const receipt = startCheckoutForItems(checkoutItems, visit, null).catch(() => null).then(id => {
       if (visit !== checkoutVisit.current) return null;
       if (!id) {
         checkoutInitRef.current = null;
@@ -1344,18 +1348,24 @@ function CheckoutPageContent() {
     return receipt;
   }, [checkoutItems, startCheckoutForItems, selectionMismatch, t]);
 
+  const replaceSelection = useCallback((rows: typeof checkoutItems) => {
+    if (!selectedKey) return;
+    const next = [...new Set(rows.map(item => item.id))].join(',');
+    if (next === selectedKey) return;
+    ownSelections.current.push(next);
+    const url = new URL(window.location.href);
+    url.searchParams.set('ids', next);
+    window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+  }, [selectedKey]);
+
   const commitRemoval = useCallback((ids: string[], action: 'return' | 'remove', saved = ids) => {
     if (!ids.length) return;
     const remaining = checkoutItems.filter(item => !saved.includes(item.id));
     if (!remaining.length) {
       // The old ?ids= can render again before Next commits the replacement route.
       leavingCheckout.current = true;
-    } else if (selectedKey) {
-      const url = new URL(window.location.href);
-      const next = remaining.map(item => item.id).join(',');
-      if (next !== selectedKey) ownSelections.current.push(next);
-      url.searchParams.set('ids', next);
-      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+    } else {
+      replaceSelection(remaining);
     }
     for (const item of checkoutItems) {
       if (ids.includes(item.id)) removeFromCheckout(item.id, item, action);
@@ -1375,7 +1385,7 @@ function CheckoutPageContent() {
     setAppliedProductCode(null);
     setAppliedShippingCode(null);
     setDiscountError('');
-  }, [checkoutItems, selectedKey, removeFromCheckout, router]);
+  }, [checkoutItems, replaceSelection, removeFromCheckout, router]);
 
   const handleRemoveCheckoutItem = useCallback(async (itemId: string, action: 'return' | 'remove' = 'return') => {
     const removedItem = items.find(item => item.id === itemId);
@@ -1461,15 +1471,21 @@ function CheckoutPageContent() {
     setFormError('');
     const visit = checkoutVisit.current;
     try {
-      const confirmed = await cartFormats.flush(selected);
+      // An addition is incremental even when the first order is still starting.
+      // Wait for both prerequisites and never send it as a new Cart selection.
+      const [confirmed, boundOrder] = await Promise.all([cartFormats.flush(selected), orderId ?? initializeCheckout()]);
       if (visit !== checkoutVisit.current) return false;
-      if (!confirmed) {
+      if (!confirmed || !boundOrder) {
         setFormError(t('checkout.addItemsError'));
         return false;
       }
       addToCheckout(selected);
       try {
-        if (await startCheckoutForItems(selected, visit)) return true;
+        if (await startCheckoutForItems(selected, visit, boundOrder)) {
+          if (visit !== checkoutVisit.current) return false;
+          replaceSelection([...checkoutItems, ...selected]);
+          return true;
+        }
       } catch (error) {
         console.error('Checkout item addition failed:', error);
       }
@@ -1482,7 +1498,8 @@ function CheckoutPageContent() {
       setQuoteRevision(revision => revision + 1);
       setIsUpdatingItems(false);
     }
-  }, [cartFormats, addToCheckout, removeFromCheckout, startCheckoutForItems, t, guardMergeHealthy, stopContinuation]);
+  }, [cartFormats, addToCheckout, removeFromCheckout, startCheckoutForItems, orderId, initializeCheckout,
+    checkoutItems, replaceSelection, t, guardMergeHealthy, stopContinuation]);
 
   useEffect(() => {
     if (!checkoutStateReady || customerMergeFailed || !checkoutItems.length || checkoutStarted || leavingCheckout.current) return;
