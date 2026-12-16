@@ -29,6 +29,9 @@ export async function startOwnedCreationCheckout({
   })
 
   if (!response.ok) {
+    if (response.status === 409 && (await response.json().catch(() => null))?.code === 'cart_line_active') {
+      return { checkoutHref: '/cart', cartItems: [], cartItemIds: [], orderId: '' }
+    }
     throw new Error('Failed to start checkout')
   }
 

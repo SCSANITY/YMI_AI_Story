@@ -1152,6 +1152,7 @@ function CheckoutPageContent() {
     const payload = {
       customerId: sessionUser?.customerId ?? null,
       orderId,
+      selectionSource: orderId ? undefined : 'cart',
       email: checkoutContactEmail || null,
         items: selected.map(item => ({
           cartItemId: item.id,

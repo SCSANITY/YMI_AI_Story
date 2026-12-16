@@ -64,7 +64,7 @@ function resolveReaderLoadIssue(status: number, response: ReaderResponse): Reade
 export function OwnedBookReader({ creationId }: { creationId: string }) {
   const router = useRouter()
   const { t } = useI18n()
-  const { user, isHydrated, openLoginModal, hydrateCheckoutItems } = useGlobalContext()
+  const { user, isHydrated, openLoginModal, hydrateCheckoutItems, refreshCart } = useGlobalContext()
   const readIdentity = useReadIdentity()
   const [reader, setReader] = useState<ReaderResponse | null>(null)
   const [bookDisplay, setBookDisplay] = useState<ReaderBookDisplay | null>(null)
@@ -251,6 +251,7 @@ export function OwnedBookReader({ creationId }: { creationId: string }) {
         creationId: creation.creationId,
         customerId: user?.customerId,
       })
+      if (checkout.checkoutHref === '/cart') await refreshCart()
       if (checkout.cartItems.length > 0) hydrateCheckoutItems(checkout.cartItems)
       router.push(checkout.checkoutHref)
     } catch {
@@ -258,7 +259,7 @@ export function OwnedBookReader({ creationId }: { creationId: string }) {
       setCheckoutPending(false)
       setCheckoutError(t('myBooks.checkoutFailed'))
     }
-  }, [creation, hydrateCheckoutItems, router, t, user?.customerId])
+  }, [creation, hydrateCheckoutItems, refreshCart, router, t, user?.customerId])
 
   if (!isHydrated || loading) return <MyBookReaderSkeleton />
 

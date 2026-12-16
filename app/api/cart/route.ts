@@ -398,14 +398,16 @@ export async function PATCH(request: Request) {
     .eq('package_type', pricing.packageType)
     .is('payment_id', null)
 
-  const { data: updated, error } = await query.select('cart_item_id').maybeSingle()
+  // A concurrent Cart selection may have detached or ordered the line since our read.
+  const sameLink = existingItem.order_id ? query.eq('order_id', existingItem.order_id) : query.is('order_id', null)
+  const { data: updated, error } = await sameLink.select('cart_item_id').maybeSingle()
 
   if (error) {
     return NextResponse.json({ error: 'Failed to update cart item' }, { status: 500 })
   }
 
   if (!updated?.cart_item_id) {
-    return NextResponse.json({ error: 'Cart item not found' }, { status: 404 })
+    return NextResponse.json({ error: 'Your cart changed. Refresh your cart.', code: 'cart_format_conflict' }, { status: 409 })
   }
 
   if (existingItem.creation_id) {

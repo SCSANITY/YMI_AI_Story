@@ -154,7 +154,7 @@ function MyBooksStateCard({
 export default function MyBooksPage() {
   const router = useRouter()
   const { t } = useI18n()
-  const { user, displayCurrency, addToCart, hydrateCheckoutItems, openLoginModal } = useGlobalContext()
+  const { user, displayCurrency, addToCart, openLoginModal, hydrateCheckoutItems, refreshCart } = useGlobalContext()
   const readIdentity = useReadIdentity()
   const { navigateToCustomize, pendingCustomizeHref, prefetchCustomizeHref } = useCustomizeNavigation()
   const [items, setItems] = useState<CreationItem[]>([])
@@ -263,6 +263,7 @@ export default function MyBooksPage() {
         creationId: item.creation_id,
         customerId: user?.customerId,
       })
+      if (checkout.checkoutHref === '/cart') await refreshCart()
       if (checkout.cartItems.length > 0) hydrateCheckoutItems(checkout.cartItems)
       router.push(checkout.checkoutHref)
       checkoutStarted = true

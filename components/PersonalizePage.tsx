@@ -2172,6 +2172,7 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
             const quantity = existingItem?.quantity ?? 1
             const payload = {
               customerId: user?.customerId ?? null,
+              selectionSource: 'preview',
               items: [
                 {
                   cartItemId: existingItem?.id ?? null,

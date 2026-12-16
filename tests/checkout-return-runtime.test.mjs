@@ -758,3 +758,16 @@ test('guest can remove an invalid zero-saving code without removing the second s
   assert.deepEqual(h.calls,[])
   h.runtime.unmount()
 })
+
+test('voucher eligibility changes exactly at expiry without an unrelated re-render',async()=>{
+  const voucher={instrumentId:'gift',name:'Gift',effectType:'fixed_amount',effectConfig:{amount_usd:8},
+    expiresAt:new Date(5000).toISOString()}
+  const h=discountFixture({isOpen:false,isSignedIn:true,currency:'USD',quotedSubtotalUsd:5,rewardVouchers:[voucher]})
+  await h.runtime.flush()
+  h.runtime.advance(4999)
+  assert.match(uiText(h.runtime.tree),/checkout.voucherValueHint/)
+  h.runtime.advance(1)
+  await h.runtime.flush()
+  assert.doesNotMatch(uiText(h.runtime.tree),/checkout.voucherValueHint|checkout.voucherAvailable/)
+  h.runtime.unmount()
+})

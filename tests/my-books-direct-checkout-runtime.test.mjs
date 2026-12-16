@@ -26,7 +26,7 @@ function callback(file, name, context) {
   return context.module.exports
 }
 
-function fixture(kind, choice) {
+function fixture(kind, choice, active = false) {
   const requests = [], pushes = [], hydrated = [], pending = [], errors = []
   const gate = deferred()
   let reject = false
@@ -36,6 +36,7 @@ function fixture(kind, choice) {
       requests.push({ url, options })
       if (url === '/api/orders/start') {
         await gate.promise
+        if (active) return Response.json({code:'cart_line_active'},{status:409})
         return reject ? new Response(null, { status: 503 }) : Response.json({ orderId: 'new-order', cartItemIds: ['new-line'] })
       }
       assert.match(url, /^\/api\/cart\?ids=new-line&customerId=owner$/)
@@ -48,6 +49,7 @@ function fixture(kind, choice) {
     // Optional data can be absent, pending, failed, undecided or confirmed.
     dedicationChoices: { saved: choice }, pendingAction: null,
     existingCart: [{ creationId: 'saved', quantity: 7 }],
+    refreshCart: async()=>requests.push({url:'refresh'}),
     checkoutInFlightRef: { current: false },
     setNotice: value => errors.push(value), setPendingAction: value => pending.push(value),
     setCheckoutPending: value => pending.push(value), setCheckoutError: value => errors.push(value),
@@ -140,4 +142,17 @@ test('Saved card renders approved optional/purchase copy outside buttons and ret
   const finish = uiNodes(tree).find(node => node.type === 'button' && uiText(node) === 'Finish in Preview')
   finish.props.onClick(); assert.equal(finished, 1)
   assert.ok(uiNodes(tree).filter(node => node.type === 'button').every(node => !uiText(node).includes(t('myBooks.purchaseMaterialsHint'))))
+})
+
+test('a confirmed active line returns Saved and Reader purchases to Cart without changing quantity',async()=>{
+  for (const kind of ['saved','reader']){
+    const h=fixture(kind,null,true)
+    const pending=h.click()
+    h.release()
+    await pending
+    assert.deepEqual(h.pushes,['/cart'])
+    assert.deepEqual(h.requests.map(x=>x.url),['/api/orders/start','refresh'])
+    assert.deepEqual(h.hydrated,[])
+    assert.equal(h.context.existingCart[0].quantity,7)
+  }
 })

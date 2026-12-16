@@ -87,6 +87,7 @@ export async function POST(request: Request) {
 
   const resolvedItems: Array<{
     cartItemId: string | null
+    linkedOrderId: string | null
     creationId: string
     quantity: number
     pricing: Awaited<ReturnType<typeof loadAuthoritativeCreationPackagePrice>>
@@ -97,6 +98,7 @@ export async function POST(request: Request) {
   for (const item of items) {
     const cartItemId = item?.cartItemId || item?.cart_item_id || item?.id || null
     let persistedFormat: string | null = null
+    let linkedOrderId: string | null = null
     let creationId = item?.creationId || item?.creation_id || null
 
     if (cartItemId) {
@@ -117,6 +119,7 @@ export async function POST(request: Request) {
       if (existingItem.order_id && existingItem.order_id !== orderId) {
         return NextResponse.json({ error: 'Cart item belongs to another order' }, { status: 409 })
       }
+      linkedOrderId = existingItem.order_id ?? null
       persistedFormat = existingItem.package_type
       creationId = existingItem.creation_id
     }
@@ -149,6 +152,7 @@ export async function POST(request: Request) {
     }
 
     resolvedItems.push({
+      linkedOrderId,
       cartItemId,
       creationId: String(creationId),
       quantity,
@@ -159,6 +163,7 @@ export async function POST(request: Request) {
   // Cart sends the complete selection. An explicit order ID means incremental
   // additions from Checkout, which must never release the other books.
   const reselect = orderId && !incomingOrderId && resolvedItems.every(item => item.cartItemId)
+  if (reselect && body?.selectionSource !== 'cart' && body?.selectionSource !== 'preview') return conflict()
   let restoredDiscounts
   let directItemId: string | null = null
   if (reselect) {
@@ -172,13 +177,16 @@ export async function POST(request: Request) {
     if (error || data !== true) return conflict()
     const { getOrderDiscountSummary } = await import('@/lib/discounts')
     restoredDiscounts = await getOrderDiscountSummary(orderId!)
-  } else if (!orderId && resolvedItems.length === 1 && !resolvedItems[0].cartItemId && items[0]?.expectedFormat) {
+  } else if (!orderId && resolvedItems.length === 1 && !resolvedItems[0].cartItemId) {
     const {creationId, quantity, pricing} = resolvedItems[0]
     const { data, error } = await supabaseAdmin.rpc('start_preview_order', {
       p_owner_type: filter.owner_type, p_owner_id: filter.value, p_creation_id: creationId,
       p_quantity: quantity, p_email: orderEmail ?? null, p_package: pricing.packageType,
       p_version: pricing.packagePriceVersion, p_price: pricing.priceAtPurchase,
     })
+    if (error?.code === 'PT409' && error.message === 'cart_line_active') {
+      return NextResponse.json({ code: 'cart_line_active', error: 'This book is already in your cart. Review the quantity in Cart.' }, { status: 409 })
+    }
     if (error || !data?.orderId || !data?.cartItemId) return conflict()
     orderId = data.orderId
     directItemId = data.cartItemId
@@ -226,7 +234,7 @@ export async function POST(request: Request) {
       continue
     }
     if (cartItemId) {
-      const { data: updated, error: updateError } = await supabaseAdmin
+      const update = supabaseAdmin
         .from('cart_items')
         .update({
           owner_type: owner.ownerType,
@@ -246,10 +254,11 @@ export async function POST(request: Request) {
         .eq(filter.column, filter.value)
         .eq('package_type', pricing.packageType)
         .is('payment_id', null)
-        .select('cart_item_id')
+      const sameLink = item.linkedOrderId ? update.eq('order_id', item.linkedOrderId) : update.is('order_id', null)
+      const { data: updated, error: updateError } = await sameLink.select('cart_item_id')
 
       if (updateError || !updated || updated.length === 0) {
-        return NextResponse.json({ error: 'Failed to update cart item' }, { status: 500 })
+        return conflict()
       }
       cartItemIds.push(cartItemId)
       pricedItems.push({

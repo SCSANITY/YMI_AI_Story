@@ -15,7 +15,14 @@ function handler(choice, { allowWrites = true } = {}) {
   const written = []
   const dependencies = {
     'next/server': { NextResponse: { json: Response.json }, after: () => undefined },
-    '@/lib/supabaseAdmin': { supabaseAdmin: { from(table) {
+    '@/lib/supabaseAdmin': { supabaseAdmin: {
+      async rpc(name, params) {
+        assert.equal(name,'start_preview_order')
+        const order=await this.from('orders').insert({email:params.p_email}).select().single()
+        const line=await this.from('cart_items').insert({order_id:order.data.order_id,creation_id:params.p_creation_id}).select().single()
+        return {data:{orderId:order.data.order_id,cartItemId:line.data.cart_item_id}}
+      },
+      from(table) {
       if (!allowWrites) { writes++; throw new Error('Unexpected order write') }
       if (!['orders', 'cart_items'].includes(table)) throw new Error(`Unexpected table ${table}`)
       return { insert(value) {

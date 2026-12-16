@@ -112,6 +112,15 @@ function DiscountSectionComponent({
 }: DiscountSectionProps) {
   const [discountCodeInput, setDiscountCodeInput] = useState('');
   const autoDiscountAttemptedRef = useRef(false);
+  const [voucherTime, setVoucherTime] = useState(() => Date.now());
+  useEffect(() => {
+    const upcoming = rewardVouchers.map(voucher => Date.parse(voucher.expiresAt ?? ''))
+      .filter(expiry => expiry > voucherTime);
+    if (!upcoming.length) return;
+    const delay = Math.max(0, Math.min(...upcoming) - Date.now());
+    const timer = window.setTimeout(() => setVoucherTime(Date.now()), Math.min(delay, 2147483647));
+    return () => window.clearTimeout(timer);
+  }, [rewardVouchers, voucherTime]);
 
   useEffect(() => {
     if (incomingDiscountCode) {
@@ -184,7 +193,7 @@ function DiscountSectionComponent({
 
   const hasApplied = Boolean(appliedProductDiscountInstrumentId || appliedShippingDiscountInstrumentId || appliedDiscountCode || selectedRewardVoucherId);
   const candidates = isSignedIn && !isRewardVouchersLoading ? rewardVouchers.filter(voucher =>
-    (!voucher.expiresAt || Date.parse(voucher.expiresAt) > Date.now()) &&
+    (!voucher.expiresAt || Date.parse(voucher.expiresAt) > voucherTime) &&
     (voucher.effectType !== 'free_shipping' || hasPhysicalBooks) &&
     (!voucher.minimumOrderAmountUsd || quotedSubtotalUsd === undefined || quotedSubtotalUsd >= voucher.minimumOrderAmountUsd)
   ) : [];

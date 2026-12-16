@@ -185,7 +185,7 @@ test('resuming a checkout submits only selected rows and hydrates retained disco
   h.order.applied_product_discount_instrument_id='gift'
   h.tables.discount_instruments.push({instrument_id:'gift',instrument_type:'promo_code',code:'GIFT',discount_offers:{name:'Gift'}})
   const start=h.load('app/api/orders/start/route.ts').POST
-  const submit=()=>start(request({items:[{cartItemId:item,quantity:2,expectedFormat:'basic'}]},'POST'))
+  const submit=()=>start(request({selectionSource:'cart',items:[{cartItemId:item,quantity:2,expectedFormat:'basic'}]},'POST'))
   const r=await submit()
   assert.equal(r.status,200)
   const result=await r.json()
@@ -234,4 +234,29 @@ test('a PDF-only selection cannot redeem an applied shipping voucher at zero sav
   assert.equal(h.stripeCalls.length,0)
   h.order.applied_shipping_discount_instrument_id=null
   assert.equal((await h.paymentQuote()).status,200)
+})
+
+test('a stale quantity patch cannot hide a detached row or undo a new guest order association', async()=>{
+  for(const linked of [true,false]){
+    const {h,line,request,creation}=harness()
+    const guest='test-guest'
+    const owner=h.mocks['@/lib/checkout-owner']
+    owner.resolveCheckoutOwner=async()=>({ownerType:'anon',anonSessionId:guest})
+    owner.ownerFilter=()=>({owner_type:'anon',column:'anon_session_id',value:guest})
+    for(const entry of [line,creation]) Object.assign(entry,{owner_type:'anon',anon_session_id:guest,customer_id:null})
+    const link=value=>({status:value?'ordered':'cart',order_id:value?h.order.order_id:null})
+    Object.assign(line,link(linked))
+    const db=h.mocks['@/lib/supabaseAdmin'].supabaseAdmin
+    const from=db.from.bind(db)
+    db.from=table=>{
+      if(table==='creations') Object.assign(line,link(!linked))
+      return from(table)
+    }
+    const patch=h.load('app/api/cart/route.ts').PATCH
+    const result=await patch(request({cartItemId:item,quantity:3,expectedFormat:'basic',status:'cart'}))
+    assert.equal(result.status,409)
+    assert.equal(line.status,link(!linked).status)
+    assert.equal(line.order_id,link(!linked).order_id)
+    assert.equal(line.quantity,2)
+  }
 })
