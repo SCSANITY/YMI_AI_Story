@@ -61,8 +61,9 @@ export async function GET(request: Request) {
   // Voice includes a native purchase or a paid upgrade Final. Keep both eligible before pagination.
   const editionEmbed = edition === 'supreme' ? ',edition_line:cart_items!final_jobs_cart_item_id_fkey()'
     : edition ? ',edition_line:cart_items!final_jobs_cart_item_id_fkey!inner()' : ''
-  let query = supabaseAdmin.rpc('admin_visible_final_jobs', {}, { get: true, count: 'exact' })
-    .select(FINAL_JOB_SELECT + searchEmbed + editionEmbed)
+  // PostgREST cannot filter the nested relation aliases below on the SETOF RPC.
+  const reviewQueue = () => supabaseAdmin.from('admin_archive_review_queue')
+  let query = reviewQueue().select(FINAL_JOB_SELECT + searchEmbed + editionEmbed, { count: 'exact' })
   if (edition) {
     if (!['digital', 'softcover', 'basic', 'supreme'].includes(edition)) return jsonNoStore({ error: 'Invalid book type' }, { status: 400 })
     query = query.eq('edition_line.product_type', edition === 'digital' ? 'ebook' : 'physical').eq('edition_line.package_type', edition).eq('edition_line.status', 'ordered')
@@ -93,8 +94,8 @@ export async function GET(request: Request) {
     return jsonNoStore({ error: error.message || 'Failed to load final jobs' }, { status: 500 })
   }
 
-  const focusedQuery = supabaseAdmin.rpc('admin_visible_final_jobs', {}, { get: true }).select(FINAL_JOB_SELECT)
-  const rows = (data ?? []) as unknown as Extract<Awaited<typeof focusedQuery>['data'], unknown[]>
+  const focusedQuery = reviewQueue().select(FINAL_JOB_SELECT)
+  const rows = (data ?? []) as unknown as NonNullable<Awaited<typeof focusedQuery>['data']>
   if (requestedJobId && !rows.some((row) => row.final_job_id === requestedJobId)) {
     const { data: focusedJob, error: focusedJobError } = await focusedQuery
       .eq('final_job_id', requestedJobId)

@@ -159,7 +159,7 @@ test('Final queue count, paging and focused lookup all use the same visibility s
   assert.equal(res.status, 200)
   assert.equal(calls.length, 2)
   for (const { url, method } of calls) {
-    assert.equal(url.pathname, '/rest/v1/rpc/admin_visible_final_jobs')
+    assert.equal(url.pathname, '/rest/v1/admin_archive_review_queue')
     assert.equal(method, 'GET')
     assert.match(url.searchParams.get('select'), /purchased_line:cart_items!final_jobs_cart_item_id_fkey/)
   }
@@ -167,6 +167,20 @@ test('Final queue count, paging and focused lookup all use the same visibility s
   assert.equal(calls[0].url.searchParams.get('offset'), '40')
   assert.equal(calls[1].url.searchParams.get('final_job_id'), 'eq.' + id)
   assert.deepEqual((await res.json()).finalJobs, [])
+})
+
+test('Voice and search use a relation that supports both embedded alias filters', async () => {
+  const { get, calls } = harness('final-jobs')
+  const response = await get('edition=supreme&search=demo&page=2')
+  assert.equal(response.status, 200)
+  const { url, headers } = calls[0]
+  assert.equal(url.pathname, '/rest/v1/admin_archive_review_queue')
+  assert.match(headers.get('prefer'), /count=exact/)
+  assert.equal(url.searchParams.get('offset'), '40')
+  assert.equal(url.searchParams.get('edition_line.status'), 'eq.ordered')
+  assert.ok(url.searchParams.getAll('or').includes('(upgrade_id.not.is.null,edition_line.not.is.null)'))
+  assert.ok(url.searchParams.getAll('or').some(filter => filter.includes('search_creation.not.is.null')))
+  assert.match(url.searchParams.get('search_creation.or'), /search_template.not.is.null/)
 })
 
 test('Linked orders for a shared job hide archived purchases without altering the production links', async () => {
