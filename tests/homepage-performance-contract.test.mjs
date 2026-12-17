@@ -147,17 +147,23 @@ test('Hero ships device-sized silent media with a poster and visible initial hea
   const config = await read('next.config.ts')
   const vercel = await read('vercel.json')
 
-  assert.match(hero, /poster="\/hero-poster-v2\.webp"/)
-  assert.match(hero, /ReactDOM\.preload\('\/hero-poster-v2\.webp',[\s\S]{0,120}fetchPriority: 'high'/)
+  assert.match(hero, /poster="\/hero-poster-v3\.webp"/)
+  assert.match(hero, /ReactDOM\.preload\('\/hero-poster-v3\.webp',[\s\S]{0,120}fetchPriority: 'high'/)
   assert.match(hero, /window\.matchMedia\('\(max-width: 767px\)'\)/)
-  assert.match(hero, /\? '\/hero-video-mobile-v1\.mp4'/)
-  assert.match(hero, /: '\/hero-video-desktop-v1\.mp4'/)
+  assert.match(hero, /\? '\/hero-video-mobile-v2\.mp4'/)
+  assert.match(hero, /: '\/hero-video-desktop-v2\.mp4'/)
   assert.match(hero, /src=\{videoSrc \?\? undefined\}/)
   assert.doesNotMatch(hero, /<source/)
   assert.doesNotMatch(hero, /src="\/hero-video\.mp4"/)
   assert.doesNotMatch(hero, /initial=\{\{ opacity: 0, y: 20 \}\}[\s\S]{0,160}hero\.titleLine/)
   assert.match(config, /max-age=31536000, immutable/)
-  assert.match(config, /hero-poster-v2\.webp/)
+  assert.match(config, /hero-poster-v3\.webp/)
+  for (const asset of ['hero-video-mobile-v2.mp4', 'hero-video-desktop-v2.mp4', 'hero-poster-v3.webp',
+    'hero-video-mobile-v1.mp4', 'hero-video-desktop-v1.mp4', 'hero-poster-v2.webp']) {
+    assert.ok(config.includes(`'/${asset}'`), `Missing immutable cache entry for ${asset}`)
+    assert.ok((await readFile(path.join(root, 'public', asset))).length > 0)
+  }
+  assert.doesNotMatch(hero, /hero-poster-v2|hero-video-(?:desktop|mobile)-v1/)
   assert.doesNotMatch(vercel, /hero-video\.mp4|hero-poster/)
   assert.match(footer, /src="\/logo\.webp"[\s\S]{0,160}sizes="47px"/)
 })

@@ -79,7 +79,7 @@ const HERO_FACTS: ReadonlyArray<{
 // ── Hero ──────────────────────────────────────────────────────────────────────
 
 export const Hero: React.FC = () => {
-  ReactDOM.preload('/hero-poster-v2.webp', {
+  ReactDOM.preload('/hero-poster-v3.webp', {
     as: 'image',
     fetchPriority: 'high',
     type: 'image/webp',
@@ -104,8 +104,8 @@ export const Hero: React.FC = () => {
       setVideoSrc(prefersReducedMotion
         ? null
         : window.matchMedia('(max-width: 767px)').matches
-          ? '/hero-video-mobile-v1.mp4'
-          : '/hero-video-desktop-v1.mp4')
+          ? '/hero-video-mobile-v2.mp4'
+          : '/hero-video-desktop-v2.mp4')
     })
     mobileQuery.addEventListener('change', updateFactMotion)
 
@@ -131,7 +131,7 @@ export const Hero: React.FC = () => {
             loop
             playsInline
             preload={videoSrc ? 'auto' : 'none'}
-            poster="/hero-poster-v2.webp"
+            poster="/hero-poster-v3.webp"
             src={videoSrc ?? undefined}
             aria-hidden="true"
             className="absolute inset-x-0 top-[calc(4rem+var(--launch-banner-h,0px))] aspect-video w-full bg-[#f4d5bd] object-cover md:inset-0 md:h-full md:bg-[#f7e2d0]"
