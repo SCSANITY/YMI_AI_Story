@@ -105,13 +105,14 @@ test('desktop Admin scroll ownership stays lg-gated while mobile keeps document 
 
 test('every exported Admin API method performs its own authorization check', async () => {
   const routeFiles = await listFiles('app/api/admin', 'route.ts')
-  assert.equal(routeFiles.length, 76, 'Update the reviewed Admin API inventory when routes are added or removed')
-
   for (const routeFile of routeFiles) {
     const source = await read(routeFile)
     const methods = [
       ...source.matchAll(/export\s+async\s+function\s+(GET|POST|PUT|PATCH|DELETE)\s*\(/g),
     ].map((match) => match[1])
+    for (const body of source.split(/export\s+async\s+function\s+(?:GET|POST|PUT|PATCH|DELETE)\s*\(/g).slice(1)) {
+      assert.match(body, /await\s+requireAdminCustomer\s*\(\s*\)/, routeFile)
+    }
     const authCalls = [...source.matchAll(/await\s+requireAdminCustomer\s*\(\s*\)/g)]
 
     assert.ok(methods.length > 0, `${routeFile} has no exported HTTP method`)
@@ -122,6 +123,7 @@ test('every exported Admin API method performs its own authorization check', asy
       `${routeFile} must authorize each exported method independently (${methods.join(', ')})`
     )
   }
+  assert.equal(routeFiles.length, 80, 'Update the reviewed Admin API inventory when routes are added or removed')
 })
 
 test('Final Review detail uses the protected no-store V3 page read model', async () => {
@@ -174,6 +176,11 @@ test('Admin client components never import the service-role Supabase client', as
 
   for (const componentFile of componentFiles) {
     const source = await read(componentFile)
+    if (componentFile === path.join('components', 'admin', 'analytics', 'StoryReport.tsx')) {
+      assert.match(source, /^import ['"]server-only['"]/)
+      assert.doesNotMatch(source, /['"]use client['"]/)
+      continue
+    }
     assert.doesNotMatch(
       source,
       /@\/lib\/supabaseAdmin/,
@@ -324,14 +331,18 @@ test('Final Review preserves server authority and stale-response intent guards',
   )
   const printReleaseSection = panel.slice(
     panel.indexOf('const releasePrintVersion'),
-    panel.indexOf('const pages = useMemo')
+    panel.indexOf('const exportApprovedSources')
   )
   assert.match(releaseSection, /patchFinalJob/)
   assert.match(printReleaseSection, /patchFinalJob/)
   const [releaseSuccess, releaseFailure] = releaseSection.split('} catch (actionError)')
   assert.doesNotMatch(releaseSuccess, /loadJobs|loadDetail|await refresh/)
   assert.match(releaseFailure, /selectedJobIdRef.current === finalJobId[\s\S]*loadDetail\(finalJobId, false\)/)
-  assert.doesNotMatch(printReleaseSection, /loadJobs|loadDetail|await refresh/)
+  // A scoped purchase refreshes the linked queue without reloading the open detail.
+  const scopedRefresh = /if \(print\.scoped\) \{\s*print\.reload\(\)\s*void loadJobs\(true\)/
+  assert.match(printReleaseSection, scopedRefresh)
+  assert.match(printReleaseSection, /if \(print\.scoped\) \{[^}]*return\s*\}\s*const updatedAt/)
+  assert.doesNotMatch(printReleaseSection.replace(scopedRefresh, ''), /loadJobs|loadDetail|await refresh/)
 
   for (const [name, source] of [
     ['job queue', jobQueue],
@@ -654,7 +665,7 @@ test('Orders keeps production linkage read-only while supporting exact Final Rev
   assert.match(finalReviewPanel, /useState<ReviewVersion>\(initialVersion\)/)
   assert.match(ordersApi, /edition_line:cart_items!orders_checkout_id_fkey!inner\(\)[\s\S]*select\(fields, \{ count: 'exact' \}/)
   assert.match(ordersApi, /\.range\(rangeStart, rangeEnd\)/)
-  assert.match(ordersApi, /\.select\(['"]cart_item_id, order_id, creation_id, final_job_id, product_type, package_type, quantity, creations:creations\([\s\S]*?\)['"]\)/)
+  assert.match(ordersApi, /\.select\(['"]cart_item_id, order_id, creation_id, final_job_id, product_type, package_type, quantity, fulfillment_package, book_upgrades\(currency,amount_minor,paid_at,payment_ref\), creations:creations\([\s\S]*?\)['"]\)/)
   assert.match(ordersApi, /aggregateAdminOrderProgress/)
   assert.match(ordersApi, /\.in\(['"]job_id['"],\s*Array\.from\(linkedGenerationJobIds\)\)/)
   assert.match(snapshotApi, /\.in\(['"]job_id['"],\s*linkedGenerationJobIds\)/)
