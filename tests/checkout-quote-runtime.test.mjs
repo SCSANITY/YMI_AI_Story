@@ -374,3 +374,24 @@ test('switching the final printed book to PDF cannot spend a physical-only instr
     assert.equal(h.stripeCalls.length,0)
   }
 })
+
+test('same total still requires review when a free-shipping voucher covers a changed rate', async () => {
+  const h = shippingHarness({ freeShipping:true })
+  const { quote } = await (await h.paymentQuote()).json()
+  for (const rate of h.tables.shipping_base_rates) rate.base_cost_hkd *= 2
+  const pay = expectedQuote => h.postCheckout('session', {
+    ...h.checkoutInput(),expectedTotalMinor:quote.totalMinor,expectedQuote,
+  })
+  const response = await pay(quote)
+  assert.equal(response.status,409)
+  const changed = await response.json()
+  assert.equal(changed.code,'checkout_quote_changed')
+  assert.equal(changed.quote.totalMinor, quote.totalMinor)
+  assert.equal(changed.quote.shippingAmountUsd, 2 * quote.shippingAmountUsd)
+  assert.equal(changed.quote.shippingDiscountUsd, 2 * quote.shippingDiscountUsd)
+  assert.equal(h.stripeCalls.length,0)
+  assert.equal((await pay(changed.quote)).status,200)
+  assert.equal(h.stripeCalls.length,1)
+  assert.equal((await pay(quote)).status,409)
+  assert.equal(h.stripeCalls.length,1)
+})

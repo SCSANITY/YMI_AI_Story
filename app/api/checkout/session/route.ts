@@ -5,7 +5,7 @@ import { getOrderDiscountSummary, refreshAppliedOrderDiscounts } from '@/lib/dis
 import { checkoutOwnerErrorResponse } from '@/lib/checkout-owner'
 import { clearOrderCheckoutSessionLock, createOrderCheckoutFingerprint } from '@/lib/checkout-session-lock'
 import { checkExpectedBooks, CheckoutQuoteError, loadCheckoutPricingItems, prepareCheckoutQuote, priceCheckout } from '@/lib/checkout-quote-server'
-import type { CheckoutQuote } from '@/lib/checkout-quote'
+import { matchesReviewedQuote, type CheckoutQuote } from '@/lib/checkout-quote'
 
 function changedQuote(quote: CheckoutQuote) {
   return NextResponse.json({ code: 'checkout_quote_changed', quote }, {
@@ -29,7 +29,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Refresh Checkout to review your books before paying.', code: 'cart_format_conflict' }, { status: 409 })
     }
     const expectedTotal = body?.expectedTotalMinor
-    if (!Number.isSafeInteger(expectedTotal) || quote.totalMinor !== expectedTotal) {
+    // Legacy callers supplied only total and books. The updated Checkout also
+    // supplies the reviewed quote, including savings and pre-discount shipping.
+    if (!Number.isSafeInteger(expectedTotal) || quote.totalMinor !== expectedTotal ||
+        (body.expectedQuote !== undefined && !matchesReviewedQuote(body.expectedQuote, quote))) {
       return changedQuote(quote)
     }
     if (reuse) {
@@ -126,7 +129,7 @@ export async function POST(request: Request) {
       productSlot: discountSummary.productDiscount,
       shippingDiscountUsd: discountSummary.shippingDiscountAmountUsd,
     })
-    if (payableQuote.totalMinor !== expectedTotal || multiBookDiscountUsd !== quote.multiBookDiscountUsd) {
+    if (!matchesReviewedQuote(quote, payableQuote)) {
       return changedQuote(payableQuote)
     }
 

@@ -1140,6 +1140,7 @@ function CheckoutPageContent() {
       isGuest: mode === 'guest',
       currency: paymentQuote.currency,
       expectedTotalMinor: paymentQuote.totalMinor,
+      expectedQuote: paymentQuote,
       expectedBooks,
       shippingAddress: checkoutShippingContext.shippingAddress,
       shippingAmountUsd: checkoutShippingContext.shippingAmountUsd,
@@ -1163,6 +1164,13 @@ function CheckoutPageContent() {
 
       const data = await response.json();
       if (!acceptResponse()) return;
+      if (response.status === 409 && data?.code === 'checkout_offer_unavailable') {
+        setQuoteState({ key: quoteKey, error: 'offer' });
+        setIsPaymentOffersOpen(true);
+        isPlacingOrderRef.current = null;
+        setIsPlacingOrder(false);
+        return;
+      }
       if (response.status === 409 && data?.code === 'checkout_quote_changed' &&
         data.quote?.currency === paymentQuote.currency && Number.isSafeInteger(data.quote.totalMinor)) {
         setQuoteState({ key: quoteKey, quote: data.quote, changed: true });
