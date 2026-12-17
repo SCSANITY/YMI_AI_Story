@@ -1,4 +1,6 @@
 import {
+  Archive,
+  ArchiveRestore,
   ArrowUpCircle,
   AudioLines,
   BookCopy,
@@ -13,6 +15,7 @@ import {
 } from 'lucide-react'
 import { attentionLabels, orderAttention, quantity, type Attention } from './attention'
 import { EditionChips, orderTime } from './OrderBookDetails'
+import type { ArchiveControl } from './OrderArchive'
 import type { OrderRow } from './types'
 import s from './Orders.module.css'
 
@@ -41,6 +44,7 @@ const shortDate = new Intl.DateTimeFormat('en-GB', {
 })
 
 type Props = {
+  archive?: ArchiveControl
   hidden: boolean
   className: string
   order: OrderRow
@@ -63,6 +67,33 @@ export function OrderOverview(props: Props) {
   const p = order.production_progress
   const id = order.display_id || order.order_id
   const date = new Date(order.created_at)
+  const { archive } = props
+  const selecting = archive?.selecting
+  const ArchiveIcon = archive?.restore ? ArchiveRestore : Archive
+  const action = archive?.restore ? 'Restore' : 'Archive'
+  const control = archive && !selecting && (
+    <button
+      type="button"
+      className={s.archiveAction}
+      disabled={archive.disabled}
+      title={action + ' order'}
+      aria-label={action + ' ' + id}
+      onClick={archive.activate}
+    >
+      <ArchiveIcon size={17} />
+    </button>
+  )
+  const checkbox = selecting && (
+    <label className={s.check}>
+      <input
+        type="checkbox"
+        checked={archive.selected}
+        disabled={archive.disabled}
+        aria-label={'Select ' + id}
+        onChange={archive.activate}
+      />
+    </label>
+  )
   const identity = (
     <div className={s.identity}>
       <b title={id}>{id}</b>
@@ -79,7 +110,7 @@ export function OrderOverview(props: Props) {
   )
   const stage = <span className={[s.stage, s[order.order_status || '']].join(' ')}>{statusLabel}</span>
   const books = (
-    <div className={s.qty}>
+    <div className={s.qty} inert={selecting || undefined}>
       <b>
         {quantity(order.books?.length ?? p.assetCount, 'book')} · {quantity(p.itemCount, 'copy', 'copies')}
       </b>
@@ -112,7 +143,7 @@ export function OrderOverview(props: Props) {
       <button
         type="button"
         className={s.progress + (done ? ' ' + s.done : '')}
-        disabled={!total}
+        disabled={selecting || !total}
         onClick={() => props.onOpenProduction(mode)}
         aria-label={id + ' ' + label + ' ' + (total ? n + ' of ' + total + ' released' : 'not applicable')}
       >
@@ -127,7 +158,7 @@ export function OrderOverview(props: Props) {
       </button>
     )
   }
-  const open = (
+  const open = !selecting && (
     <button
       type="button"
       className={s.open}
@@ -145,11 +176,25 @@ export function OrderOverview(props: Props) {
     </div>
   )
   return (
-    <article hidden={props.hidden} className={props.className + ' ' + (list ? s.line : s.ticket)}>
+    <article
+      hidden={props.hidden}
+      className={[
+        props.className,
+        list ? s.line : s.ticket,
+        selecting ? s.choosing : '',
+        archive?.selected ? s.chosen : '',
+      ].join(' ')}
+    >
       {list ? (
         <>
-          {open}
-          {identity}
+          <div className={s.rowActions}>
+            {control}
+            {open}
+          </div>
+          <div className={s.rowId}>
+            {checkbox}
+            {identity}
+          </div>
           {buyer}
           {books}
           {stage}
@@ -159,8 +204,10 @@ export function OrderOverview(props: Props) {
       ) : (
         <>
           <div className={s.heading}>
+            {checkbox}
             {identity}
             {stage}
+            {control}
             {open}
           </div>
           <div className={s.person}>

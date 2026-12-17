@@ -6,6 +6,7 @@ export const ADMIN_ORDER_VIEW_OPTIONS = [
   ['unpaid', 'Pending payment'],
   ['cancelled', 'Cancelled'],
   ['refunded', 'Refunded'],
+  ['archived', 'Archived'],
 ] as const
 
 export type AdminOrderView = (typeof ADMIN_ORDER_VIEW_OPTIONS)[number][0]
@@ -18,9 +19,11 @@ export const ADMIN_ORDER_VIEW_STATUSES: Record<AdminOrderView, string[]> = {
   unpaid: ['unpaid'],
   cancelled: ['cancelled'],
   refunded: ['refunded'],
+  archived: [], // Membership is independent of order status.
 }
 
 export const READONLY_ADMIN_ORDER_VIEWS = new Set<AdminOrderView>([
+  'archived',
   'unpaid',
   'cancelled',
   'refunded',

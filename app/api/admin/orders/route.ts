@@ -75,6 +75,9 @@ export async function GET(request: Request) {
 
   const fields = [
     ORDER_SELECT,
+    !focusedOrderId && view === 'archived'
+      ? 'archive:admin_order_archives!inner(order_id)'
+      : 'archive:admin_order_archives(order_id)',
     edition && 'edition_line:cart_items!orders_checkout_id_fkey!inner()',
     search && !focusedOrderId && 'search_customer:customers!customer_id()',
   ].filter(Boolean).join(',')
@@ -93,7 +96,8 @@ export async function GET(request: Request) {
   } else {
     if (view === 'preview_ready' || view === 'pdf_ready') query = query.eq('book_progress', view)
     if (view === 'active') query = query.or('order_status.neq.paid,book_progress.is.null,book_progress.neq.pdf_ready')
-    query = query.in('order_status', statuses).range(rangeStart, rangeEnd)
+    if (view !== 'archived') query = query.is('archive', null).in('order_status', statuses)
+    query = query.range(rangeStart, rangeEnd)
   }
 
   if (search && !focusedOrderId) {
@@ -120,7 +124,8 @@ export async function GET(request: Request) {
     return jsonNoStore({ error: error.message }, { status: 500 })
   }
 
-  type OrderResult = { payment:{provider_ref:string|null}|null; book_release_counts: BookReleaseCounts; book_progress: string | null; order_id: string; customer_id: string | null; order_status: string; shipping_address: unknown }
+  type Marker = { order_id: string }
+  type OrderResult = { archive: Marker | Marker[] | null; payment:{provider_ref:string|null}|null; book_release_counts: BookReleaseCounts; book_progress: string | null; order_id: string; customer_id: string | null; order_status: string; shipping_address: unknown }
   const orders = (data ?? []) as unknown as OrderResult[]
   const orderIds = orders.map((order) => String(order.order_id))
   const customerIds = Array.from(
@@ -273,9 +278,14 @@ export async function GET(request: Request) {
     }
   })
 
-  const responseView = focusedOrderId && enrichedOrders[0]
-    ? resolveAdminOrderViewForStatus(enrichedOrders[0].order_status, enrichedOrders[0].book_progress)
-    : view
+  let responseView = view
+  const focused = focusedOrderId && enrichedOrders[0]
+  if (focused) {
+    const marker = Array.isArray(focused.archive) ? focused.archive[0] : focused.archive
+    responseView = marker?.order_id === focused.order_id
+      ? 'archived'
+      : resolveAdminOrderViewForStatus(focused.order_status, focused.book_progress)
+  }
   const total = focusedOrderId ? enrichedOrders.length : count ?? 0
   return jsonNoStore({
     ok: true,

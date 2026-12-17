@@ -43,7 +43,8 @@ export async function GET(
 
   const { data: orders, error: ordersError } = await supabaseAdmin
     .from('orders')
-    .select('order_id, display_id, order_status, email, created_at')
+    .select('order_id, display_id, order_status, email, created_at, archive:admin_order_archives()')
+    .is('archive', null)
     .in('order_id', orderIds)
     .order('created_at', { ascending: false })
   if (ordersError) return jsonNoStore({ error: ordersError.message }, { status: 500 })

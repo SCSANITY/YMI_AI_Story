@@ -17,6 +17,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react'
+import { useOrderArchive } from './orders/OrderArchive'
 import { OrderManagementCard } from './orders/OrderManagementCard'
 import { tones } from './orders/OrderOverview'
 import { attentionKeys, attentionLabels, orderAttention, quantity, type Attention } from './orders/attention'
@@ -180,13 +181,17 @@ export function OrdersManagementSection({ initialOrderId = null }: { initialOrde
 
   const view = result?.view ?? orderGroup
   function changeFilters(group = view) {
+    archive.clear()
     setExpandedOrderId(null)
     setFocusedOrderId(null)
     setOrderGroup(group)
     setFlag(null)
   }
   function reset() {
-    changeFilters('active')
+    resetTo('active')
+  }
+  function resetTo(group: OrderGroup) {
+    changeFilters(group)
     setInput('')
     setSearch('')
     setEdition('')
@@ -211,6 +216,29 @@ export function OrdersManagementSection({ initialOrderId = null }: { initialOrde
 
   const entries = (result?.rows ?? []).map((order) => ({ order, flags: orderAttention(order, now) }))
   const matches = entries.filter(({ flags }) => !flag || flags.includes(flag))
+  const archive = useOrderArchive(
+    matches.map(({ order }) => order),
+    view === 'archived',
+    !!busy || !!failure || input.trim() !== search,
+    (ids) => {
+      setExpandedOrderId(null)
+      setResult(
+        (prev) =>
+          prev && {
+            ...prev,
+            rows: prev.rows.filter((row) => !ids.has(row.order_id)),
+            total: Math.max(0, prev.total - ids.size),
+          },
+      )
+      if (focusedOrderId) {
+        setOrderGroup(view)
+        setFocusedOrderId(null)
+      } else {
+        void loadOrders('refresh')
+      }
+    },
+    () => resetTo(view === 'archived' ? 'active' : 'archived'),
+  )
   const changed = !!(focusedOrderId || input || search || date || edition || flag || orderGroup !== 'active')
   const cold = !!failure && !result
   const retry = (
@@ -313,7 +341,10 @@ export function OrdersManagementSection({ initialOrderId = null }: { initialOrde
               disabled={!!busy}
               title="Refresh orders"
               aria-label="Refresh orders"
-              onClick={() => void loadOrders('refresh')}
+              onClick={() => {
+                archive.clear()
+                void loadOrders('refresh')
+              }}
             >
               <RefreshCw size={17} className={busy ? s.spin : ''} />
             </button>
@@ -329,7 +360,14 @@ export function OrdersManagementSection({ initialOrderId = null }: { initialOrde
                 role="group"
                 aria-label="Filter loaded orders by attention"
               >
-                <button type="button" aria-pressed={!flag} onClick={() => setFlag(null)}>
+                <button
+                  type="button"
+                  aria-pressed={!flag}
+                  onClick={() => {
+                    archive.clear()
+                    setFlag(null)
+                  }}
+                >
                   All <b>{entries.length}</b>
                 </button>
                 {attentionKeys.map((key) => {
@@ -341,7 +379,10 @@ export function OrdersManagementSection({ initialOrderId = null }: { initialOrde
                       key={key}
                       aria-pressed={flag === key}
                       disabled={flag !== key && !n}
-                      onClick={() => setFlag(flag === key ? null : key)}
+                      onClick={() => {
+                        archive.clear()
+                        setFlag(flag === key ? null : key)
+                      }}
                     >
                       <i className={tones[key]} />
                       {attentionLabels[key]} <b>{unknown ? (n ? n + '+' : '—') : n}</b>
@@ -427,17 +468,21 @@ export function OrdersManagementSection({ initialOrderId = null }: { initialOrde
                 </button>
               )}
             </div>
-            <div className={s.views}>
-              <button type="button" aria-label="Cards" aria-pressed={!list} onClick={() => setList(false)}>
-                <LayoutGrid size={15} />
-                <span>Cards</span>
-              </button>
-              <button type="button" aria-label="List" aria-pressed={list} onClick={() => setList(true)}>
-                <List size={17} />
-                <span>List</span>
-              </button>
+            <div className={s.tools}>
+              {archive.select}
+              <div className={s.views}>
+                <button type="button" aria-label="Cards" aria-pressed={!list} onClick={() => setList(false)}>
+                  <LayoutGrid size={15} />
+                  <span>Cards</span>
+                </button>
+                <button type="button" aria-label="List" aria-pressed={list} onClick={() => setList(true)}>
+                  <List size={17} />
+                  <span>List</span>
+                </button>
+              </div>
             </div>
           </div>
+          {archive.panel}
           {!matches.length && !expandedOrderId && (
             <div className={s.blank}>
               <div className={s.signal}>
@@ -468,6 +513,7 @@ export function OrdersManagementSection({ initialOrderId = null }: { initialOrde
             )}
             {entries.map(({ order, flags }) => (
               <OrderManagementCard
+                archive={archive.control(order)}
                 key={order.order_id}
                 order={order}
                 orderGroup={view}

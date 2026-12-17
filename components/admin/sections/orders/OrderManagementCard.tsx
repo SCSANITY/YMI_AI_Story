@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { Check, ChevronDown, ChevronRight, Copy, Info, Save, Undo2 } from 'lucide-react'
+import { Archive, ArchiveRestore, Check, ChevronDown, ChevronRight, Copy, Info, Save, Undo2 } from 'lucide-react'
 import {
   AdminButton,
   AdminNotice,
@@ -29,6 +29,7 @@ import { OrderEmailActivity } from './OrderEmailActivity'
 import { OrderShippingWorkspace } from '@/components/admin/sections/orders/OrderShippingWorkspace'
 
 import styles from './OrderDetails.module.css'
+import type { ArchiveControl } from './OrderArchive'
 import { OrderOverview } from './OrderOverview'
 import type { Attention } from './attention'
 
@@ -117,6 +118,7 @@ function OrderSummary({
 }
 
 export function OrderManagementCard({
+  archive,
   hidden = false,
   list = false,
   attention,
@@ -127,6 +129,7 @@ export function OrderManagementCard({
   onToggle,
   onCommitted,
 }: {
+  archive?: ArchiveControl
   now: number
   order: OrderRow
   orderGroup: OrderGroup
@@ -177,6 +180,12 @@ export function OrderManagementCard({
   const manualProduction = inProduction && savedOrder.book_progress_manual === true
   const trackingDirty = !areOrderDraftsEqual({ ...draft, orderStatus: current }, createOrderDraft(savedOrder))
   const isDirty = !areOrderDraftsEqual(draft, createOrderDraft(savedOrder))
+  const onEditing = archive?.onEditing
+  useEffect(() => {
+    if (!onEditing || !(isDirty || saving || shippingEditing)) return
+    onEditing(order.order_id, true)
+    return () => onEditing(order.order_id, false)
+  }, [onEditing, order.order_id, isDirty, saving, shippingEditing])
   useEffect(() => {
     // The draft and its optimistic concurrency token share a baseline. Adopt a
     // refreshed row only together, once edits are discarded or committed.
@@ -317,6 +326,7 @@ export function OrderManagementCard({
   return (
     <>
     <OrderOverview hidden={hidden}
+      archive={archive}
       className="admin-v2-order-bubble--v1"
       order={displayedOrder}
       now={now}
@@ -516,6 +526,16 @@ export function OrderManagementCard({
             </details>
           )}
           <OrderEmailActivity key={savedOrder.order_id + (savedOrder.logistics_updated_at ?? '')} order={savedOrder} />
+          {archive && !archive.selecting && (
+            <div className="mt-4 flex justify-end">
+              <AdminButton type="button" tone="quiet"
+                disabled={archive.disabled || isDirty || saving || shippingEditing}
+                onClick={() => { onToggle(); archive.activate() }}>
+                {archive.restore ? <ArchiveRestore size={16} /> : <Archive size={16} />}
+                {archive.restore ? 'Restore' : 'Archive'}
+              </AdminButton>
+            </div>
+          )}
           {notice ? (
             <AdminNotice
               tone={notice.tone === 'error' ? 'danger' : notice.tone}
