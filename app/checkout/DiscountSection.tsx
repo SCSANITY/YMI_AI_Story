@@ -197,19 +197,15 @@ function DiscountSectionComponent({
     (hasPhysicalBooks || (voucher.effectType !== 'free_shipping' && voucher.effectType !== 'book_format_price')) &&
     (!voucher.minimumOrderAmountUsd || quotedSubtotalUsd === undefined || quotedSubtotalUsd >= voucher.minimumOrderAmountUsd)
   ) : [];
-  // Advertise only a face-value ceiling. Actual savings always come from the order quote.
-  const fixedCeiling = candidates.reduce((highest, voucher) => {
-    if (voucher.effectType !== 'fixed_amount' || quotedSubtotalUsd === undefined) return highest;
-    const faceValue = Number(voucher.effectConfig?.amount_usd);
-    return Number.isFinite(faceValue) ? Math.max(highest, Math.min(faceValue, quotedSubtotalUsd)) : highest;
-  }, 0);
   let badge: string | null = null;
   if (hasApplied && appliedSavingsUsd && appliedSavingsUsd > 0) {
     badge = t('checkout.voucherSaved', { amount: formatCurrencyAmount(appliedSavingsUsd, currency) });
   } else if (!hasApplied && candidates.length > 0) {
-    badge = fixedCeiling > 0
-      ? t('checkout.voucherValueHint', { amount: formatCurrencyAmount(fixedCeiling, currency) })
-      : t('checkout.voucherAvailable');
+    const hasFixedOffer = quotedSubtotalUsd !== undefined && quotedSubtotalUsd > 0 && candidates.some(voucher => {
+      const amount = Number(voucher.effectConfig?.amount_usd);
+      return voucher.effectType === 'fixed_amount' && Number.isFinite(amount) && amount > 0;
+    });
+    if (!hasFixedOffer) badge = t('checkout.voucherAvailable');
   }
 
   return (

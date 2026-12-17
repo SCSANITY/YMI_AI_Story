@@ -477,7 +477,7 @@ test('a shipping voucher beside a product code uses its own amount in the vouche
   assert.equal(text.match(/-\$5.00/g)?.length, 1); h.runtime.unmount()
 })
 
-test('collapsed voucher hint follows the cart and currency without applying a discount', async () => {
+test('discount header omits estimated amounts while preserving voucher eligibility and applied savings', async () => {
   const voucher = { instrumentId: 'gift', name: 'Gift', effectType: 'fixed_amount', effectConfig: { amount_usd: 8 }, minimumOrderAmountUsd: 2 }
   const h = discountFixture({ isOpen: false, isSignedIn: true, currency: 'USD', quotedSubtotalUsd: 5,
     hasPhysicalBooks: false, rewardVouchers: [voucher], t: (key, vars) => [key, vars?.amount].filter(Boolean).join(' ') })
@@ -486,8 +486,14 @@ test('collapsed voucher hint follows the cart and currency without applying a di
     await h.runtime.flush()
     return uiText(h.runtime.tree)
   }
-  assert.match(await read({}), /checkout.voucherValueHint \$5.00/)
-  assert.match(await read({ currency: 'HKD' }), /checkout.voucherValueHint .*39.00/)
+  for (const currency of ['USD','HKD']) {
+    for (const isOpen of [false,true]) {
+      const text = await read({ currency, isOpen })
+      assert.match(text, /checkout.discountWithVouchers/)
+      assert.doesNotMatch(text, /checkout.voucherValueHint|checkout.voucherAvailable|Up to .* off/)
+    }
+  }
+  assert.match(await read({ quotedSubtotalUsd: undefined }), /checkout.voucherAvailable/)
   assert.doesNotMatch(await read({ quotedSubtotalUsd: 1 }), /checkout.voucherValueHint|checkout.voucherAvailable/)
   assert.doesNotMatch(await read({ isSignedIn: false }), /checkout.voucherValueHint|checkout.voucherAvailable/)
   assert.doesNotMatch(await read({ rewardVouchers: [{ ...voucher, effectType: 'free_shipping' }] }), /checkout.voucherAvailable/)
@@ -783,10 +789,11 @@ test('voucher eligibility changes exactly at expiry without an unrelated re-rend
   const h=discountFixture({isOpen:false,isSignedIn:true,currency:'USD',quotedSubtotalUsd:5,rewardVouchers:[voucher]})
   await h.runtime.flush()
   h.runtime.advance(4999)
-  assert.match(uiText(h.runtime.tree),/checkout.voucherValueHint/)
+  assert.match(uiText(h.runtime.tree),/checkout.discountWithVouchers/)
   h.runtime.advance(1)
   await h.runtime.flush()
-  assert.doesNotMatch(uiText(h.runtime.tree),/checkout.voucherValueHint|checkout.voucherAvailable/)
+  assert.doesNotMatch(uiText(h.runtime.tree),/checkout.discountWithVouchers|checkout.voucherValueHint|checkout.voucherAvailable/)
+  assert.match(uiText(h.runtime.tree),/checkout.discountCodePlaceholder/)
   h.runtime.unmount()
 })
 

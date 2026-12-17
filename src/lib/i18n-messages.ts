@@ -483,7 +483,6 @@ const en: MessageDictionary = {
   'checkout.voucherSelectPlaceholder': 'Choose a saved voucher',
   'checkout.discountWithVouchers': 'Enter a code or choose a voucher.',
   'checkout.voucherAvailable': 'Voucher available',
-  'checkout.voucherValueHint': 'Up to {{amount}} off',
   'checkout.voucherSaved': '{{amount}} saved',
   'checkout.rewardVouchersHint': 'Choose one account voucher to apply to this order.',
   'checkout.rewardVouchersEmpty': 'No active vouchers right now.',
