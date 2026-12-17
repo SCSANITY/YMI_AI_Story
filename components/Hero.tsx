@@ -105,7 +105,7 @@ export const Hero: React.FC = () => {
         ? null
         : window.matchMedia('(max-width: 767px)').matches
           ? '/hero-video-mobile-v2.mp4'
-          : '/hero-adventure-desktop-1080-balanced-v1.mp4')
+          : '/hero-adventure-desktop-1080-control-v1.mp4')
     })
     mobileQuery.addEventListener('change', updateFactMotion)
 
