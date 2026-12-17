@@ -585,6 +585,8 @@ test('payment updates both visible totals after a price change and waits for a s
   h.node('payment').props.onPlaceOrder()
   await h.runtime.flush()
   assert.deepEqual(h.calls.filter(call => call.path === '/api/checkout/session').map(call => call.body.expectedTotalMinor), [3900, 4100])
+  assert.deepEqual(h.calls.filter(call => call.path === '/api/checkout/session')
+    .map(call => call.body.expectedQuote.shippingAmountUsd), [8, 10])
   assert.equal(h.runtime.navigations.length, 1)
   h.runtime.unmount()
 })
