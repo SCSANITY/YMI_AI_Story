@@ -194,7 +194,7 @@ function DiscountSectionComponent({
   const hasApplied = Boolean(appliedProductDiscountInstrumentId || appliedShippingDiscountInstrumentId || appliedDiscountCode || selectedRewardVoucherId);
   const candidates = isSignedIn && !isRewardVouchersLoading ? rewardVouchers.filter(voucher =>
     (!voucher.expiresAt || Date.parse(voucher.expiresAt) > voucherTime) &&
-    (voucher.effectType !== 'free_shipping' || hasPhysicalBooks) &&
+    (hasPhysicalBooks || (voucher.effectType !== 'free_shipping' && voucher.effectType !== 'book_format_price')) &&
     (!voucher.minimumOrderAmountUsd || quotedSubtotalUsd === undefined || quotedSubtotalUsd >= voucher.minimumOrderAmountUsd)
   ) : [];
   // Advertise only a face-value ceiling. Actual savings always come from the order quote.
@@ -228,7 +228,7 @@ function DiscountSectionComponent({
           <span className="block text-sm font-semibold text-slate-900">{t('checkout.discountSectionTitle')}</span>
           <span className="mt-0.5 block break-words text-xs leading-snug text-slate-600">
             {hasApplied && discountSummaryLabel ? discountSummaryLabel :
-              isSignedIn && rewardVouchers.length ? t('checkout.discountWithVouchers') : t('checkout.discountCodePlaceholder')}
+              candidates.length ? t('checkout.discountWithVouchers') : t('checkout.discountCodePlaceholder')}
           </span>
         </span>
         {badge && <span className={`max-w-[38%] rounded-full border px-2 py-0.5 text-center text-xs font-semibold tabular-nums ${hasApplied
