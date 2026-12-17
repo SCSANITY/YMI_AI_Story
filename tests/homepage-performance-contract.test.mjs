@@ -12,7 +12,9 @@ test('mobile Hero is edge-to-edge and content-height while desktop keeps its ful
 
   assert.equal((hero.match(/<video\b/g) ?? []).length, 1)
   assert.match(hero, /relative w-full md:min-h-\[100svh\] md:bg-transparent \$\{styles.mobileHero\}/)
-  assert.match(hero, /className="absolute inset-x-0 top-\[calc\(4rem\+var\(--launch-banner-h,0px\)\)\] aspect-video w-full bg-\[#f4d5bd\] object-cover md:inset-0 md:h-full md:bg-\[#f7e2d0\]"/)
+  assert.ok(hero.includes("const HERO_FRAME = 'absolute inset-x-0 top-[calc(4rem+var(--launch-banner-h,0px))] aspect-video w-full md:inset-0 md:h-full'"))
+  assert.ok(hero.includes('className={`${HERO_FRAME} bg-[#f4d5bd] object-cover md:bg-[#f7e2d0]`}'))
+  assert.ok(hero.includes('className={`${HERO_FRAME} bg-cover bg-center ${styles.heroPoster}`}'))
   assert.match(hero, /h-\[calc\(4rem\+var\(--launch-banner-h,0px\)\+56\.25vw\)\] shrink-0 md:hidden/)
   assert.match(hero, /className="hidden flex-1 md:block"/)
   assert.match(hero, /md:text-\[clamp\(2\.4rem,5\.5vw,5rem\)\]/)
@@ -147,9 +149,26 @@ test('Hero ships device-sized silent media with a poster and visible initial hea
   const config = await read('next.config.ts')
   const vercel = await read('vercel.json')
 
-  assert.match(hero, /poster="\/hero-poster-v3\.webp"/)
-  assert.match(hero, /ReactDOM\.preload\('\/hero-poster-v3\.webp',[\s\S]{0,120}fetchPriority: 'high'/)
-  assert.match(hero, /window\.matchMedia\('\(max-width: 767px\)'\)/)
+  assert.ok(hero.includes("const MOBILE_QUERY = '(max-width: 767px)'"))
+  assert.match(hero, /window\.matchMedia\(MOBILE_QUERY\)/)
+  const scene = await read('components/MobileHomeScene.module.css')
+  assert.match(scene, /\.heroPoster\s*\{\s*background-image: var\(--poster-desktop\)/)
+  assert.match(scene, /@media \(max-width: 767px\)\s*\{\s*\.heroPoster\s*\{\s*background-image: var\(--poster-mobile\)/)
+  assert.ok(hero.includes("'--poster-mobile': `url(\"${MOBILE_POSTER}\")`"))
+  assert.ok(hero.includes("'--poster-desktop': `url(\"${DESKTOP_POSTER}\")`"))
+  assert.match(hero, /!playing && \([\s\S]{0,260}styles\.heroPoster/)
+  assert.match(hero, /onPlaying=\{\(\) => setPlaying\(true\)\}/)
+  assert.doesNotMatch(hero, /\bposter=/)
+  for (const [name, path, query] of [
+    ['MOBILE_POSTER', '/hero-poster-v3.webp', 'MOBILE_QUERY'],
+    ['DESKTOP_POSTER', '/hero-adventure-poster-1080-balanced-v1.webp', '`not all and ${MOBILE_QUERY}`'],
+  ]) {
+    assert.ok(hero.includes(`const ${name} = '${path}'`))
+    const preload = hero.split(`ReactDOM.preload(${name}, {`)[1]?.split('})')[0]
+    assert.ok(preload?.includes(`media: ${query}`))
+    assert.match(preload, /as: 'image'/)
+    assert.match(preload, /fetchPriority: 'high'/)
+  }
   assert.match(hero, /\? '\/hero-video-mobile-v2\.mp4'/)
   assert.match(hero, /: '\/hero-adventure-desktop-1080-control-v1\.mp4'/)
   assert.match(hero, /src=\{videoSrc \?\? undefined\}/)
@@ -158,7 +177,8 @@ test('Hero ships device-sized silent media with a poster and visible initial hea
   assert.doesNotMatch(hero, /initial=\{\{ opacity: 0, y: 20 \}\}[\s\S]{0,160}hero\.titleLine/)
   assert.match(config, /max-age=31536000, immutable/)
   assert.match(config, /hero-poster-v3\.webp/)
-  for (const asset of ['hero-adventure-desktop-1080-control-v1.mp4', 'hero-adventure-desktop-1080-balanced-v1.mp4',
+  for (const asset of ['hero-adventure-poster-1080-balanced-v1.webp',
+    'hero-adventure-desktop-1080-control-v1.mp4', 'hero-adventure-desktop-1080-balanced-v1.mp4',
     'hero-video-mobile-v2.mp4', 'hero-video-desktop-v2.mp4', 'hero-poster-v3.webp',
     'hero-video-mobile-v1.mp4', 'hero-video-desktop-v1.mp4', 'hero-poster-v2.webp']) {
     assert.ok(config.includes(`'/${asset}'`), `Missing immutable cache entry for ${asset}`)

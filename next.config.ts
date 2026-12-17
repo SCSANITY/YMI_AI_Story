@@ -75,6 +75,7 @@ const nextConfig: NextConfig = {
         '/hero-adventure-desktop-1080-control-v1.mp4',
         '/hero-adventure-desktop-1080-balanced-v1.mp4',
         '/hero-poster-v3.webp',
+        '/hero-adventure-poster-1080-balanced-v1.webp',
       ].map((source) => ({
         source,
         headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],

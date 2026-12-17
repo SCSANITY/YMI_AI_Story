@@ -78,8 +78,20 @@ const HERO_FACTS: ReadonlyArray<{
 
 // ── Hero ──────────────────────────────────────────────────────────────────────
 
+const HERO_FRAME = 'absolute inset-x-0 top-[calc(4rem+var(--launch-banner-h,0px))] aspect-video w-full md:inset-0 md:h-full'
+const MOBILE_QUERY = '(max-width: 767px)'
+const MOBILE_POSTER = '/hero-poster-v3.webp'
+const DESKTOP_POSTER = '/hero-adventure-poster-1080-balanced-v1.webp'
+
 export const Hero: React.FC = () => {
-  ReactDOM.preload('/hero-poster-v3.webp', {
+  ReactDOM.preload(MOBILE_POSTER, {
+    media: MOBILE_QUERY,
+    as: 'image',
+    fetchPriority: 'high',
+    type: 'image/webp',
+  })
+  ReactDOM.preload(DESKTOP_POSTER, {
+    media: `not all and ${MOBILE_QUERY}`,
     as: 'image',
     fetchPriority: 'high',
     type: 'image/webp',
@@ -88,12 +100,13 @@ export const Hero: React.FC = () => {
   const { t } = useI18n()
   const router = useRouter()
   const prefersReducedMotion = useReducedMotion()
+  const [playing, setPlaying] = useState(false)
   const [videoSrc, setVideoSrc] = useState<string | null>(null)
   const [floatFacts, setFloatFacts] = useState(false)
 
   useEffect(() => {
     let active = true
-    const mobileQuery = window.matchMedia('(max-width: 767px)')
+    const mobileQuery = window.matchMedia(MOBILE_QUERY)
     const updateFactMotion = () => {
       if (active) setFloatFacts(!mobileQuery.matches && !prefersReducedMotion)
     }
@@ -101,9 +114,10 @@ export const Hero: React.FC = () => {
     queueMicrotask(() => {
       if (!active) return
       updateFactMotion()
+      if (prefersReducedMotion) setPlaying(false)
       setVideoSrc(prefersReducedMotion
         ? null
-        : window.matchMedia('(max-width: 767px)').matches
+        : mobileQuery.matches
           ? '/hero-video-mobile-v2.mp4'
           : '/hero-adventure-desktop-1080-control-v1.mp4')
     })
@@ -131,11 +145,23 @@ export const Hero: React.FC = () => {
             loop
             playsInline
             preload={videoSrc ? 'auto' : 'none'}
-            poster="/hero-poster-v3.webp"
+            onPlaying={() => setPlaying(true)}
+            onError={() => setPlaying(false)}
             src={videoSrc ?? undefined}
             aria-hidden="true"
-            className="absolute inset-x-0 top-[calc(4rem+var(--launch-banner-h,0px))] aspect-video w-full bg-[#f4d5bd] object-cover md:inset-0 md:h-full md:bg-[#f7e2d0]"
+            className={`${HERO_FRAME} bg-[#f4d5bd] object-cover md:bg-[#f7e2d0]`}
           />
+          {/* Keep the responsive poster visible until playback, including static mode. */}
+          {!playing && (
+            <div
+              aria-hidden="true"
+              className={`${HERO_FRAME} bg-cover bg-center ${styles.heroPoster}`}
+              style={{
+                '--poster-mobile': `url("${MOBILE_POSTER}")`,
+                '--poster-desktop': `url("${DESKTOP_POSTER}")`,
+              } as React.CSSProperties}
+            />
+          )}
           <div aria-hidden="true" className={`pointer-events-none absolute inset-x-0 top-[calc(4rem+var(--launch-banner-h,0px))] h-4 md:hidden ${styles.mobileVideoTop}`} />
         </div>
 

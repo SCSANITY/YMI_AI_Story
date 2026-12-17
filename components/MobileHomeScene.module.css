@@ -1,5 +1,13 @@
+.heroPoster {
+  background-image: var(--poster-desktop);
+}
+
 /* Home-only phone material; desktop and other route shells keep their owners. */
 @media (max-width: 767px) {
+  .heroPoster {
+    background-image: var(--poster-mobile);
+  }
+
   .mobileHero {
     --hero-paper: #ffe9d2;
     background:
