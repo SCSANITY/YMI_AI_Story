@@ -72,6 +72,7 @@ const nextConfig: NextConfig = {
         '/hero-poster-v2.webp',
         '/hero-video-mobile-v2.mp4',
         '/hero-video-desktop-v2.mp4',
+        '/hero-adventure-desktop-1080-balanced-v1.mp4',
         '/hero-poster-v3.webp',
       ].map((source) => ({
         source,
