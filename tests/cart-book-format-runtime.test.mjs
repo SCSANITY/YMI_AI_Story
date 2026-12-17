@@ -71,6 +71,42 @@ test('format PATCH reads the direct order FK before saving, even with other orde
   assert.equal(calls[0].p_item_id,item)
 })
 
+test('shared work and other database locks do not claim a payment problem',async()=>{
+  for(const count of [2,1]){
+    const {h,change,line,state,creation}=harness()
+    const rows=Array.from({length:count},()=>({order_id:'o',orders:{order_status:'unpaid'}}))
+    const db={from:()=>({select:()=>({eq:()=>({data:rows})})})}
+    h.mocks['@/lib/purchase-state'].loadCartFormatLockState=loadUi('src/lib/purchase-state.ts',{
+      '@/lib/supabaseAdmin':{supabaseAdmin:db},'server-only':{},
+    }).loadCartFormatLockState
+    h.mocks['@/lib/supabaseAdmin'].supabaseAdmin.rpc=async()=>({data:{state:'locked'}})
+    const response=await change()
+    const result=await response.json()
+    assert.equal(response.status,409)
+    assert.equal(result.code,count===2?'cart_format_shared':'cart_format_locked')
+    assert.equal(result.error.includes('more than one item'),count===2)
+    assert.doesNotMatch(result.error,/payment/i)
+    assert.equal(result.confirmation,undefined)
+    assert.equal(state.closed,0)
+    assert.equal(line.quantity,2)
+    assert.equal(line.package_type,'basic')
+    assert.equal(creation.customize_snapshot.bookType,'basic')
+  }
+})
+
+test('Preview without an item id also explains a shared creation',async()=>{
+  const {h,change}=harness()
+  const rows=[{order_id:null,status:'cart'},{order_id:null,status:'cart'}]
+  const db={from:()=>({select:()=>({eq:()=>({data:rows})})})}
+  h.mocks['@/lib/purchase-state'].loadCreationPhotoLockState=loadUi('src/lib/purchase-state.ts',{
+    '@/lib/supabaseAdmin':{supabaseAdmin:db},'server-only':{},
+  }).loadCreationPhotoLockState
+  h.mocks['@/lib/supabaseAdmin'].supabaseAdmin.rpc=async()=>({data:{state:'locked'}})
+  const response=await change({cart_item_id:undefined})
+  assert.equal(response.status,409)
+  assert.equal((await response.json()).code,'cart_format_shared')
+})
+
 test('owned switch ignores submitted money, quantity change and checkout keep the edition',async()=>{
   const {h,calls,change,request,line}=harness()
   const res=await change()
@@ -130,7 +166,11 @@ test('paid, unknown or unverifiable expiry never grants a format write',async()=
   state.session='synthetic'
   const {confirmation}=await (await change()).json()
   state.payment='paid'
-  assert.equal((await change({confirmation})).status,409)
+  const response=await change({confirmation})
+  const refused=await response.json()
+  assert.equal(refused.code,'cart_format_locked')
+  assert.match(refused.error,/payment/i)
+  assert.equal(response.status,409)
   assert.equal(state.closed,0)
   state.payment='unpaid'
   sessions.expire=async id=>({id,status:'open',payment_status:'unpaid'})

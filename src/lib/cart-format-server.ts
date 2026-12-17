@@ -11,6 +11,7 @@ type Change = {
   creationId: string
   previewId: string
   itemId: string | null
+  hasMultipleCartLines: boolean
   expected: PurchasePackageType
   price: BookPackagePrice
   confirmation?: string
@@ -52,7 +53,13 @@ export async function switchCartFormat(change: Change) {
       if (closed.id !== sessionId || closed.status !== 'expired' || closed.payment_status !== 'unpaid') return locked()
       result = await save(sessionId)
     }
-    if (result?.state === 'locked') return locked()
+    // The RPC also protects shared creations and ineligible orders. Only
+    // the provider session checks above can identify a payment problem.
+    if (result?.state === 'locked') {
+      return change.hasMultipleCartLines
+        ? fail('cart_format_shared', 'This book is linked to more than one item. Please contact us to change its format.')
+        : fail('cart_format_locked', 'This book’s format can’t be changed right now. Please review your cart or contact us for help.')
+    }
     if (result?.state !== 'saved' || !result.cartItemId) return conflict()
     return Response.json({
       ok: true, cartItemId: result.cartItemId, packageType: price.packageType,

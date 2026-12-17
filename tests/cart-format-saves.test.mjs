@@ -145,6 +145,20 @@ test('an older failure reconciles before the newest write and identity disposal 
   assert.equal(commits.length,1);assert.equal(calls[1].init.signal.aborted,true)
 })
 
+test('a shared-work refusal keeps the previous choice and the specific message',async()=>{
+  const {a,calls,saves}=harness()
+  const error='This book is linked to more than one item.'
+  saves.choose(a,'digital')
+  const saved=saves.flush([a])
+  calls[0].respond({code:'cart_format_shared',error},409)
+  assert.equal(await saved,false)
+  assert.equal(saves.issue(a.id).message,error)
+  assert.equal(saves.display(a).personalization.bookType,'basic')
+  assert.equal(saves.display(a).priceAtPurchase,49)
+  assert.equal(saves.display(a).quantity,2)
+  assert.equal(calls.length,1)
+})
+
 test('one embedded lock read handles cart-only, unpaid, paid and missing order relations',async()=>{
   for(const [rows,expected] of [[[],false],[[{order_id:null,orders:null}],'unpurchased'],
     [[{order_id:'o',orders:{order_status:'unpaid'}}],'unpurchased'],

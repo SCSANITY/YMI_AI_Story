@@ -36,6 +36,7 @@ export type PurchaseSummary = {
 type CreationPhotoLockState = {
   purchaseState: PurchaseState
   hasCartAttachment: boolean
+  hasMultipleCartLines: boolean
 }
 
 type CartPurchaseRow = {
@@ -107,7 +108,7 @@ export async function loadCartFormatLockState(creationId: string): Promise<Creat
     if (!order?.order_status) throw new Error('Missing linked order state')
     return [order]
   })
-  return {purchaseState: classifyPurchaseState(orders), hasCartAttachment: rows.length > 0}
+  return {purchaseState: classifyPurchaseState(orders), hasCartAttachment: rows.length > 0, hasMultipleCartLines: rows.length > 1}
 }
 
 export async function loadCreationPhotoLockState(
@@ -135,6 +136,7 @@ export async function loadCreationPhotoLockState(
     return {
       purchaseState: 'unpurchased',
       hasCartAttachment: rows.length > 0,
+      hasMultipleCartLines: rows.length > 1,
     }
   }
 
@@ -149,6 +151,7 @@ export async function loadCreationPhotoLockState(
 
   return {
     purchaseState: classifyPurchaseState(orders ?? []),
+    hasMultipleCartLines: rows.length > 1,
     // Add-to-Cart is the commit boundary for photo selection, including draft cart rows.
     hasCartAttachment: rows.length > 0,
   }

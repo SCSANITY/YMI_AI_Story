@@ -313,6 +313,7 @@ async function saveConfiguration(
     }
     const { switchCartFormat } = await import('@/lib/cart-format-server')
     return switchCartFormat({
+      hasMultipleCartLines: lockState.hasMultipleCartLines,
       ownerType: filter.owner_type, ownerId: filter.value, creationId, previewId: expectedPreviewJobId,
       expected, itemId, price, confirmation: typeof body.confirmation === 'string' ? body.confirmation : undefined,
     })
