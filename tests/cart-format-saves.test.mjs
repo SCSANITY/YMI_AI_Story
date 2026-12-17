@@ -192,3 +192,34 @@ test('dedication lookup membership remains stable until a format is confirmed',a
   calls[0].respond();await pending
   assert.equal(saves.initialFormat(commits[0]),'digital')
 })
+
+test('early Checkout changes coalesce behind one order and serialize by its confirmed id', async () => {
+  const {saves,a,b,calls,commits}=harness()
+  let bind
+  const checkout={order:new Promise(resolve=>{bind=resolve}),current:()=>true}
+  const first=saves.choose(a,'digital',checkout)
+  assert.equal(saves.display(a).priceAtPurchase,19)
+  assert.equal(saves.choose(a,'supreme',checkout),first)
+  saves.choose(b,'digital',checkout)
+  const ready=saves.flush([a,b])
+  await turn()
+  assert.equal(calls.length,0)
+  bind('new-order');await turn()
+  assert.deepEqual(calls.map(c=>c.body.package_type),['supreme'])
+  calls[0].respond();await turn()
+  assert.equal(calls.length,2)
+  calls[1].respond()
+  assert.equal(await ready,true)
+  assert.deepEqual(commits.map(row=>row.orderId),['new-order','new-order'])
+})
+
+test('Checkout with a failed, superseded or mismatched binding never patches a book', async () => {
+  for(const [order,current] of [[null,true],['order',false],['different',true]]){
+    const {saves,a,calls}=harness(true)
+    const saved=saves.choose(a,'digital',{order:Promise.resolve(order),current:()=>current})
+    assert.equal(await saves.flush([a]),false)
+    assert.equal(await saved,false)
+    assert.equal(calls.length,0)
+    assert.equal(saves.display(a).priceAtPurchase,49)
+  }
+})

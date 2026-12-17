@@ -11,6 +11,11 @@ type Effects = {
   commit: (item: CartItem) => void
   changed: () => void
 }
+// A Checkout click may arrive while /orders/start is binding the original rows.
+type CheckoutBinding = {
+  order: string | Promise<string | null>
+  current: () => boolean
+}
 type Change = {
   base: CartItem
   target: Format
@@ -18,6 +23,7 @@ type Change = {
   initialFormat: Format
   delay: LatestFormat
   ready: boolean
+  binding?: CheckoutBinding
   saving: boolean
   done: Promise<boolean>
   resolve: (ok: boolean) => void
@@ -80,7 +86,7 @@ export class CartFormatSaves {
     return applyCartFormat(item, task.target, task.quote.effectivePriceUsd)
   }
 
-  choose(item: CartItem, target: Format) {
+  choose(item: CartItem, target: Format, checkout?: CheckoutBinding) {
     if (this.closed || this.confirming || this.issue(item.id)?.reload) return
     let task = this.pending.get(item.id)
     const base = task?.base ?? item
@@ -94,6 +100,10 @@ export class CartFormatSaves {
       const done = new Promise<boolean>(ok => { resolve = ok })
       task = {base, target, initialFormat: typeOf(base)!, quote: price, delay: new LatestFormat(), ready:false, saving:false, done, resolve}
       this.pending.set(item.id, task)
+      if (checkout) {
+        task.binding = checkout
+        void this.bindOrder(task, checkout)
+      }
     }
     task.target = target
     task.quote = price
@@ -101,19 +111,32 @@ export class CartFormatSaves {
     task.delay.cancel()
     if (!task.saving && target === typeOf(task.base)) {
       this.finish(task, true)
-      return
+      return task.done
     }
     task.delay.schedule(() => {
       task.ready = true
       this.pump()
     })
     this.effects.changed()
+    return task.done
+  }
+
+  private async bindOrder(task: Change, checkout: CheckoutBinding) {
+    const id = await Promise.resolve(checkout.order).catch(() => null)
+    if (this.pending.get(task.base.id) !== task) return
+    if (!id || !checkout.current() || (task.base.orderId && task.base.orderId !== id)) {
+      this.finish(task, false, {message:'Could not confirm the order for this book. Review your cart before continuing.', reload:true})
+      return
+    }
+    task.base = { ...task.base, orderId:id }
+    task.binding = undefined
+    this.pump()
   }
 
   async flush(items: CartItem[]) {
     if (this.closed) return false
     const groups = new Set(items.map(group))
-    const tasks = [...this.pending.values()].filter(t => groups.has(group(t.base)))
+    const tasks = [...this.pending.values()].filter(t => groups.has(group(t.base)) || items.some(item => item.id === t.base.id))
     if (items.some(x => this.issues.has(x.id))) return false
     for (const task of tasks) task.delay.flush()
     const results = await Promise.all(tasks.map(t => t.done))
@@ -133,7 +156,7 @@ export class CartFormatSaves {
     if (this.closed) return
     for (const task of this.pending.values()) {
       const key = group(task.base)
-      if (!task.ready || task.saving || this.active.has(key)) continue
+      if (task.binding || !task.ready || task.saving || this.active.has(key)) continue
       this.active.add(key)
       task.ready = false
       task.saving = true

@@ -3,6 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, LoaderCircle, ShoppingCart, X } from 'lucide-react';
+import { CartFormat } from '@/components/cart/CartFormat';
+import type { PurchasePackageType } from '@/lib/purchase-configuration';
+import css from './CheckoutBookList.module.css';
 import { CheckoutBookList } from './CheckoutBookList';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Button } from '@/components/Button';
@@ -17,6 +20,9 @@ import { cartItemUnitPrice, hasCartItemPrice, CART_PRICE_LOAD_ERROR } from '@/li
 type CoverStatus = 'ready' | 'pending' | 'unavailable';
 
 type CheckoutItemsSectionProps = {
+  onFormat?: (item: CartItem, target: PurchasePackageType) => void;
+  formatSaving?: (id: string) => boolean;
+  formatDisabled?: boolean;
   bookTools?: HTMLElement | null;
   giftItemId?: string;
   originalEdition?: boolean;
@@ -33,6 +39,7 @@ type CheckoutItemsSectionProps = {
 };
 
 export function CheckoutItemsSection({
+  onFormat, formatSaving, formatDisabled,
   bookTools,
   giftItemId,
   originalPdf = false,
@@ -299,10 +306,16 @@ export function CheckoutItemsSection({
                               {formatCurrencyAmount(cartItemUnitPrice(item) * (item.quantity ?? 1), selectedCurrency)}
                             </span>
                           </div>
-                          <p className="mt-1 break-words text-xs text-slate-600">
+                          {onFormat && !originalEdition && item.creationId && item.personalization?.previewJobId && item.book.packagePricing ? (
+                            <div className={css.format}>
+                              <CartFormat item={item} currency={selectedCurrency}
+                                busy={!!formatSaving?.(item.id)} disabled={busy || !!formatDisabled} onChange={onFormat} />
+                              <span>{item.personalization?.language || t('language.en')}</span>
+                            </div>
+                          ) : <p className="mt-1 break-words text-xs text-slate-600">
                             {t(originalPdf ? 'checkout.originalPdf' : item.personalization?.bookType === 'digital' ? 'checkout.personalizedPdf' : isSignatureVoicePackage(item.personalization?.bookType) ? 'product.voiceEdition' : 'product.hardcover')}
                             {' · '}{item.personalization?.language || t('language.en')}
-                          </p>
+                          </p>}
                           {item.id === giftItemId && <p className="mt-1 text-xs font-medium text-amber-800">Gift card applied to one copy</p>}
                           {!originalEdition && <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
                             <div className="inline-flex w-fit items-center rounded-lg border border-amber-100">

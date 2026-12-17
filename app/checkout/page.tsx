@@ -9,6 +9,7 @@ import { cartItemUnitPrice, hasCartItemPrice, CART_PRICE_LOAD_ERROR } from '@/li
 import { AddressFormSection } from './AddressFormSection';
 import { CheckoutContactSection } from './CheckoutContactSection';
 import { useRemovalConfirmation } from '@/components/cart/BookRemoval';
+import type { PurchasePackageType } from '@/lib/purchase-configuration';
 import { createCheckoutReturns } from '@/lib/checkout-returns';
 import { requestBookRemoval } from '@/lib/book-removal';
 import { CheckoutItemsSection } from './CheckoutItemsSection';
@@ -117,8 +118,14 @@ function CheckoutPageContent() {
   const [returnError, setReturnError] = useState('');
   const [continuation, setContinuation] = useState<{ selection: string; estimate: string; visit: number; orderId: string | null } | null>(null);
   const stopContinuation = useCallback(() => setContinuation(null), []);
-  const items = useMemo(() => returnIds.length
+  // Only edits initiated here may be projected. History/Cart entry still waits
+  // for any previous visit's writes before restoring or binding the order.
+  const [formatEdits, setFormatEdits] = useState<ReadonlySet<string>>(() => new Set());
+  const changingFormat = formatEdits.size > 0;
+  const selectedItems = useMemo(() => returnIds.length
     ? checkoutItems.filter(row => !returnIds.includes(row.id)) : checkoutItems, [checkoutItems, returnIds]);
+  const items = changingFormat ? selectedItems.map(row =>
+    formatEdits.has(row.id) ? cartFormats.display(row) : row) : selectedItems;
   const remainingCartItems = returning ? [] : cart.filter(item => !checkoutItems.some(current => current.id === item.id));
   const isMultiOrderCheckout = items.length > 1;
   const priceLoadError = checkoutLoadError || (items.some(item => !hasCartItemPrice(item)) ? CART_PRICE_LOAD_ERROR : null);
@@ -180,7 +187,12 @@ function CheckoutPageContent() {
     pendingQuantities.current += 1;
     setIsUpdatingQuantity(true);
     quantityQueue.current = quantityQueue.current.then(async () => {
-      const saved = await updateCheckoutQuantity(itemId, quantity);
+      // The quantity PATCH checks the *saved* edition, not the closure from
+      // before the format change. Do not race that write or retry stale rows.
+      if (changingFormat && !await cartFormats.flush(checkoutItems)) return;
+      const saved = changingFormat
+        ? await updateCheckoutQuantity(itemId, quantity, items.find(row => row.id === itemId)?.personalization?.bookType)
+        : await updateCheckoutQuantity(itemId, quantity);
       if (saved === false) {
         setFormError(t('checkout.quantitySaveError'));
       }
@@ -191,7 +203,7 @@ function CheckoutPageContent() {
         setIsUpdatingQuantity(false);
       }
     });
-  }, [guardMergeHealthy, t, updateCheckoutQuantity, stopContinuation]);
+  }, [guardMergeHealthy, t, updateCheckoutQuantity, stopContinuation, cartFormats, changingFormat, checkoutItems, items]);
 
   // Focus/visibility return heals a deferred merge once the Stripe session has
   // settled; manual banner Retry, payment-inline retry and these listeners all
@@ -350,6 +362,7 @@ function CheckoutPageContent() {
   const endVisit = useCallback(() => {
     checkoutVisit.current += 1;
     ownSelections.current = [];
+    setFormatEdits(new Set());
     checkoutInitRef.current = null;
     stopContinuation();
     if (isPlacingOrderRef.current) {
@@ -396,7 +409,7 @@ function CheckoutPageContent() {
   // relevant order before restoring, quoting, or creating its checkout.
   const waitingLine = [...items, ...cart].find(line =>
     (items.includes(line) || selectedIdsFromQuery.includes(line.id) ||
-      (queryOrderId && line.orderId === queryOrderId)) && cartFormats.blocked(line.id));
+      (queryOrderId && line.orderId === queryOrderId)) && !formatEdits.has(line.id) && cartFormats.blocked(line.id));
   const formatError = waitingLine && cartFormats.issue(waitingLine.id)?.message;
   const waitingForFormat = !!waitingLine;
   const checkoutStateReady = !waitingForFormat && !isOrderRestoring && !orderRestoreError && !closedOrderState;
@@ -459,7 +472,7 @@ function CheckoutPageContent() {
 
   const paymentBusy = isPlacingOrder || isApplyingDiscount || isUpdatingItems || isUpdatingQuantity;
   let discountBlockMessage = '';
-  if (!orderId || !checkoutStateReady || paymentBusy || returning || continuation) discountBlockMessage = t('checkout.orderNotReadyError');
+  if (!orderId || !checkoutStateReady || paymentBusy || returning || changingFormat || continuation) discountBlockMessage = t('checkout.orderNotReadyError');
   else if (contactIssue) discountBlockMessage = t('checkout.emailInvalidError');
   else if (!canUseShippingQuote) {
     if (shippingQuote.status === 'loading') discountBlockMessage = t('checkout.discountShippingLoading');
@@ -474,7 +487,7 @@ function CheckoutPageContent() {
 
   const quoteRequest = useMemo(() => {
     if (!checkoutStateReady || !isCheckoutDraftHydrated || !isCheckoutPriceReady || !orderId ||
-      !canUseShippingQuote || returning || isApplyingDiscount || isUpdatingQuantity || isUpdatingItems || customerMergeFailed || invalidField) return null;
+      !canUseShippingQuote || returning || changingFormat || isApplyingDiscount || isUpdatingQuantity || isUpdatingItems || customerMergeFailed || invalidField) return null;
     return {
       orderId,
       email: checkoutContactEmail,
@@ -484,7 +497,7 @@ function CheckoutPageContent() {
       shippingAddress: digitalOnly ? undefined : shippingAddressPayload,
       shippingMethod: selectedShippingOption?.methodCode,
     };
-  }, [checkoutStateReady, isCheckoutDraftHydrated, isCheckoutPriceReady, returning, orderId, canUseShippingQuote, isApplyingDiscount, isUpdatingQuantity, isUpdatingItems, invalidField,
+  }, [checkoutStateReady, isCheckoutDraftHydrated, isCheckoutPriceReady, returning, changingFormat, orderId, canUseShippingQuote, isApplyingDiscount, isUpdatingQuantity, isUpdatingItems, invalidField,
     customerMergeFailed, checkoutContactEmail, sessionUser?.customerId, selectedCurrency,
     expectedBooks, digitalOnly, shippingAddressPayload, selectedShippingOption?.methodCode]);
   const quoteKey = quoteRequest
@@ -520,6 +533,7 @@ function CheckoutPageContent() {
         if (response.ok && data?.quote?.currency === quoteRequest.currency && Number.isSafeInteger(data.quote.totalMinor)) {
           setQuoteState({ key: quoteKey, quote: data.quote });
         } else {
+          if (data?.code === 'checkout_offer_unavailable') setIsPaymentOffersOpen(true);
           setQuoteState({ key: quoteKey, error: data?.code === 'checkout_offer_unavailable' ? 'offer' : 'unavailable' });
         }
       }).catch(() => {
@@ -554,7 +568,9 @@ function CheckoutPageContent() {
     id: item.id, quantity: item.quantity ?? 1, unitPriceUsd: cartItemUnitPrice(item),
     bookFormat: item.personalization?.bookType,
   })), bookGift);
-  const discountTotalUsd = paymentQuote?.productDiscountUsd ?? giftAllocation?.savingsUsd ?? (returning ? 0 : Math.min(total, Math.max(0, discountAmountUsd)));
+  const discardPriorSavings = returning || changingFormat || rechecking || visibleQuote?.error === 'offer';
+  const discountTotalUsd = paymentQuote?.productDiscountUsd ?? giftAllocation?.savingsUsd ??
+    (discardPriorSavings ? 0 : Math.min(total, Math.max(0, discountAmountUsd)));
 
   const multiBookDiscountUsd = useMemo(
     () => paymentQuote?.multiBookDiscountUsd ?? (excludesMultiBook ? 0 : capMultiBookOfferToHeadroom(
@@ -580,8 +596,8 @@ function CheckoutPageContent() {
     [discountTotalUsd, selectedCurrency]
   );
   const shippingDiscountTotalUsd = useMemo(
-    () => paymentQuote?.shippingDiscountUsd ?? (returning ? 0 : Math.min(shippingAmountUsd, Math.max(0, shippingDiscountAmountUsd))),
-    [shippingAmountUsd, shippingDiscountAmountUsd, paymentQuote, returning]
+    () => paymentQuote?.shippingDiscountUsd ?? (discardPriorSavings ? 0 : Math.min(shippingAmountUsd, Math.max(0, shippingDiscountAmountUsd))),
+    [shippingAmountUsd, shippingDiscountAmountUsd, paymentQuote, discardPriorSavings]
   );
   const netShippingAmountUsd = useMemo(
     () => Math.max(0, displayedShippingAmountUsd - shippingDiscountTotalUsd),
@@ -1063,7 +1079,7 @@ function CheckoutPageContent() {
 
   const clearAppliedDiscount = useCallback(async (stackingGroup?: 'product_discount' | 'shipping_discount') => {
     if (!guardMergeHealthy()) return false;
-    if (!checkoutStateReady || isApplyingDiscount || returning || continuation || !orderId) return false;
+    if (!checkoutStateReady || isApplyingDiscount || returning || changingFormat || continuation || !orderId) return false;
     setDiscountError('');
     setIsApplyingDiscount(true);
     try {
@@ -1087,7 +1103,7 @@ function CheckoutPageContent() {
     } finally {
       setIsApplyingDiscount(false);
     }
-  }, [applyDiscountSummary, checkoutStateReady, isApplyingDiscount, returning, continuation, orderId, t, guardMergeHealthy]);
+  }, [applyDiscountSummary, checkoutStateReady, isApplyingDiscount, returning, changingFormat, continuation, orderId, t, guardMergeHealthy]);
 
   useEffect(() => {
     if (discountError || appliedDiscountCode || selectedRewardVoucherId || appliedProductDiscountInstrumentId || appliedShippingDiscountInstrumentId) {
@@ -1193,9 +1209,9 @@ function CheckoutPageContent() {
     }
   };
 
-  const checkingTotal = rechecking && !visibleQuote && (returning || Boolean(quoteRequest));
+  const checkingTotal = rechecking && !visibleQuote && (returning || changingFormat || Boolean(quoteRequest));
   const canContinue = checkingTotal && checkoutStateReady && isCheckoutDraftHydrated && isCheckoutPriceReady &&
-    (Boolean(orderId) || returning) && canUseShippingQuote && !invalidField && !customerMergeFailed && !paymentBusy && stripeCheckoutEnabled;
+    (Boolean(orderId) || returning || changingFormat) && canUseShippingQuote && !invalidField && !customerMergeFailed && !paymentBusy && stripeCheckoutEnabled;
   // Exclude quoteRevision and the URL cleanup performed by commitRemoval. No other
   // change to the shopper, delivery details or line selection can inherit a click.
   const selection = JSON.stringify([restoreKey, sessionUser?.customerId, isAuthResolved, checkoutContactEmail,
@@ -1207,7 +1223,7 @@ function CheckoutPageContent() {
   ]);
 
   const handlePlaceOrder = () => {
-    if (items.some(item => cartFormats.blocked(item.id))) return;
+    if (items.some(item => cartFormats.blocked(item.id) && !formatEdits.has(item.id))) return;
     if (!checkoutStateReady || isApplyingDiscount || pendingQuantities.current || updatingItemsRef.current || isPlacingOrderRef.current || isPlacingOrder) return;
 
     if (customerMergeFailed) {
@@ -1238,9 +1254,10 @@ function CheckoutPageContent() {
     if (canContinue) {
       setContinuation({ selection, estimate: amounts, orderId, visit: checkoutVisit.current });
       void returns.current?.flush();
+      if (changingFormat) void cartFormats.flush(checkoutItems);
       return;
     }
-    if (returns.current || addressIssue || !paymentQuote || quoteKeyRef.current !== quoteKey) return;
+    if (changingFormat || returns.current || addressIssue || !paymentQuote || quoteKeyRef.current !== quoteKey) return;
 
     const effectiveIdentityMode: 'guest' | 'auth' = sessionUser?.email ? 'auth' : 'guest';
 
@@ -1358,6 +1375,50 @@ function CheckoutPageContent() {
     window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
   }, []);
 
+  const handleFormatChange = (item: typeof items[number], target: PurchasePackageType) => {
+    if (!guardMergeHealthy() || !checkoutStateReady || originalEdition || !isAuthResolved ||
+        isApplyingDiscount || isPlacingOrderRef.current || updatingItemsRef.current ||
+        pendingQuantities.current || returns.current || leavingCheckout.current) return;
+    const base = checkoutItems.find(row => row.id === item.id && row.creationId === item.creationId);
+    if (!base) return;
+    const visit = checkoutVisit.current;
+    const current = () => visit === checkoutVisit.current;
+    const saved = cartFormats.choose(base, target, { order: orderId ?? initializeCheckout(), current });
+    if (!saved) return;
+
+    stopContinuation();
+    pendingPaymentAfterMergeRef.current = false;
+    setFormError('');
+    setReturnError('');
+    setDiscountError('');
+    setRechecking(true);
+    setFormatEdits(ids => new Set(ids).add(item.id));
+    // A format change retains the instruments, never the old savings.
+    // Only the new server quote can confirm a coupon or shipping discount.
+    setDiscountAmountUsd(0);
+    setShippingDiscountAmountUsd(0);
+    if (formatEdits.has(item.id)) return; // All picks for a line share one completion.
+    void saved.then(ok => {
+      if (!current()) return;
+      if (!ok) {
+        stopContinuation();
+        const issue = cartFormats.issue(item.id);
+        if (issue && !issue.reload) {
+          setFormError(issue.message);
+          setReturnError(issue.message);
+          cartFormats.dismiss(item.id);
+        }
+      }
+      expediteQuote.current = true;
+      setQuoteRevision(revision => revision + 1);
+      setFormatEdits(ids => {
+        const next = new Set(ids);
+        next.delete(item.id);
+        return next;
+      });
+    });
+  };
+
   const commitRemoval = useCallback((ids: string[], action: 'return' | 'remove', saved = ids) => {
     if (!ids.length) return;
     const remaining = checkoutItems.filter(item => !saved.includes(item.id));
@@ -1389,7 +1450,7 @@ function CheckoutPageContent() {
 
   const handleRemoveCheckoutItem = useCallback(async (itemId: string, action: 'return' | 'remove' = 'return') => {
     const removedItem = items.find(item => item.id === itemId);
-    if (!removedItem || !checkoutStateReady || isApplyingDiscount || (action === 'remove' && !orderId)) return false;
+    if (!removedItem || (changingFormat && action === 'remove') || !checkoutStateReady || isApplyingDiscount || (action === 'remove' && !orderId)) return false;
     if (!guardMergeHealthy() || updatingItemsRef.current || pendingQuantities.current || isPlacingOrderRef.current) return false;
     if (returns.current && (action === 'remove' || returns.current.has(itemId))) return false;
     const visit = checkoutVisit.current;
@@ -1403,7 +1464,11 @@ function CheckoutPageContent() {
       if (!returns.current) {
         returns.current = createCheckoutReturns(
           orderId ?? initializeCheckout(),
-          (ids, confirmedOrder) => requestBookRemoval('return', ids, confirmedOrder, customerId, () => confirmRemoval('return', ids.length), current),
+          async (ids, confirmedOrder) => {
+            if (changingFormat && !await cartFormats.flush(checkoutItems)) return {status: 'cancelled'};
+            if (!current()) return {status: 'cancelled'};
+            return requestBookRemoval('return', ids, confirmedOrder, customerId, () => confirmRemoval('return', ids.length), current);
+          },
           setReturnIds,
           (batch, saved) => commitRemoval(batch, 'return', saved),
           result => {
@@ -1450,7 +1515,7 @@ function CheckoutPageContent() {
       setIsUpdatingItems(false);
     }
   }, [items, orderId, commitRemoval, t, sessionUser?.customerId, guardMergeHealthy,
-    confirmRemoval, checkoutStateReady, isApplyingDiscount, initializeCheckout, stopContinuation]);
+    confirmRemoval, checkoutStateReady, isApplyingDiscount, initializeCheckout, stopContinuation, changingFormat, cartFormats, checkoutItems]);
 
   useLayoutEffect(() => registerCheckoutRemoval(id => {
     if (checkoutItems.some(item => item.id === id)) return handleRemoveCheckoutItem(id, 'remove');
@@ -1473,7 +1538,7 @@ function CheckoutPageContent() {
     try {
       // An addition is incremental even when the first order is still starting.
       // Wait for both prerequisites and never send it as a new Cart selection.
-      const [confirmed, boundOrder] = await Promise.all([cartFormats.flush(selected), orderId ?? initializeCheckout()]);
+      const [confirmed, boundOrder] = await Promise.all([cartFormats.flush(changingFormat ? [...checkoutItems, ...selected] : selected), orderId ?? initializeCheckout()]);
       if (visit !== checkoutVisit.current) return false;
       if (!confirmed || !boundOrder) {
         setFormError(t('checkout.addItemsError'));
@@ -1499,7 +1564,7 @@ function CheckoutPageContent() {
       setIsUpdatingItems(false);
     }
   }, [cartFormats, addToCheckout, removeFromCheckout, startCheckoutForItems, orderId, initializeCheckout,
-    checkoutItems, replaceSelection, t, guardMergeHealthy, stopContinuation]);
+    checkoutItems, changingFormat, replaceSelection, t, guardMergeHealthy, stopContinuation]);
 
   useEffect(() => {
     if (!checkoutStateReady || customerMergeFailed || !checkoutItems.length || checkoutStarted || leavingCheckout.current) return;
@@ -1666,6 +1731,9 @@ function CheckoutPageContent() {
               </div>
             ) : <CheckoutItemsSection
               bookTools={bookTools}
+              onFormat={handleFormatChange}
+              formatSaving={id => formatEdits.has(id)}
+              formatDisabled={paymentBusy || returning || !isAuthResolved || customerMergeFailed}
               giftItemId={giftAllocation?.selectedItemId}
               originalEdition={originalEdition}
               originalPdf={originalPdf}
@@ -1749,7 +1817,7 @@ function CheckoutPageContent() {
             formattedShippingDiscount={formattedShippingDiscount}
             discountSummaryLabel={discountSummaryLabel}
             currency={selectedCurrency}
-            quotedSubtotalUsd={paymentQuote?.subtotalUsd}
+            quotedSubtotalUsd={paymentQuote?.subtotalUsd ?? total}
             hasPhysicalBooks={!digitalOnly}
             appliedSavingsUsd={paymentQuote ? paymentQuote.productDiscountUsd + paymentQuote.shippingDiscountUsd : undefined}
             isApplyingDiscount={isApplyingDiscount}

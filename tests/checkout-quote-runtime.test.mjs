@@ -353,3 +353,24 @@ test('reapply can recover an unpaid expired hold but preserves open or processin
     }
   }
 })
+
+test('switching the final printed book to PDF cannot spend a physical-only instrument', async () => {
+  for (const shipping of [false, true]) {
+    const h = shippingHarness({ pdfOffers: 'Birthdayboy_story@17' })
+    h.tables.cart_items[0] = personalizedDigitalLine(h.tables.cart_items[0])
+    const slot = shipping ? 'shipping_discount' : 'product_discount'
+    const field = 'applied_' + slot + '_instrument_id'
+    h.order[field] = 'physical-only'
+    h.tables.discount_instruments.push({ instrument_id:'physical-only', code:'TEST', instrument_type:'promo_code',
+      discount_offers:{ name:'Test', effect_type:shipping ? 'free_shipping' : 'book_format_price',
+        effect_config:{scope:'one_book', voice_hkd:200, hkd_per_usd:7.8} } })
+    for (const response of [await h.paymentQuote('USD',null,null), await h.checkout('USD',null,null,1234)]) {
+      assert.equal(response.status,409)
+      const error = await response.json()
+      assert.equal(error.code,'checkout_offer_unavailable')
+      assert.equal(error.field,slot)
+    }
+    assert.equal(h.order[field], 'physical-only')
+    assert.equal(h.stripeCalls.length,0)
+  }
+})

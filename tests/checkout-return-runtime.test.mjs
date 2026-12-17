@@ -1489,3 +1489,50 @@ test('cold checkout waits for matching rows when the new URL arrives first',asyn
     h.runtime.unmount()
   }
 })
+
+test('Checkout edits a restored order without rehydrating stale formats or spending an invalid voucher', async () => {
+  const rows=returnRows(1)
+  const receipt=deferred()
+  const h=await slowReturns({rows,onQuote:body=>body.expectedBooks[0].format==='digital'
+    ? Response.json({code:'checkout_offer_unavailable'}, {status:409}) : confirmedPrice()})
+  const {context,runtime}=h
+  let pending=false
+  const project=row=>({...row,priceAtPurchase:19,personalization:{...row.personalization,bookType:'digital'}})
+  Object.assign(context.cartFormats,{
+    blocked:()=>pending,
+    choose(row,target,binding){
+      assert.equal(binding.order,'order-1')
+      assert.equal(target,'digital')
+      pending=true
+      return receipt.promise
+    },
+    display:project,
+    flush:()=>receipt.promise,
+  })
+  const initialReads=h.requests('orders/order-1').length
+  const quotes=h.requests('checkout/quote').length
+  h.node('items').props.onFormat(rows[0],'digital')
+  await runtime.flush()
+  assert.equal(h.node('items').props.items[0].priceAtPurchase,19)
+  assert.equal(h.node('summary').props.showShipping,false)
+  assert.equal(h.node('discount').props.discountTotalUsd,0)
+  assert.equal(h.node('discount').props.shippingDiscountTotalUsd,0)
+  assert.equal(h.node('discount').props.canApply,false)
+  assert.equal(h.node('payment').props.canPay,true)
+  h.pay()
+  await settleCheckout(h)
+  assert.equal(h.requests('checkout/quote').length,quotes)
+  assert.equal(h.requests('checkout/session').length,0)
+  context.checkoutItems=rows.map(project)
+  pending=false;receipt.resolve(true)
+  await settleCheckout(h)
+  assert.equal(h.requests('orders/order-1').length,initialReads)
+  assert.equal(h.requests('checkout/quote').at(-1).body.expectedBooks[0].format,'digital')
+  assert.equal(h.node('discount').props.offerUnavailable,true)
+  assert.equal(h.node('discount').props.appliedShippingCode,'SHIP3')
+  assert.equal(h.node('discount').props.appliedProductCode,'BOOK5')
+  assert.equal(h.node('discount').props.canApply,true)
+  assert.equal(h.node('payment').props.canPay,false)
+  assert.equal(h.requests('checkout/session').length,0)
+  runtime.unmount()
+})

@@ -298,7 +298,7 @@ function DiscountSectionComponent({
                       >
                         <option value="">{t('checkout.voucherSelectPlaceholder')}</option>
                         {rewardVouchers.map((voucher) => (
-                          <option key={voucher.instrumentId} value={voucher.instrumentId}>
+                          <option key={voucher.instrumentId} value={voucher.instrumentId} disabled={!candidates.includes(voucher)}>
                             {voucher.name}{voucher.label ? ` - ${voucher.label}` : ''}
                           </option>
                         ))}

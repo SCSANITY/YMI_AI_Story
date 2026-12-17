@@ -1172,9 +1172,9 @@ export const GlobalProvider: React.FC<{
     }
   }, [refreshCartFromDb, user?.customerId, cart, cartFormats]);
 
-  const updateCheckoutQuantity = useCallback((itemId: string, quantity: number) => {
+  const updateCheckoutQuantity = useCallback((itemId: string, quantity: number, format?: PersonalizationData['bookType']) => {
     if (cartFormats.busy(itemId)) return Promise.resolve(false);
-    const expectedFormat = checkoutItems.find(row => row.id === itemId)?.personalization?.bookType;
+    const expectedFormat = format ?? checkoutItems.find(row => row.id === itemId)?.personalization?.bookType;
     const safeQuantity = Number.isFinite(quantity) && quantity > 0 ? Math.floor(quantity) : 1;
     return fetch('/api/cart', {
       method: 'PATCH',

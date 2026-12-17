@@ -228,6 +228,12 @@ export async function prepareCheckoutQuote(request: Request, body: CheckoutInput
   const context = { order, orderId, email, discountEmail, customerId, shippingAddress, currency, filter, baseUrl, existingSession }
   const productSlot = order.applied_product_discount_instrument_id
     ? (await loadOrderDiscountSlots(order.applied_product_discount_instrument_id, null)).productDiscount : null
+  // Switching the last physical copy to PDF must never consume a book
+  // voucher for zero benefit, including when resuming an old checkout.
+  if (digitalOnly && productSlot?.bookPrice) {
+    throw new CheckoutQuoteError('Remove the book offer to continue with PDF only.', 409,
+      { code: 'checkout_offer_unavailable', field: 'product_discount' })
+  }
   const frozenTotal = existingSession?.amount_total
   if (
     existingSession?.status === 'open' && existingSession.url &&
