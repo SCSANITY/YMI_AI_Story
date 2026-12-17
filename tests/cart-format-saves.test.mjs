@@ -152,7 +152,7 @@ test('one embedded lock read handles cart-only, unpaid, paid and missing order r
     [[{order_id:'o',orders:null}],'reject']]){
     let reads=0
     const db={from(name){assert.equal(name,'cart_items');reads++;return this},
-      select(cols){assert.match(cols,/orders\(order_status\)/);return this},
+      select(cols){assert.equal(cols,'order_id,orders!orders_checkout_id_fkey(order_status)');return this},
       eq(key,value){assert.equal(key,'creation_id');assert.equal(value,'creation');return {data:rows}}}
     const {loadCartFormatLockState}=loadUi('src/lib/purchase-state.ts',{'@/lib/supabaseAdmin':{supabaseAdmin:db},'server-only':{}})
     const result=loadCartFormatLockState('creation')

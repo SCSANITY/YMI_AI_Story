@@ -1,4 +1,6 @@
 import test from 'node:test'
+import {createClient} from '@supabase/supabase-js'
+import {loadUi} from './helpers/preview-uiux-harness.mjs'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {shippingHarness} from './helpers/shipping-discount-harness.mjs'
@@ -37,6 +39,37 @@ function harness() {
     expected_preview_job_id:preview,cart_item_id:item,priceAtPurchase:0.01,...extra}),{params:{creationId:id}})
   return {h,lock,calls,change,state,line,creation,request,sessions}
 }
+
+test('format PATCH reads the direct order FK before saving, even with other order relationships',async()=>{
+  const {h,change,calls}=harness()
+  let status='ambiguous', reads=0
+  const client=createClient('https://example.test','fixture',{
+    auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},
+    global:{fetch:async input=>{
+      const url=new URL(input)
+      reads++
+      if(url.pathname!=='/rest/v1/cart_items' || url.searchParams.get('creation_id')!=='eq.'+id)
+        throw new Error('Unexpected lock request')
+      if(url.searchParams.get('select')!=='order_id,orders!orders_checkout_id_fkey(order_status)' || status==='ambiguous')
+        return Response.json({code:'PGRST201',message:'Multiple relationships'},{status:300})
+      return Response.json([{order_id:'order',orders:{order_status:status}}])
+    }},
+  })
+  h.mocks['@/lib/purchase-state'].loadCartFormatLockState=loadUi('src/lib/purchase-state.ts',{
+    '@/lib/supabaseAdmin':{supabaseAdmin:client},'server-only':{},
+  }).loadCartFormatLockState
+  const failed=await change()
+  assert.equal(failed.status,500)
+  assert.equal((await failed.json()).code,'purchase_state_lookup_failed')
+  status='paid'
+  assert.equal((await change()).status,409)
+  assert.equal(calls.length,0)
+  status='unpaid'
+  assert.equal((await change()).status,200)
+  assert.equal(reads,3)
+  assert.equal(calls.length,1)
+  assert.equal(calls[0].p_item_id,item)
+})
 
 test('owned switch ignores submitted money, quantity change and checkout keep the edition',async()=>{
   const {h,calls,change,request,line}=harness()

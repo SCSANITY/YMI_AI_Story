@@ -97,7 +97,7 @@ export function getEmptyPurchaseSummary(): PurchaseSummary {
 // Never infer "unpaid" from a missing relation. The RPC locks and rechecks it.
 export async function loadCartFormatLockState(creationId: string): Promise<CreationPhotoLockState> {
   const {data, error} = await supabaseAdmin.from('cart_items')
-    .select('order_id,orders(order_status)')
+    .select('order_id,orders!orders_checkout_id_fkey(order_status)')
     .eq('creation_id', creationId)
   if (error) throw new Error('Cannot read linked order state')
   const rows = data ?? []
