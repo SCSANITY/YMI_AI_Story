@@ -10,6 +10,7 @@ import { getFrozenFinalProductionMode } from '@/lib/final-production'
 import { canEditGiftSong, giftSongAttention, isGiftCreation, scopedSongPath, type GiftSongAttention } from '@/lib/gift-song'
 import { proofEditRevision } from '@/lib/proof-edit-revision'
 import { PROOF_REVIEW_WAIT_MS } from '@/lib/proof-review-clock'
+import { reviewStages } from '@/lib/final-review-queue'
 
 const FINAL_JOB_SELECT = `
   final_job_id, upgrade_id,
@@ -33,7 +34,7 @@ const FINAL_JOB_SELECT = `
   created_at,
   updated_at,
   orders:orders(display_id, email, order_status),
-  purchased_line:cart_items!final_jobs_cart_item_id_fkey(order_id,creation_id,final_job_id,status,product_type,package_type),
+  purchased_line:cart_items!final_jobs_cart_item_id_fkey(order_id,creation_id,final_job_id,status,product_type,package_type,quantity),
   creations:creations(
     customize_snapshot,
     templates:templates(name)
@@ -52,7 +53,8 @@ export async function GET(request: Request) {
     return jsonNoStore({ error: 'Invalid final job id' }, { status: 400 })
   }
 
-  const stage = params.get('stage')
+  const stage = params.get('stage') ?? 'active'
+  if (!reviewStages.some(value => value === stage)) return jsonNoStore({ error: 'Invalid production stage' }, { status: 400 })
   const edition = params.get('edition')
   const search = normalizeAdminOrderSearch(params.get('search'))
   const page = normalizeAdminOrderPage(params.get('page'))
@@ -63,19 +65,36 @@ export async function GET(request: Request) {
     : edition ? ',edition_line:cart_items!final_jobs_cart_item_id_fkey!inner()' : ''
   // PostgREST cannot filter the nested relation aliases below on the SETOF RPC.
   const reviewQueue = () => supabaseAdmin.from('admin_archive_review_queue')
-  let query = reviewQueue().select(FINAL_JOB_SELECT + searchEmbed + editionEmbed, { count: 'exact' })
+  // Empty aliases keep order search and the visible purchase details independent
+  // of the lifecycle predicates. Apply these before the exact count and range.
+  const lifecycleEmbed = stage === 'all' ? '' : ',ended:orders(),delivered:orders()'
+  let query = reviewQueue().select(FINAL_JOB_SELECT + searchEmbed + editionEmbed + lifecycleEmbed, { count: 'exact' })
+  if (stage !== 'all') {
+    query = query.in('ended.order_status', ['cancelled', 'refunded']).is('ended', null)
+      .eq('delivered.order_status', 'delivered')
+    if (stage === 'delivered') {
+      query = query.not('delivered', 'is', null).eq('pdf_only', false)
+    } else {
+      query = query.or('pdf_only.eq.true,delivered.is.null')
+        .or('pdf_only.eq.true,purchase_print_stage.neq.unlinked,purchase_print_stage.is.null')
+    }
+  }
   if (edition) {
     if (!['digital', 'softcover', 'basic', 'supreme'].includes(edition)) return jsonNoStore({ error: 'Invalid book type' }, { status: 400 })
     query = query.eq('edition_line.product_type', edition === 'digital' ? 'ebook' : 'physical').eq('edition_line.package_type', edition).eq('edition_line.status', 'ordered')
     if (edition === 'supreme') query = query.or('upgrade_id.not.is.null,edition_line.not.is.null')
     if (edition === 'basic') query = query.is('upgrade_id', null)
   }
+  if (stage === 'active') query = query.or(
+    'proof_draft_open.eq.true,review_status.is.null,review_status.neq.released,and(pdf_only.eq.false,purchase_print_stage.eq.pending)'
+  )
   if (stage === 'reply_check') query = query.eq('pdf_only',false).eq('proof_draft_open',false)
     .not('released_at','is',null).eq('purchase_print_stage','pending')
     .lte('email_sent_at',new Date(Date.now()-PROOF_REVIEW_WAIT_MS).toISOString())
   if (stage === 'pdf_review') query = query.or('proof_draft_open.eq.true,review_status.is.null,review_status.neq.released')
   if (stage === 'print_pending') query = query.eq('pdf_only',false).eq('proof_draft_open',false).eq('review_status','released').eq('purchase_print_stage','pending')
-  if (stage === 'completed') query = query.eq('review_status','released').or('pdf_only.eq.true,purchase_print_stage.eq.released')
+  if (stage === 'completed') query = query.eq('review_status','released').eq('proof_draft_open',false)
+    .or('pdf_only.eq.true,purchase_print_stage.eq.released')
   if (search) {
     const pattern = `*${search}*`
     const childFields = ['childName', 'child_name', 'name'].flatMap(key => [
@@ -87,8 +106,11 @@ export async function GET(request: Request) {
       .or(`search_order.not.is.null,search_creation.not.is.null,template_id.ilike.${pattern}`)
   }
   const offset = (page - 1) * pageSize
-  const { data, error, count } = await query.order('updated_at', { ascending: false })
-    .order('final_job_id', { ascending: false }).range(offset, offset + pageSize - 1)
+  const ordered = query.order('updated_at', { ascending: false }).order('final_job_id', { ascending: false })
+  const result = await ordered.range(offset, offset + pageSize - 1)
+  // Other staff may have cleared the last page while this review was open.
+  const resetPage = page > 1 && result.error?.code === 'PGRST103'
+  const { data, error, count } = resetPage ? await ordered.range(0, pageSize - 1) : result
 
   if (error) {
     return jsonNoStore({ error: error.message || 'Failed to load final jobs' }, { status: 500 })
@@ -106,7 +128,7 @@ export async function GET(request: Request) {
     if (focusedJob) rows.unshift(focusedJob)
   }
 
-  if (!rows.length) return jsonNoStore({ finalJobs: [], total: count ?? 0, pageSize })
+  if (!rows.length) return jsonNoStore({ finalJobs: [], total: count ?? 0, pageSize, page: resetPage ? 1 : page })
   const { data: linkedJobs, error: linkedJobsError } = await supabaseAdmin
     .from('jobs').select('job_id,input_snapshot').in('job_id', rows.map((row) => row.job_id))
   if (linkedJobsError) return jsonNoStore({ error: 'Failed to load Final production mode' }, { status: 500 })
@@ -142,15 +164,18 @@ export async function GET(request: Request) {
   }
   const finalJobs = rows.map((row) => {
     const { creations, purchased_line, ...summary } = row
+    const edition = finalPurchasedEdition(row, purchased_line)
+    const line = Array.isArray(purchased_line) ? purchased_line[0] : purchased_line
     return {
       ...summary,
       gift_song_attention: songNotices.get(row.final_job_id) ?? null,
       personalisation: bookPersonalisationLabel(creations),
-      purchased_edition: finalPurchasedEdition(row, purchased_line),
+      purchased_edition: edition,
+      quantity: edition && Number.isSafeInteger(line?.quantity) && line.quantity > 0 ? line.quantity : undefined,
       production_mode: modeByJobId.get(row.job_id) ?? 'auto',
       display_title: resolveFinalJobDisplayTitle({ ...summary, creations }),
     }
   })
 
-  return jsonNoStore({ finalJobs, total: count ?? 0, pageSize })
+  return jsonNoStore({ finalJobs, total: count ?? 0, pageSize, page: resetPage ? 1 : page })
 }

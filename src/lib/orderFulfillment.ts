@@ -13,7 +13,6 @@ import {
   resolveChildNameFromCustomization,
   resolvePersonalizedBookTitle,
 } from '@/lib/personalized-book-title'
-import { isFinalJobReleased } from '@/lib/purchase-state'
 import {
   forceEnglishTextOverrides,
   normalizeStoryLanguage,
@@ -213,66 +212,6 @@ function purchasedBookType(item: CartItemForFinal) {
   const snapshot = item.creations?.customize_snapshot
   return mapBookTypeToDisplay(item.package_type ?? snapshot?.textOverrides?.book_type ??
     snapshot?.text_overrides?.book_type ?? snapshot?.bookType)
-}
-
-type FinalWorkerSource = {
-  job_id: string
-  creation_id: string
-  template_id: string
-  created_at: string
-  selected_book_type: string | null
-  input_snapshot: {
-    interior_artwork?: 'final' | 'voice-final'
-    source?: string
-    purchased_preview?: { job_id?: string; bucket?: string; cover_path?: string } | null
-    face_source_path?: string
-  } | null
-}
-
-function matchesPurchase(item: CartItemForFinal, job: FinalWorkerSource) {
-  if (job.creation_id !== item.creation_id || job.template_id !== item.creations?.template_id) return false
-  const edition = purchasedBookType(item)
-  if (job.selected_book_type !== edition) return false
-  const interiors = edition === 'Signature Voice' ? 'voice-final' : 'final'
-  if ((job.input_snapshot?.interior_artwork ?? 'final') !== interiors) return false
-  const source = purchasedPreviewSource(item)
-  const preview = job.input_snapshot?.purchased_preview
-  return !!(source?.cover_path && source.preview_job_id && source.face_source_path && preview
-    && preview.bucket === 'raw-private' && preview.job_id === source.preview_job_id
-    && preview.cover_path === source.cover_path && job.input_snapshot?.face_source_path === source.face_source_path)
-}
-
-async function loadReusableFinalJobs(items: CartItemForFinal[]) {
-  const result = new Map<string, string>()
-  const creationIds = Array.from(new Set(items.flatMap(item => item.creation_id ? [item.creation_id] : [])))
-  if (!creationIds.length) return result
-
-  const [worker, review] = await Promise.all([
-    supabaseAdmin.from('jobs')
-      .select('job_id, creation_id, template_id, selected_book_type, created_at, input_snapshot')
-      .eq('job_type', 'final').is('upgrade_id', null)
-      .is('input_snapshot->>correction_source', null).in('creation_id', creationIds),
-    supabaseAdmin.from('final_jobs')
-      .select('job_id, pdf_only, review_status, released_at, created_at')
-      .in('creation_id', creationIds),
-  ])
-  if (worker.error || review.error) {
-    throw new Error(`Failed to check reusable Finals: ${(worker.error ?? review.error)?.message}`)
-  }
-  const reviewByJob = new Map((review.data ?? []).map(row => [row.job_id, row]))
-  // Prefer released work, then an existing review, then an in-flight worker job.
-  const candidates = ((worker.data ?? []) as FinalWorkerSource[]).flatMap(job => {
-    const row = reviewByJob.get(job.job_id)
-    if (job.selected_book_type === 'Cloud Explorer' || row?.pdf_only) return []
-    const rank = isFinalJobReleased(row) ? 2 : row ? 1 : 0
-    return [{ job, rank, timestamp: Date.parse(row?.created_at ?? job.created_at) || 0 }]
-  }).sort((a, b) => b.rank - a.rank || b.timestamp - a.timestamp || a.job.job_id.localeCompare(b.job.job_id))
-
-  for (const item of items) {
-    const match = candidates.find(({ job }) => matchesPurchase(item, job))
-    if (match) result.set(item.cart_item_id, match.job.job_id)
-  }
-  return result
 }
 
 async function computeOrderTotal(orderId: string, cartItemIds?: string[]): Promise<number> {
@@ -686,12 +625,8 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
     }
   }
 
-  const unresolvedPhysicalItems = cartItems.filter(item =>
-    !isPersonalisedPdfLine(item) && item.creations?.customize_snapshot?.source !== 'christmas-gift' &&
-    !jobIdByCartItem.has(item.cart_item_id))
-  const reusableJobs = await loadReusableFinalJobs(unresolvedPhysicalItems)
-  for (const [cartItemId, jobId] of reusableJobs) jobIdByCartItem.set(cartItemId, jobId)
-
+  // A payment retry recovers its own job. A repeat purchase needs a new proof,
+  // including when both purchases can use the same automatic artwork.
   const missingJobItems = cartItems.filter(
     (item) => !jobIdByCartItem.has(item.cart_item_id)
   )
@@ -815,27 +750,31 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
         })
       }
 
-      const { data: jobs, error: jobsError } = await supabaseAdmin
-        .from('jobs')
-        .insert(jobsToInsert)
-        .select('job_id, cart_item_id')
-
-      if (jobsError || !jobs) {
+      // A batch insert rolls back the entire batch if even one line was
+      // concurrently fulfilled. Retry only the remaining lines, and only
+      // while each conflict resolves at least one more purchase.
+      let pending = jobsToInsert
+      while (pending.length) {
+        const { data: jobs, error: jobsError } = await supabaseAdmin
+          .from('jobs')
+          .insert(pending)
+          .select('job_id, cart_item_id')
+        if (!jobsError && jobs) {
+          for (const job of jobs) {
+            if (job.cart_item_id && job.job_id) jobIdByCartItem.set(job.cart_item_id, job.job_id)
+          }
+          break
+        }
         if (!isUniqueViolation(jobsError)) {
           throw new Error(`Failed to create final jobs: ${jobsError?.message || 'unknown error'}`)
         }
-        const conflictedCartItemIds = missingJobItems.map((item) => item.cart_item_id)
-        const existingJobsByCartItem = await loadFinalJobIdsByCartItem(conflictedCartItemIds)
-        for (const [cartItemId, jobId] of existingJobsByCartItem.entries()) {
-          jobIdByCartItem.set(cartItemId, jobId)
-        }
-      } else {
-        for (const job of jobs) {
-          if (!job?.cart_item_id) continue
-          jobIdByCartItem.set(job.cart_item_id, job.job_id)
-        }
+        const recovered = await loadFinalJobIdsByCartItem(pending.map(row => String(row.cart_item_id)))
+        if (!recovered.size) throw new Error('Could not recover the conflicting Final purchase')
+        for (const [itemId, jobId] of recovered) jobIdByCartItem.set(itemId, jobId)
+        const remaining = pending.filter(row => !recovered.has(String(row.cart_item_id)))
+        if (remaining.length === pending.length) throw new Error('Final purchase conflict did not resolve')
+        pending = remaining
       }
-
     }
 
     // A concurrent callback may already have selected a different valid job.
@@ -866,11 +805,12 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
     const frozenJobById = new Map((frozenJobs ?? []).map((row) => [row.job_id, row]))
     const existingFinalJobsByJobId = new Map<string, { final_job_id: string }>()
     if (allJobIds.length > 0) {
-      const { data: existingFinalJobs } = await supabaseAdmin
+      const { data: existingFinalJobs, error: reviewReadError } = await supabaseAdmin
         .from('final_jobs')
         .select('final_job_id, job_id')
         .in('job_id', allJobIds)
 
+      if (reviewReadError) throw new Error('Failed to load existing Final reviews')
       for (const finalJob of existingFinalJobs ?? []) {
         if (finalJob.job_id && finalJob.final_job_id) {
           existingFinalJobsByJobId.set(finalJob.job_id, { final_job_id: finalJob.final_job_id })
@@ -975,14 +915,23 @@ export async function finalizeOrderPayment(params: FinalizeOrderInput): Promise<
       const artworkMode = frozenJob?.input_snapshot?.final_artwork_mode
       if ((artworkMode === 'purchased_preview_v1' || artworkMode === 'book_song_v1') &&
           frozenJob?.cart_item_id === item.cart_item_id) {
-        const { error } = await supabaseAdmin.from('jobs').update({ status: 'queued' })
-          .eq('job_id', jobId).eq('status', 'manual_pending').eq('claim_attempts', 0)
-        if (error) throw new Error(`Failed to queue purchased artwork: ${error.message}`)
+        if (artworkMode === 'purchased_preview_v1' && item.product_type === 'physical') {
+          // A timeout may mean a binding has already committed. Never bypass
+          // the reservation by directly enqueueing on an ambiguous response.
+          const { data, error } = await supabaseAdmin.rpc('queue_final_purchase_artwork', { p_job: jobId })
+          if (error || !['queued', 'existing', 'reused'].includes(data)) {
+            throw new Error('Failed to reserve purchased artwork')
+          }
+        } else {
+          const { error } = await supabaseAdmin.from('jobs').update({ status: 'queued' })
+            .eq('job_id', jobId).eq('status', 'manual_pending').eq('claim_attempts', 0)
+          if (error) throw new Error(`Failed to queue purchased artwork: ${error.message}`)
+        }
       }
     }
   }
 
-  // Buy Again may attach an already released Final without a new release event.
+  // Reconcile the current order after creating or recovering its line bindings.
   const { data: progress, error: progressError } = await supabaseAdmin.rpc('set_order_book_progress', { p_order_id: orderId })
   if (progressError) throw new Error('Could not reconcile purchased book progress: ' + progressError.message)
   const completedOrderStatus = progress === 'printing' ? 'production' : paymentOrderStatus

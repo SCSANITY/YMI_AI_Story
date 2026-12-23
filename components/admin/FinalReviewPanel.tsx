@@ -14,7 +14,7 @@ import { SignatureVoiceWorkspace } from '@/components/admin/sections/orders/Sign
 import { usePrintPurchase } from '@/components/admin/final-review/usePrintPurchase'
 import { PrintVersionReview } from '@/components/admin/final-review/PrintVersionReview'
 import { ProofReplies } from './final-review/ProofReplies'
-import { proofReplyDueAt } from '@/lib/proof-review-clock'
+import { jobMatchesQueueFilter } from '@/lib/final-review-queue'
 import { pagePreviewUrl } from '@/components/admin/final-review/reviewUi'
 import type {
   FinalReviewQueueFilter,
@@ -101,17 +101,6 @@ function pickDefaultJob(jobs: FinalJobSummary[]) {
   return pending?.final_job_id ?? jobs[0]?.final_job_id ?? null
 }
 
-function jobMatchesQueueFilter(job: FinalJobSummary, filter: FinalReviewQueueFilter) {
-  const printStage = job.purchase_print_stage ?? job.print_status
-  if (filter === 'reply_check' && job.purchase_print_stage && job.purchase_print_stage !== 'pending') return false
-  if (filter === 'reply_check') return (proofReplyDueAt(job) ?? Infinity) <= Date.now()
-  if (filter === 'all') return true
-  if (filter === 'pdf_review') return !!job.proof_draft_open || job.review_status !== 'released'
-  if (filter === 'print_pending') {
-    return !job.pdf_only && !job.proof_draft_open && job.review_status === 'released' && printStage !== 'released' && printStage !== 'unlinked'
-  }
-  return job.review_status === 'released' && (job.pdf_only === true || printStage === 'released')
-}
 
 function filterFinalJobs(jobs: FinalJobSummary[], filter: FinalReviewQueueFilter) {
   return jobs.filter((job) => jobMatchesQueueFilter(job, filter))
@@ -182,11 +171,13 @@ export function FinalReviewPanel({
   const [queuePage, setQueuePage] = useState(1)
   const [queuePages, setQueuePages] = useState(1)
   const [queueTotal, setQueueTotal] = useState(0)
+  const [releaseSequence, setReleaseSequence] = useState(0)
+  const refreshedSequence = useRef(0)
   useEffect(() => {
     const timer = window.setTimeout(() => { setSearch(searchInput.trim()); setQueuePage(1) }, 300)
     return () => window.clearTimeout(timer)
   }, [searchInput])
-  const [queueFilter, setQueueFilter] = useState<FinalReviewQueueFilter>('all')
+  const [queueFilter, setQueueFilter] = useState<FinalReviewQueueFilter>('active')
   const [reviewFocus, setReviewFocus] = useState(false)
   const [isReviewOpen, setIsReviewOpen] = useState(false)
   const [suspended, setSuspended] = useState<
@@ -373,7 +364,7 @@ export function FinalReviewPanel({
       const focusedJobId = initialFinalJobIdRef.current
       const params = new URLSearchParams()
       if (queuePage > 1) params.set('page', String(queuePage))
-      if (queueFilter !== 'all') params.set('stage', queueFilter)
+      params.set('stage', queueFilter)
       if (editionFilter) params.set('edition', editionFilter)
       if (search) params.set('search', search)
       if (focusedJobId) params.set('jobId', focusedJobId)
@@ -383,7 +374,7 @@ export function FinalReviewPanel({
         signal: controller.signal,
       })
       const data = (await response.json().catch(() => ({}))) as ApiResponse<{
-        finalJobs?: FinalJobSummary[]; total?: number; pageSize?: number
+        finalJobs?: FinalJobSummary[]; total?: number; pageSize?: number; page?: number
       }>
       if (!response.ok) {
         throw new Error(data.error || 'Failed to load final jobs')
@@ -399,12 +390,14 @@ export function FinalReviewPanel({
       const pages = Math.max(1, Math.ceil(total / (data.pageSize || 40)))
       setQueueTotal(total)
       setQueuePages(pages)
-      if (queuePage > pages) setQueuePage(pages)
+      const resolvedPage = Math.min(data.page ?? queuePage, pages)
+      if (queuePage !== resolvedPage) setQueuePage(resolvedPage)
       setJobs(nextJobs)
       setError('')
 
       if (focusedJob) {
         initialFinalJobIdRef.current = null
+        setResumedJob(focusedJob)
         setQueueFilter('all')
         setSelectedJobId(focusedJob.final_job_id)
         setIsReviewOpen(true)
@@ -577,6 +570,14 @@ export function FinalReviewPanel({
       jobsAbortControllerRef.current?.abort()
     }
   }, [loadJobs])
+
+  // Keep the review open and stable after release. Once back on the board,
+  // reconcile the exact count and fill the page vacated by completed work.
+  useEffect(() => {
+    if (isReviewOpen || refreshedSequence.current === releaseSequence) return
+    refreshedSequence.current = releaseSequence
+    void loadJobs(true)
+  }, [isReviewOpen, loadJobs, releaseSequence])
 
   useEffect(() => {
     return () => {
@@ -841,6 +842,7 @@ export function FinalReviewPanel({
         print_status: current.print_status === 'locked' ? 'pending' : current.print_status,
         updated_at: updatedAt,
       }))
+      setReleaseSequence(value => value + 1)
       setMessage(payload.emailSentAt ? 'PDF delivery confirmed.' : 'PDF published. Check the delivery status before retrying.')
     } catch (actionError) {
       if (selectedJobIdRef.current === finalJobId) {
@@ -1117,6 +1119,7 @@ export function FinalReviewPanel({
       const updatedAt = payload.printReleasedAt || new Date().toISOString()
       patchFinalJob(finalJobId, (current) => ({
         print_status: 'released',
+        purchase_print_stage: 'released',
         print_completed_pages: 0,
         print_released_at:
           payload.printReleasedAt ?? current.print_released_at ?? updatedAt,
@@ -1135,6 +1138,7 @@ export function FinalReviewPanel({
           },
         }
       })
+      setReleaseSequence(value => value + 1)
       if (selectedJobIdRef.current === finalJobId) {
         setMessage(
           payload.alreadyReleased
@@ -1346,15 +1350,17 @@ export function FinalReviewPanel({
       <section className="admin-v2-panel relative p-2.5">
         <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
           <input type="search" aria-label="Search final jobs" placeholder="Search order, book or child" value={searchInput}
-            onChange={e => setSearchInput(e.target.value)} className="admin-v2-field min-w-0 flex-1 rounded-xl px-3 py-2 text-sm" />
-          <div className="flex flex-wrap items-center gap-2 pr-10 lg:pr-0">
-            <select aria-label="Production stage" value={queueFilter} onChange={e => handleQueueFilterChange(e.target.value as FinalReviewQueueFilter)} className="admin-v2-field rounded-xl px-2 py-2 text-sm">
-              <option value="all">All jobs</option><option value="reply_check">Needs reply check</option><option value="pdf_review">Needs PDF review</option><option value="print_pending">Print pending</option><option value="completed">Completed</option>
+            onChange={e => setSearchInput(e.target.value)} className="admin-v2-field mr-11 min-h-[38px] min-w-0 flex-1 rounded-xl px-3 py-2 text-sm lg:mr-0" />
+          <div className="grid grid-cols-1 items-center gap-2 min-[481px]:grid-cols-2 lg:flex lg:flex-wrap">
+            <select aria-label="Production stage" value={queueFilter} onChange={e => handleQueueFilterChange(e.target.value as FinalReviewQueueFilter)} className="admin-v2-field min-h-[42px] min-w-0 rounded-xl px-2 py-2 text-sm">
+              <option value="active">Active jobs</option><option value="all">All jobs</option>
+              <option value="reply_check">Needs reply check</option><option value="pdf_review">Needs PDF review</option>
+              <option value="print_pending">Print pending</option><option value="completed">Completed</option>
+              <option value="delivered">Delivered</option>
             </select>
-            <select aria-label="Book type" value={editionFilter} onChange={e => { setQueuePage(1); setEditionFilter(e.target.value) }} className="admin-v2-field rounded-xl px-2 py-2 text-sm">
+            <select aria-label="Book type" value={editionFilter} onChange={e => { setQueuePage(1); setEditionFilter(e.target.value) }} className="admin-v2-field min-h-[42px] min-w-0 rounded-xl px-2 py-2 text-sm">
               <option value="">Book type</option><option value="digital">PDF only</option><option value="softcover">Softcover</option><option value="basic">Hardcover</option><option value="supreme">Hardcover + Voice</option>
             </select>
-            <small>{queueTotal} jobs</small>
             {queuePages > 1 && <nav aria-label="Job queue pages" className="flex items-center gap-2 text-sm">
               <button aria-label="Previous page" disabled={queuePage === 1} onClick={() => setQueuePage(queuePage - 1)}>←</button>
               {queuePage} / {queuePages}
@@ -1402,10 +1408,10 @@ export function FinalReviewPanel({
         <div className="min-h-0 xl:h-full xl:overflow-y-auto xl:overscroll-contain">
           <JobQueue
             jobs={visibleJobs}
-            totalJobs={jobs.length}
+            totalJobs={queueTotal}
             selectedJobId={isReviewOpen ? selectedJobId : null}
             loadingJobs={loadingJobs}
-            emptyLabel={jobs.length === 0 ? 'No final jobs yet.' : 'No jobs match this status.'}
+            emptyLabel={search || editionFilter ? 'No books match these filters.' : queueFilter === 'active' ? 'No active books to review.' : 'No jobs in this stage.'}
             onSelectJob={openReview}
             variant="board"
           />

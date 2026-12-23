@@ -1,5 +1,5 @@
 export type ReviewVersion = 'pdf' | 'print'
-export type FinalReviewQueueFilter = 'all' | 'pdf_review' | 'print_pending' | 'reply_check' | 'completed'
+export type { FinalReviewQueueFilter } from '@/lib/final-review-queue'
 export type ReviewPendingAction = 'approve' | 'needs_fix' | 'approve_all' | 'rerun'
 export type ReviewPendingState = Record<
   string,

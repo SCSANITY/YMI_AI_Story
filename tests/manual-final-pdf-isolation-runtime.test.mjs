@@ -36,6 +36,15 @@ function makeHarness() {
   const supabaseAdmin = {
     async rpc(name, args) {
       if (name === 'retire_unpublished_checkout') return ok(null)
+      if (name === 'queue_final_purchase_artwork') {
+        const job = rows.jobs.find(row=>row.job_id===args.p_job)
+        const proof = rows.final_jobs.find(row=>row.job_id===args.p_job)
+        assert.equal(rows.final_job_pages.filter(row=>row.final_job_id===proof.final_job_id).length,31)
+        if(job.status!=='manual_pending'||job.claim_attempts!==0) return ok('existing')
+        job.status='queued'
+        writes.push({table:'jobs',patch:{status:'queued'},reservation:true})
+        return ok('queued')
+      }
       if (name === 'set_order_book_progress') {
         assert.ok(rows.orders.some(order => order.order_id === args.p_order_id))
         return ok('confirmed')
@@ -201,7 +210,7 @@ function makeHarness() {
     return mod.exports
   }
   const pages = load('src/lib/final-page-metadata.fixture.ts').createFinalV3Metadata()
-  function addBook(finalJobId, edition, png) {
+  function addBook(finalJobId, edition, png, orderId = rows.orders[0].order_id) {
     const jobId = finalJobId + '-execution'
     const cartItemId = finalJobId + '-line'
     rows.final_jobs.push({
@@ -697,6 +706,15 @@ test('new purchases honour the artwork switch and replays finish the frozen work
     const job = h.rows.jobs[0]
     assert.equal(job.status,'manual_pending')
     assert.equal(h.rows.final_job_pages.length,0)
+    if(eligible && format!=='digital'){
+      const rpc=h.supabaseAdmin.rpc
+      for(const response of [{error:{message:'timeout'}},{data:null},{data:'invalid'}]){
+        h.supabaseAdmin.rpc=async(name,args)=>name==='queue_final_purchase_artwork'?response:rpc(name,args)
+        await assert.rejects(pay,/Failed to reserve/)
+        assert.equal(job.status,'manual_pending')
+      }
+      h.supabaseAdmin.rpc=rpc
+    }
     process.env.FINAL_ARTWORK_PURCHASE_ENABLED = enabled === '1' ? '0' : '1'
     await pay()
     assert.equal(job.input_snapshot.final_artwork_mode,eligible?'purchased_preview_v1':undefined)
@@ -715,6 +733,7 @@ test('new purchases honour the artwork switch and replays finish the frozen work
     assert.equal(h.rows.final_jobs.length,1)
     assert.equal(h.rows.cart_items[0].final_job_id,job.job_id)
     assert.equal(h.writes.filter(write => write.table==='jobs' && write.patch.status==='queued').length,eligible?1:0)
+    assert.equal(h.writes.filter(write=>write.reservation).length,eligible && format!=='digital'?1:0)
   }
 })
 
@@ -860,6 +879,83 @@ test('original payment replay leaves upgraded editions alone and reconciles ordi
   assert.equal(h.rows.final_jobs.length, 1)
 })
 
+test('identical repeat artwork still requires separate publication, customer access, mail and reply clocks', async () => {
+  const h = makeHarness()
+  const oldOrder = h.orderId, newOrder = 'repeat-order'
+  h.rows.orders.push({ ...h.rows.orders[0], order_id:newOrder, email:'repeat@example.test' })
+  const png = await makePng('#be9050')
+  for (const [book,order] of [['old',oldOrder],['repeat',newOrder]]) {
+    h.addBook(book,'basic',png,order)
+    Object.assign(h.rows.final_jobs.at(-1),{creation_id:'same-work',print_status:'locked'})
+    Object.assign(h.rows.cart_items.at(-1),{creation_id:'same-work',final_job_id:book+'-execution',status:'ordered'})
+  }
+  const [first,next] = h.rows.final_jobs
+  const publish = id => h.route('approve-all-release',id,undefined,{releaseMode:'manual'})
+  const assets = () => h.load('src/lib/purchase-state.ts').loadReleasedFinalPdfAssetsByJobId([first.job_id,next.job_id])
+  const { proofReplyDueAt } = h.load('src/lib/proof-review-clock.ts')
+  const a = await publish('old')
+  assert.equal(a.status,200,JSON.stringify(a.body))
+  assert.deepEqual([...(await assets()).keys()],[first.job_id])
+  assert.equal(h.mail.length,1)
+  first.email_sent_at = '2026-01-01T00:00:00Z'
+  const originalDeadline = proofReplyDueAt(first)
+  assert.ok(originalDeadline)
+  assert.equal(proofReplyDueAt(next),null)
+  assert.equal(next.approved_pages??0,0)
+  assert.ok(h.rows.final_job_pages.filter(page=>page.final_job_id==='repeat').every(page=>page.status==='pending_review'))
+  const b = await publish('repeat')
+  assert.equal(b.status,200,JSON.stringify(b.body))
+  assert.equal((await h.route('release','repeat')).body.alreadyReleased,true)
+  const downloads=await assets()
+  assert.equal(downloads.size,2)
+  assert.notEqual(a.body.pdfPath,b.body.pdfPath)
+  assert.equal(downloads.get(first.job_id).pdfPath,a.body.pdfPath)
+  assert.equal(downloads.get(next.job_id).pdfPath,b.body.pdfPath)
+  assert.deepEqual(h.mail.map(m=>[m.orderId,m.itemId,m.to]),[
+    [oldOrder,'old-line','buyer@example.test'],[newOrder,'repeat-line','repeat@example.test'],
+  ])
+  assert.ok(proofReplyDueAt(next)>originalDeadline)
+  assert.equal(proofReplyDueAt(first),originalDeadline)
+})
+
+test('a concurrent confirmation wins one line of a multi-book purchase without dropping its sibling', async () => {
+  const h = makeHarness()
+  h.rows.templates = [{ template_id: 'story', default_config_path: 'synthetic' }]
+  Object.assign(h.rows.orders[0], { order_status: 'paid', payment_id: randomUUID() })
+  for (const quantity of [3, 1]) h.rows.cart_items.push({
+    cart_item_id: randomUUID(), creation_id: randomUUID(), order_id: h.orderId, final_job_id: null,
+    status: 'ordered', product_type: 'physical', package_type: 'basic', quantity, price_at_purchase: 10,
+    creations: { template_id: 'story', customize_snapshot: { bookType: 'basic' } },
+  })
+  const from = h.supabaseAdmin.from.bind(h.supabaseAdmin)
+  const winner = randomUUID()
+  let conflicts = 0
+  h.supabaseAdmin.from = table => {
+    const query = from(table)
+    if (table === 'jobs' && !conflicts) query.insert = batch => {
+      assert.equal(batch.length, 2)
+      h.rows.jobs.push({ ...batch[0], job_id: winner })
+      conflicts++
+      return { select: async () => ({ error: { code: '23505' } }) }
+    }
+    return query
+  }
+  const pay = () => h.load('src/lib/orderFulfillment.ts').finalizeOrderPayment({
+    orderId:h.orderId, customerId:'customer', email:'buyer@example.test', provider:'stripe', amount:40,
+  })
+  await pay()
+  await pay()
+  assert.equal(conflicts,1)
+  assert.equal(h.rows.cart_items[0].final_job_id,winner)
+  assert.equal(h.rows.jobs.length,2)
+  assert.equal(h.rows.final_jobs.length,2)
+  for (const line of h.rows.cart_items) {
+    const review = h.rows.final_jobs.find(f=>f.cart_item_id===line.cart_item_id)
+    assert.equal(review.job_id,line.final_job_id)
+    assert.equal(h.rows.final_job_pages.filter(p=>p.final_job_id===review.final_job_id).length,31)
+  }
+})
+
 test('a physical repeat purchase uses only its own frozen production source and keeps its binding on replay', async () => {
   const h = makeHarness()
   const creationId = randomUUID()
@@ -903,16 +999,24 @@ test('a physical repeat purchase uses only its own frozen production source and 
     addLine(nextOrder, null),
   ]
   await pay(nextOrder)
-  assert.equal(same.final_job_id, first.final_job_id)
+  const repeatId = same.final_job_id
+  assert.ok(repeatId && repeatId !== first.final_job_id)
+  const repeatReview = h.rows.final_jobs.find(review => review.job_id === repeatId)
+  assert.equal(repeatReview.cart_item_id, same.cart_item_id)
+  assert.equal(repeatReview.order_id, nextOrder)
+  assert.equal(repeatReview.review_status, 'pending')
+  assert.equal(repeatReview.released_at, null)
+  assert.equal(repeatReview.approved_pages, 0)
   const changedIds = changed.map(line => line.final_job_id)
   assert.ok(changedIds.every(id => id && id !== first.final_job_id))
   assert.equal(new Set(changedIds).size, changed.length)
   assert.equal(firstReview.order_id, first.order_id)
   for (const line of [same, ...changed]) line.final_preview_purchase_sources = null
   await pay(nextOrder)
-  assert.equal(same.final_job_id, first.final_job_id)
+  assert.equal(same.final_job_id, repeatId)
+  assert.equal(firstReview.review_status, 'released')
   assert.deepEqual(changed.map(line => line.final_job_id), changedIds)
-  assert.equal(h.rows.jobs.length, 1 + changed.length)
+  assert.equal(h.rows.jobs.length, 2 + changed.length)
 
   // Recover an interrupted first payment whose worker job exists before the review.
   const interrupted = changed[0]
@@ -920,8 +1024,10 @@ test('a physical repeat purchase uses only its own frozen production source and 
   const thirdOrder = addOrder()
   const third = addLine(thirdOrder, differentFace)
   await pay(thirdOrder)
-  assert.equal(third.final_job_id, interrupted.final_job_id)
-  const recovered = h.rows.final_jobs.find(review => review.job_id === third.final_job_id)
+  assert.notEqual(third.final_job_id, interrupted.final_job_id)
+  assert.equal(h.rows.final_jobs.find(review => review.job_id === third.final_job_id).order_id, thirdOrder)
+  await pay(nextOrder)
+  const recovered = h.rows.final_jobs.find(review => review.job_id === interrupted.final_job_id)
   assert.equal(recovered.order_id, nextOrder)
   assert.equal(recovered.cart_item_id, interrupted.cart_item_id)
 
@@ -935,7 +1041,7 @@ test('a physical repeat purchase uses only its own frozen production source and 
   }
   const voice = await newVoice()
   assert.notEqual(voice.final_job_id, first.final_job_id)
-  assert.equal((await newVoice()).final_job_id, voice.final_job_id)
+  assert.notEqual((await newVoice()).final_job_id, voice.final_job_id)
   const legacyVoice = h.rows.jobs.find(job => job.job_id === voice.final_job_id)
   delete legacyVoice.input_snapshot.interior_artwork
   await pay(voice.order_id)
@@ -949,7 +1055,9 @@ test('a physical repeat purchase uses only its own frozen production source and 
   const fourth = addLine(fourthOrder, original)
   await pay(fourthOrder)
   assert.notEqual(fourth.final_job_id, first.final_job_id)
-  assert.equal(h.rows.jobs.length, 4 + changed.length)
+  assert.equal(h.rows.jobs.length, 7 + changed.length)
+  assert.equal(new Set(h.rows.cart_items.map(row => row.final_job_id)).size, h.rows.cart_items.length)
+  assert.equal(h.rows.final_jobs.length, h.rows.jobs.length)
 })
 
 test('delivery attaches an offer only to the new Hardcover line and sends Voice after upgrade', async t => {

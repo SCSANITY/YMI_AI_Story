@@ -52,19 +52,14 @@ test('released Reader returns signed pages and never exposes private storage pat
   assert.doesNotMatch(response, /approvedPath|approved_output_path|pdfPath|pdf_path/)
 })
 
-test('Buy Again links the new cart item to the existing creation job before queueing work', async () => {
+test('Buy Again recovers only a job for this purchase before creating an independent proof', async () => {
   const fulfillment = await read('src/lib/orderFulfillment.ts')
-
-  const reusableLookup = fulfillment.indexOf('loadReusableFinalJobs')
-  const reusableSelection = fulfillment.indexOf(
-    'const reusableJobs = await loadReusableFinalJobs'
-  )
-  const missingJobs = fulfillment.indexOf('const missingJobItems = cartItems.filter', reusableSelection)
-  const insertJobs = fulfillment.indexOf('.insert(jobsToInsert)', missingJobs)
-
-  assert.ok(reusableLookup >= 0)
-  assert.ok(reusableSelection >= 0 && reusableSelection < missingJobs && missingJobs < insertJobs)
-  assert.match(fulfillment, /isFinalJobReleased\(row\)/)
+  const recover = fulfillment.indexOf('const existingJobsByCartItem = await loadFinalJobIdsByCartItem')
+  const missing = fulfillment.indexOf('const missingJobItems = cartItems.filter', recover)
+  const insert = fulfillment.indexOf('.insert(pending)', missing)
+  assert.ok(recover >= 0 && recover < missing && missing < insert)
+  assert.doesNotMatch(fulfillment, /loadReusableFinalJobs/)
+  assert.match(fulfillment, /\.in\('cart_item_id', cartItemIds\)/)
   assert.match(
     fulfillment,
     /update\(\{ final_job_id: jobId,[\s\S]*?\.is\(['"]final_job_id['"], null\)/

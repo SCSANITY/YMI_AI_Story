@@ -31,9 +31,20 @@ export async function loadFinalReviewMutationPlan(args: {
     throw new Error(linkedJobResult.error?.message || 'Failed to load linked Final output metadata')
   }
 
+  // Only the verified automatic cover can come from another Job.
+  // The review pages and all mutation destinations belong to this purchase.
+  let coverJobId = args.jobId
+  if (linkedJobResult.data.artwork_mode === 'purchased_preview_v1') {
+    const { data, error } = await supabaseAdmin.rpc('final_artwork_origin', { p_job: args.jobId })
+    if (error || typeof data !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(data)) {
+      throw new Error('Failed to verify purchased artwork origin')
+    }
+    coverJobId = data
+  }
+
   return buildFinalReviewMutationPlan({
     outputAssets: linkedJobResult.data.output_assets,
-    jobId: args.jobId,
+    jobId: coverJobId,
     artworkMode: linkedJobResult.data.artwork_mode,
     purchasedPreview: linkedJobResult.data.purchased_preview,
     totalPages: args.totalPages,
