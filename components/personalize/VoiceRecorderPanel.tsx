@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Mic, Square, Play, Pause, RotateCcw, AlertCircle, ShieldCheck, Sparkles } from 'lucide-react'
 import { Button } from '@/components/Button'
 import { useI18n } from '@/lib/useI18n'
+import styles from './VoiceMethods.module.css'
 
 type RecorderPhase = 'idle' | 'recording' | 'selected' | 'error'
 
@@ -16,6 +17,7 @@ type VoiceRecorderPanelProps = {
   disabled?:boolean
   compact?: boolean
   onCaptureChange?: (active:boolean)=>void
+  onRecordLater?: () => void
   existingAssetId?: string | null
   existingSignedUrl?: string | null
   existingDurationSeconds?: number | null
@@ -49,7 +51,7 @@ function formatTimer(seconds: number) {
 }
 
 export function VoiceRecorderPanel({
-  disabled=false, compact=false, onCaptureChange,
+  disabled=false, compact=false, onCaptureChange, onRecordLater,
   existingAssetId,
   existingSignedUrl,
   existingDurationSeconds,
@@ -285,11 +287,18 @@ export function VoiceRecorderPanel({
   if(compact)return <div className="rounded-xl bg-amber-50/70 p-3.5 text-stone-800">
     <p className="text-[10px] font-bold tracking-wider">READ ALOUD</p>
     <p className="my-2 text-[13px] leading-relaxed sm:text-sm">{PROMPT_TEXT}</p>
-    <button type="button" disabled={opening || disabled} onClick={phase==='recording'?stopRecording:handleStartRecording}
-      className="inline-flex items-center gap-2 rounded-xl border border-orange-200 bg-white px-3 py-2 text-xs font-semibold text-amber-900 sm:text-sm">
-      {phase==='recording'?<Square size={16}/>:<Mic size={16}/>}
-      {phase==='recording'?'Stop recording - '+formatTimer(seconds):opening?'Opening microphone\u2026':recordedBlob?'Record again':'Start recording'}
-    </button>
+    <div className={styles.recordActions}>
+      <button type="button" disabled={opening || disabled} onClick={phase==='recording'?stopRecording:handleStartRecording}
+        className="inline-flex items-center justify-center gap-2 rounded-xl border border-orange-200 bg-white px-3 py-2 text-xs font-semibold text-amber-900 sm:text-sm">
+        {phase==='recording'?<Square size={16}/>:<Mic size={16}/>}
+        {phase==='recording'?'Stop recording - '+formatTimer(seconds):opening?'Opening microphone\u2026':recordedBlob?'Record again':'Start recording'}
+      </button>
+      {onRecordLater && !disabled && !opening && phase !== 'recording' && !recordedBlob && !pendingRecording && (
+        <button type="button" className={styles.recordLater} onClick={onRecordLater}>
+          I&apos;ll record later
+        </button>
+      )}
+    </div>
     {playbackUrl && <audio controls ref={audioRef} src={playbackUrl} className="mt-3 w-full"/>}
     {combinedError && <p role="alert" className="mt-2 text-sm text-rose-800">{combinedError}</p>}
   </div>

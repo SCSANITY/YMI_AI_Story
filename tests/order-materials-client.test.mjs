@@ -75,6 +75,47 @@ function harness({response,upload,initial=dto(),component='page',embedded=false,
 }
 const recording={file:new Blob(['synthetic audio'],{type:'audio/wav'}),durationSeconds:12}
 
+test('compact recorder offers a non-submitting exit only for an idle, empty draft',()=>{
+ const {VoiceRecorderPanel}=loadUi('components/personalize/VoiceRecorderPanel.tsx',{
+  react:{useState:x=>[typeof x==='function'?x():x,()=>{}],useMemo:fn=>fn,useRef:x=>({current:x}),useEffect:()=>{},useCallback:fn=>fn},
+  '@/components/Button':{},'@/lib/useI18n':{useI18n:()=>({t:key=>key})},
+ })
+ function buttons(node){
+  if(Array.isArray(node))return node.flatMap(buttons)
+  if(node?.type==='button')return [node.props]
+  return node?.props?buttons(node.props.children):[]
+ }
+ let exits=0
+ const controls=props=>buttons(VoiceRecorderPanel({compact:true,onRecordLater:()=>exits++,...props}))
+ const [start,later]=controls({})
+ assert.ok(start.children.includes('Start recording'))
+ assert.equal(later.children,"I'll record later")
+ assert.equal(later.type,'button')
+ later.onClick()
+ assert.equal(exits,1)
+ for(const state of [{disabled:true},{pendingRecording:recording},{onRecordLater:undefined}]){
+  assert.equal(controls(state).length,1)
+ }
+})
+
+test('first voice prompt uses the approved copy and dismisses without a write in both materials surfaces',async()=>{
+ for(const embedded of [true,false])for(const edition of ['original','personalised']){
+  const initial=dto()
+  Object.assign(initial.items[0],{edition,can_edit_dedication:edition!=='original',voice_ready:false,can_replace_voice:false,voice_asset_id:null,voice_uploaded_at:null})
+  const h=harness({initial,embedded})
+  await h.settle()
+  h.button('Record or upload').props.onClick();await h.settle()
+  assert.equal(h.dialog().props.labels.description,'You can enjoy the personalised narration we create for you, or later add your own recordings whenever you wish.')
+  h.dialog().props.onClose();await h.settle()
+  assert.equal(h.dialog(),undefined)
+  assert.equal(h.uploads.length,0)
+  assert.ok(h.calls.every(c=>c.init.method!=='POST'))
+  h.button('Record or upload').props.onClick();await h.settle()
+  assert.equal(h.dialog().props.pendingRecording,null)
+  h.cleanup()
+ }
+})
+
 test('local time is explicit and server eligibility distinguishes replacement,submitted,late first and unavailable',()=>{
  const h=helpers(),item=dto().items[0]
  assert.match(h.formatMaterialTime('2026-10-26T00:00:00Z','Asia/Hong_Kong'),/8:00.*Hong Kong Standard Time/)
@@ -84,6 +125,7 @@ test('local time is explicit and server eligibility distinguishes replacement,su
 test('actual client keeps edit intent,uploads only on consented Save,and suppresses a double Save',async()=>{
  const h=harness();await h.settle();assert.equal(h.uploads.length,0)
  h.button('Replace recording').props.onClick();await h.settle()
+ assert.match(h.dialog().props.labels.description,/Your current recording stays in use until the new upload is saved\./)
  h.dialog().props.onRecordingSelected(recording);await h.settle();assert.equal(h.uploads.length,0)
  const save=h.dialog().props.onSave;save(recording);save(recording);await h.settle()
  assert.equal(h.uploads.length,1)

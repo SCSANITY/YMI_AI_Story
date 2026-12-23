@@ -1,7 +1,7 @@
 .methodPicker {
   border: 0;
   padding: 0;
-  margin: 20px 0 12px;
+  margin: 0 0 12px;
   min-width: 0;
 }
 .methodPicker legend {
@@ -122,9 +122,6 @@
     width: 15px;
     height: 15px;
   }
-  .methodPicker {
-    margin-top: 15px;
-  }
   .methodTip {
     max-width: 100%;
   }
@@ -166,6 +163,42 @@
     serif;
   letter-spacing: -0.037em;
 }
+.dialog[data-materials-dialog] .hint {
+  margin: 6px 0 0;
+  font: italic 16px/1.5 Georgia, "Times New Roman", serif;
+  color: #675e58;
+  text-wrap: pretty;
+}
+.recordActions {
+  display: flex;
+  flex-direction: column;
+  width: fit-content;
+  max-width: 100%;
+}
+.recordLater {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 40px;
+  border-radius: 10px;
+  color: #87420b;
+  font: 600 13px/1.4 var(--font-inter), Arial, sans-serif;
+  text-decoration: underline #bf895e;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+.recordLater:hover {
+  color: #642c07;
+  background: #ffefd6;
+  text-decoration-color: currentColor;
+}
+.recordLater:focus-visible {
+  outline: 2px solid #994b0b;
+  outline-offset: 1px;
+}
+.recordLater:active {
+  background: #ffe7c0;
+}
 @media (max-width: 700px) {
   .dialog[data-materials-dialog] {
     width: calc(100% - 22px);
@@ -173,9 +206,31 @@
   }
   .dialog[data-materials-dialog] h1 {
     font-size: 20px;
+    padding-right: 45px;
+  }
+  .dialog .heading {
+    padding-right: 0;
+  }
+  .dialog .close {
+    position: absolute;
+    top: 11px;
+    right: 12px;
+  }
+  .dialog[data-materials-dialog] .hint {
+    margin-top: 11px;
+    font-size: 15px;
+    line-height: 1.45;
+  }
+  .recordLater {
+    min-height: 44px;
   }
   .dialog[data-materials-dialog] p,
   .dialog[data-materials-dialog] label {
     font-size: 13px;
+  }
+}
+@media (max-width: 700px) and (max-height: 680px) {
+  .dialog[data-materials-dialog] {
+    max-height: calc(100dvh - 60px);
   }
 }

@@ -69,7 +69,8 @@ export function SignatureVoiceDialog({
 
   const [method,setMethod]=useState<VoiceMethod>(initialMethod)
   const [capturing,setCapturing]=useState(false)
-  const clips=useRef<Record<VoiceMethod,PendingVoiceRecording|null>>({record:null,upload:null})
+  // Keep the other tab's draft available and protect it from a one-click dismissal.
+  const [otherClip, setOtherClip] = useState<PendingVoiceRecording | null>(null)
   const [previewUrl,setPreviewUrl]=useState('')
   useEffect(()=>{
     if(method!=='upload' || !pendingRecording){setPreviewUrl('');return}
@@ -183,22 +184,23 @@ export function SignatureVoiceDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="signature-voice-dialog-title"
+        aria-describedby="signature-voice-dialog-description"
         data-signature-voice-dialog="true"
         data-mobile-presentation="bottom-sheet"
         className={(allowFileUpload?methodStyles.dialog+" ":"")+"flex max-h-[min(88dvh,760px)] w-full min-w-0 flex-col overflow-hidden rounded-[1.75rem] border border-white/70 bg-[#fffdf9] text-slate-900 shadow-[0_28px_80px_rgba(15,23,42,0.3)] sm:max-h-[calc(100dvh-2rem)] sm:max-w-2xl sm:rounded-[1.5rem]"}
       >
         <div className="relative flex shrink-0 items-start justify-between gap-3 border-b border-amber-100/80 bg-white/95 px-4 pb-3 pt-6 backdrop-blur-xl sm:gap-4 sm:px-6 sm:py-4">
           <span className="absolute left-1/2 top-2 h-1 w-10 -translate-x-1/2 rounded-full bg-slate-300 sm:hidden" aria-hidden="true" />
-          <div className="min-w-0 pr-1">
+          <div className={methodStyles.heading + " min-w-0 pr-1"}>
             <h1 id="signature-voice-dialog-title" className="font-serif text-xl font-bold leading-tight text-slate-950 sm:text-2xl">{labels.title}</h1>
-            <p className="mt-1 text-sm leading-5 text-slate-600 sm:leading-6">{labels.description}</p>
+            <p id="signature-voice-dialog-description" className={methodStyles.hint + " mt-1 text-sm leading-5 text-slate-600 sm:leading-6"}>{labels.description}</p>
           </div>
           <button
             ref={closeButtonRef}
             type="button"
             onClick={onClose}
             disabled={isSaving}
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-slate-500 transition hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 disabled:cursor-not-allowed disabled:opacity-50 sm:h-9 sm:w-9"
+            className={methodStyles.close + " grid h-11 w-11 shrink-0 place-items-center rounded-full text-slate-500 transition hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 disabled:cursor-not-allowed disabled:opacity-50 sm:h-9 sm:w-9"}
             aria-label={labels.close}
           >
             <X className="h-5 w-5" aria-hidden="true" />
@@ -207,11 +209,13 @@ export function SignatureVoiceDialog({
 
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 sm:px-6 sm:py-5">
           {allowFileUpload && <VoiceMethods mode={method} locked={isSaving || capturing} onChoose={next=>{
-            clips.current[method]=pendingRecording
+            if (next === method) return
+            setOtherClip(pendingRecording)
             setMethod(next);setAuthorized(false);setFileError('');onClearValidation()
-            onRecordingSelected(clips.current[next])
+            onRecordingSelected(otherClip)
           }}/>}
           {method==='record' && <VoiceRecorderPanel disabled={isSaving} compact={allowFileUpload} onCaptureChange={setCapturing}
+            onRecordLater={capturing || otherClip ? undefined : onClose}
             existingAssetId={existingAssetId}
             existingSignedUrl={existingSignedUrl}
             existingDurationSeconds={existingDurationSeconds}

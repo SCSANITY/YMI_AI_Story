@@ -270,7 +270,13 @@ export function OrderMaterialsClient({orderId,embedded=false}:{orderId:string;em
       })}
     </> : !error && <div className={styles.skeleton} role="status" aria-busy="true" aria-label="Opening your book materials"><div/><div/><div/></div>}
     {voiceItem?<SignatureVoiceDialog open allowFileUpload initialMethod={retryClips.current.get(voiceItem.cart_item_id)?.method} existingAssetId={null} existingSignedUrl={null} existingDurationSeconds={null} pendingRecording={recording} validationError={notes['voice-'+voiceItem.cart_item_id]?.text||null} isSaving={busyKeys.includes('voice-'+voiceItem.cart_item_id)}
-      labels={{title:voiceItem.voice_ready?'Replace recording':'Add your recording',description:voiceItem.voice_ready?'Upload a new recording to replace the current one. Your current recording stays in use until the new upload is saved.':voiceItem.edition==='original'?'Record or upload your voice for this story.':'Record or upload your voice to complete your book.',authorization:t('personalize.signatureVoiceAuthorization'),required:'Consent required',save:'Upload recording',saving:'Uploading...',remove:'Remove',close:'Close'}}
+      labels={{
+        title:voiceItem.voice_ready?'Replace recording':'Add your recording',
+        description:voiceItem.voice_ready
+          ? 'Upload a new recording to replace the current one. Your current recording stays in use until the new upload is saved.'
+          : 'You can enjoy the personalised narration we create for you, or later add your own recordings whenever you wish.',
+        authorization:t('personalize.signatureVoiceAuthorization'),required:'Consent required',save:'Upload recording',saving:'Uploading...',remove:'Remove',close:'Close'
+      }}
       onClose={()=>{if(!pending.current.has('voice-'+voiceItem.cart_item_id))setVoiceItem(null)}} onRecordingSelected={setRecording} onClearValidation={()=>notify('voice-'+voiceItem.cart_item_id,'')} onSave={(value,method)=>{void saveVoice(value,method)}} onRemove={()=>setRecording(null)} />:null}
   </Container>
 }
