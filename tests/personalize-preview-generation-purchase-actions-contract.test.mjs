@@ -46,6 +46,8 @@ test('Preview has a primary Purchase, secondary cart/share, and one acknowledgem
   assert.match(actions,/ShoppingCart/)
   assert.match(actions,/Share2/)
   assert.match(actions,/type="checkbox" checked=\{acknowledged\}/)
+  assert.ok(page.includes("acknowledgementLabel={t('personalize.checkoutAcknowledgement')}"))
+  assert.ok(page.includes("acknowledgementNote={t('personalize.checkoutAcknowledgementNote')}"))
   assert.match(page,/if \(!checkoutAcknowledged\) \{[\s\S]*setAcknowledgementError[\s\S]*return;/)
   assert.match(page,/onCart=\{\(\) => acknowledgeAction\(handleAddToCartClick\)\}/)
   assert.equal((page.match(/onPurchase=\{\(\) => acknowledgeAction\(handleCheckoutClick\)\}/g)||[]).length,2)

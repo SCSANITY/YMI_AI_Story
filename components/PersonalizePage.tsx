@@ -3067,7 +3067,9 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
                       actions={
                         <PreviewPurchaseActions
                           acknowledged={checkoutAcknowledged} onAcknowledged={value => { setCheckoutAcknowledged(value); if (value) setAcknowledgementError(null); }}
-                          acknowledgementLabel={t('personalize.checkoutAcknowledgement')} acknowledgementError={acknowledgementError}
+                          acknowledgementLabel={t('personalize.checkoutAcknowledgement')}
+                          acknowledgementNote={t('personalize.checkoutAcknowledgementNote')}
+                          acknowledgementError={acknowledgementError}
                           checkboxRef={checkoutAcknowledgementRef} price={purchasePrice} ready={purchaseReady} busy={purchaseBusy}
                           onShare={handleOpenPreviewShare} canShare={Boolean(creationId) && hasReadyPreviewCover && !previewError}
                           sharing={isPreparingShare} onCart={() => acknowledgeAction(handleAddToCartClick)}
