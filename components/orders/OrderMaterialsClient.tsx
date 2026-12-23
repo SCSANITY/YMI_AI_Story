@@ -252,7 +252,7 @@ export function OrderMaterialsClient({orderId,embedded=false}:{orderId:string;em
         return <div key={item.cart_item_id} hidden={item.cart_item_id!==selectedId} className={styles.panels+' '+(!hasVoice || item.edition==='original'?styles.single:'')}>
           {hasVoice && <section className={styles.panel+' '+styles.voice}>
             <div className={styles.sectionHead}><span className={styles.icon}><AudioLines/></span></div>
-            <h2>Voice recording</h2><p>Add a voice sample for your book's narration.</p>
+            <h2>Voice recording</h2><p>Add a voice sample for your book&apos;s narration.</p>
             <div className={styles.voiceWell}><span className={styles.voiceIcon}><Headphones/></span><div>
               <strong>{busyKeys.includes(voiceKey)?'Uploading recording\u2026':item.voice_ready?'Recording received':'No recording yet'}</strong>
               <small>{item.voice_uploaded_at?<>Uploaded <MaterialTime value={item.voice_uploaded_at}/></>:'Record here or choose an audio file.'}</small>

@@ -2543,6 +2543,7 @@ function PersonalizeWorkspace({ bookID, initialBook, originalAvailable = false, 
       }
     }, [
       cancelPreviewWatch,
+      personalizeDraftOwnerKey,
       photoPreparation,
       photoScope,
       watchPreviewJob,

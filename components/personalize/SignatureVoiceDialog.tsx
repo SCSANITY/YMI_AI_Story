@@ -1,7 +1,7 @@
 'use client'
 
 import dynamic from 'next/dynamic'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Loader2, Trash2, X } from 'lucide-react'
 import methodStyles from './VoiceMethods.module.css'
@@ -71,13 +71,18 @@ export function SignatureVoiceDialog({
   const [capturing,setCapturing]=useState(false)
   // Keep the other tab's draft available and protect it from a one-click dismissal.
   const [otherClip, setOtherClip] = useState<PendingVoiceRecording | null>(null)
-  const [previewUrl,setPreviewUrl]=useState('')
-  useEffect(()=>{
-    if(method!=='upload' || !pendingRecording){setPreviewUrl('');return}
-    const url=URL.createObjectURL(pendingRecording.file)
-    setPreviewUrl(url)
-    return ()=>URL.revokeObjectURL(url)
-  },[method,pendingRecording])
+  const previewFile = pendingRecording?.file
+  const attachUploadPreview = useCallback((audio: HTMLAudioElement | null) => {
+    if (!audio || !previewFile) return
+    const url = URL.createObjectURL(previewFile)
+    audio.src = url
+    return () => {
+      audio.removeAttribute('src')
+      audio.load()
+      URL.revokeObjectURL(url)
+    }
+  }, [previewFile])
+
   useEffect(() => {
     isSavingRef.current = isSaving
   }, [isSaving])
@@ -244,7 +249,7 @@ export function SignatureVoiceDialog({
                 }catch(error){onRecordingSelected(null);setFileError(error instanceof Error?error.message:'Please choose a supported audio file.')}
               }}/>
             <p className="mt-2 text-xs text-slate-600">Your file stays on this device until you consent and choose Upload recording.</p>
-            {previewUrl && <audio controls src={previewUrl} className="mt-3 w-full" aria-label="Preview selected recording"/>}
+            {previewFile && <audio ref={attachUploadPreview} controls className="mt-3 w-full" aria-label="Preview selected recording"/>}
             {(fileError || validationError)?<p role="alert" className="mt-2 text-xs text-rose-700">{fileError || validationError}</p>:null}
           </div>:null}
           <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-2xl border border-amber-100 bg-amber-50/55 p-3.5 text-sm leading-5 text-slate-700 sm:mt-5 sm:p-4 sm:leading-6">

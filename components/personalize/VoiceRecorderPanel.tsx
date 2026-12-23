@@ -270,7 +270,6 @@ export function VoiceRecorderPanel({
 
   useEffect(() => {
     // The selected asset can be restored or replaced by the parent workflow.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setSeconds(Math.max(0, Number(existingDurationSeconds) || 0))
   }, [existingAssetId, existingDurationSeconds])
 
