@@ -27,3 +27,18 @@
 
 .detailsLink:disabled,.chooseEdition:disabled{opacity:.5;cursor:not-allowed}
 .phoneRemainingCount{display:none}@media(max-width:767px) and (orientation:portrait){.phoneRemainingCount{display:inline}}
+
+@media (max-width: 700px) {
+  .messageEditor { padding: 27px 20px 22px; }
+  .messageEditor h2 { font-size: 22px; line-height: 1.16; margin-right: 14px; }
+}
+@media (max-width: 360px) {
+  .messageEditor { padding-inline: 16px; }
+  .editorActions button { padding-inline: 11px; }
+}
+@media (max-height: 650px) and (max-width: 700px) {
+  .messageEditor { max-height: calc(100dvh - 24px); padding-block: 18px; }
+  .messageEditor h2 { font-size: 20px; margin-right: 20px; margin-bottom: 8px; }
+  .messageEditor textarea { height: calc(5lh + 26px); }
+  .messageEditor label { margin-top: 10px; }
+}

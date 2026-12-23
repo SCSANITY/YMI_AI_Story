@@ -17,7 +17,7 @@ function loader(intl=Intl) {
    module:mod,exports:mod.exports,console,Intl:intl,navigator:{language:'zh-CN'},
    require(name){
     if(name==='lucide-react') return {Feather:wrap,ArrowRight:wrap}
-    if(name==='./OrderMaterials.module.css')return {}
+    if(name==='./OrderMaterials.module.css'||name==='./DedicationIntro.module.css')return {}
     if(name==='react')return React
     if(name==='react/jsx-runtime')return runtime
     if(name==='next/link')return function FixtureLink(props){return React.createElement('a',props)}
@@ -86,12 +86,27 @@ test('shipped summary ignores retained materials and renders no data or update c
 })
 
 
+test('editable dedications name the current child and associate the printing hint and status with the field',()=>{
+ const Editor=loader()('components/orders/MaterialMessageEditor.tsx').MaterialMessageEditor
+ for(const child_name of ['Mia','樂晴','  ',null]){
+  const item={...state(false).items[0],cart_item_id:'sample',child_name,can_edit_dedication:true,dedication:{body:null,revision:1}}
+  const html=renderToStaticMarkup(React.createElement(Editor,{item,save:async()=>{},busy:false}))
+  assert.match(html,/<h2[^>]+id="dedication-sample-title".*💕.*A Special Message/)
+  if(child_name?.trim())assert.ok(html.includes('<bdi>'+child_name+'</bdi>'))
+  else assert.doesNotMatch(html,/<bdi>|A Special Message for/)
+  assert.match(html,/id="dedication-sample-hint">Write a few heartfelt words, a blessing, or a little note just for them\. We’ll beautifully print it on a special page at the beginning of their book\.<\/p>/)
+  assert.match(html,/<textarea[^>]*aria-labelledby="dedication-sample-title"[^>]*aria-describedby="dedication-sample-hint dedication-sample-status"/)
+  assert.match(html,/Optional/)
+ }
+})
+
 test('final saved messages are plain text;empty final messages name the child with no input or typing hints',()=>{
  const Editor=loader()('components/orders/MaterialMessageEditor.tsx').MaterialMessageEditor
  for(const body of ['Saved message\nWith love',null]){
   const item={...state(false).items[0],dedication:{body,revision:1}}
   const html=renderToStaticMarkup(React.createElement(Editor,{item,save:async()=>{},busy:false}))
   assert.doesNotMatch(html,/<textarea|Leave empty|300 characters|window has closed/)
+  assert.doesNotMatch(html,/A Special Message|Write a few heartfelt words/)
   if(body)assert.match(html,/Saved message/);else assert.match(html,/No message for <bdi>Alston<\/bdi>/)
  }
 })

@@ -557,6 +557,10 @@
     font-size: 20px;
     line-height: 1.3;
   }
+  .embedded form.dedication h2 {
+    font-size: 20px;
+    line-height: 1.23;
+  }
   .embedded .intro {
     margin: 12px 0 16px;
   }

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Feather, ArrowRight } from "lucide-react";
+import { DedicationIntro } from "@/components/dedication/DedicationIntro";
 import type { MaterialItem } from "@/lib/order-materials";
 import {
   dedicationBodyMetrics,
@@ -37,21 +38,16 @@ export function MaterialMessageEditor({
     characters > DEDICATION_MAX_CHARACTERS ||
     lineBreaks > DEDICATION_MAX_LINE_BREAKS;
   const field = "dedication-" + item.cart_item_id;
-  const title = (
-    <>
-      <div className={styles.sectionHead}>
-        <span className={styles.icon}>
-          <Feather />
-        </span>
-        <span className={styles.optional}>Optional</span>
-      </div>
-      <h2>Dedication</h2>
-    </>
-  );
   if (!item.can_edit_dedication)
     return (
       <section className={`${styles.panel} ${styles.dedication}`}>
-        {title}
+        <div className={styles.sectionHead}>
+          <span className={styles.icon}>
+            <Feather />
+          </span>
+          <span className={styles.optional}>Optional</span>
+        </div>
+        <h2>Dedication</h2>
         {stored ? (
           <p className="whitespace-pre-wrap break-words">{stored}</p>
         ) : (
@@ -74,17 +70,20 @@ export function MaterialMessageEditor({
           .catch(() => {});
       }}
     >
-      {title}
-      <label htmlFor={field}>
-        Your printed message for <bdi>{item.child_name || "this book"}</bdi>.
-      </label>
+      <DedicationIntro
+        childName={item.child_name}
+        titleId={field + "-title"}
+        hintId={field + "-hint"}
+        badge={<span className={styles.optional}>Optional</span>}
+      />
       <textarea
         id={field}
         rows={4}
         value={body}
         readOnly={busy}
         aria-invalid={tooLong || stale}
-        aria-describedby={field + "-status"}
+        aria-labelledby={field + "-title"}
+        aria-describedby={field + "-hint " + field + "-status"}
         placeholder={
           item.child_name ? `Dear ${item.child_name}, …` : "Write your message…"
         }

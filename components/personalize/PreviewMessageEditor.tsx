@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
+import { DedicationIntro } from '@/components/dedication/DedicationIntro'
 import { DEDICATION_MAX_CHARACTERS, DEDICATION_MAX_LINE_BREAKS, dedicationBodyMetrics, validDedicationBody, type DedicationChoice } from '@/lib/dedication'
 import { getDedicationPreset } from '@/lib/dedication-presets'
 import { readPreviewDedications, savePreviewDedication } from '@/services/preview-dedication'
@@ -66,10 +67,9 @@ export function PreviewMessageEditor({ creationId, childName, bookID, onClose, o
   return createPortal(<div className={styles.dialogBackdrop} onMouseDown={event => { if (event.target === event.currentTarget && !saving) onClose() }}>
     <div ref={panel} className={styles.messageEditor} role="dialog" aria-modal="true" aria-labelledby={titleId}>
       <button type="button" className={styles.dialogClose} aria-label="Close message editor" disabled={saving} onClick={onClose}><X size={19} /></button>
-      <h2 id={titleId}>A message for {childName}</h2>
-      <p>We’ll print your words on a special page in the finished book. You can also review your message from your order page.</p>
+      <DedicationIntro childName={childName} titleId={titleId} hintId={`${titleId}-hint`} />
       <label htmlFor={`${titleId}-body`}>Your message</label>
-      <textarea ref={textarea} id={`${titleId}-body`} rows={7} value={draft} disabled={saving} onChange={event => { edited.current = true; setDraft(event.target.value) }} />
+      <textarea ref={textarea} id={`${titleId}-body`} aria-describedby={`${titleId}-hint`} rows={7} value={draft} disabled={saving} onChange={event => { edited.current = true; setDraft(event.target.value) }} />
       <small>{dedicationBodyMetrics(draft).characters}/{DEDICATION_MAX_CHARACTERS} characters · up to {DEDICATION_MAX_LINE_BREAKS} line breaks</small>
       <div className={styles.editorFeedback} role={error ? 'alert' : 'status'}>{error || (!choice ? 'Preparing your book’s message editor…' : '\u00a0')}</div>
       <div className={styles.editorActions}><button type="button" disabled={saving || !choice} onClick={() => void save('skipped')}>No Thanks</button><button type="button" disabled={saving || !choice || !validDedicationBody(draft)} onClick={() => void save('confirmed')}>{saving ? 'Saving…' : 'Save message'}</button></div>
