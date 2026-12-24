@@ -328,6 +328,10 @@ export function getEmailTemplateCatalogSummary() {
 }
 
 const reminderStage = (id: string) => id === 'stage-2' ? 2 : id === 'stage-3' ? 3 : 1
+const reminderBook = {
+  name: 'The Secret Journey Through Eight Plants', childName: 'Mia', quantity: 1,
+  edition: 'personalised', packageType: 'basic',
+} as const
 
 export function previewSubject(template: EmailTemplateDefinition, id: string) {
   if (template.id === 'final-delivery') {
@@ -339,7 +343,7 @@ export function previewSubject(template: EmailTemplateDefinition, id: string) {
     return logisticsSubject(event, event === 'tracking-update', sampleOrderLabel)
   }
   if (template.id === 'unpaid-reminder') {
-    return buildAbandonmentEmailCopy(reminderStage(id), [{ name: 'The Secret Journey Through Eight Plants', childName: 'Mia', quantity: 1 }], 'Sophie').subject
+    return buildAbandonmentEmailCopy(reminderStage(id), [reminderBook], 'Sophie').subject
   }
   if (template.id === 'support-reply') return id === 'follow-up'
     ? buildSupportReplySubject(sampleReplyAlias) : buildSupportThreadSubject(sampleReplyAlias)
@@ -408,14 +412,7 @@ export async function renderEmailTemplatePreview(
           resumeUrl="https://www.ymistory.com/checkout?orderId=sample-order"
           stage={reminderStage(variantId)}
           firstName="Sophie"
-          items={[
-            {
-              name: 'The Secret Journey Through Eight Plants',
-              quantity: 1,
-              childName: 'Mia',
-              coverImageUrl,
-            },
-          ]}
+          items={[{ ...reminderBook, coverImageUrl }]}
         />
       )
       break

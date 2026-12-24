@@ -63,6 +63,29 @@ test('confirmation cover title belongs to the displayed Creation even when recei
   assert.deepEqual(h.calls.find(call => call[0] === 'sign'), ['sign', 'raw-private', 'synthetic/cover.webp', 31536000])
 })
 
+test('reminder edition follows each creation, independent of signing, quantity and selected package', async () => {
+  const line = (snapshot, job, type, quantity = 1) => ({
+    ...creation('Demo', job), quantity, package_type: type, product_type: type === 'digital' ? 'ebook' : 'physical',
+    creations: { ...creation('Demo', job).creations, customize_snapshot: snapshot },
+  })
+  const h = harness({ fail: true, rows: [
+    line({ textOverrides: { child_name: 'Mia' } }, 'p1', 'digital'),
+    line({ edition: 'original' }, 'p2', 'supreme', 2),
+    line({ edition: 'personalised' }, null, 'basic'),
+    line({}, null, 'digital'),
+    line({ source: 'christmas-gift' }, 'p3', 'softcover'),
+    line({ edition: 'unknown' }, 'p4', 'basic'),
+    line(null, null, null),
+  ] })
+  const books = await h.api.loadOrderItemsWithCovers('order')
+  assert.deepEqual(Array.from(books, b => b.edition), ['personalised', 'original', 'personalised', undefined, undefined, undefined, undefined])
+  assert.deepEqual(Array.from(books, b => b.packageType), ['digital', 'supreme', 'basic', 'digital', 'softcover', 'basic', null])
+  assert.equal(books[1].quantity, 2)
+  assert.ok(books.every(b => !b.coverImageUrl))
+  const shipment = await h.api.loadOrderItemsWithCovers('order', 'shipment')
+  assert.ok(shipment.every(b => !('edition' in b)))
+})
+
 test('one physical line keeps its title and image in reminder and shipment', async () => {
   const h = harness({ rows: [creation('Alston', 'alston-preview')] })
   for (const scope of ['reminder', 'shipment']) {

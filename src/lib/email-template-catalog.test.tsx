@@ -246,6 +246,7 @@ test('unpaid reminder previews show the three approved messages at their existin
     assert.match(html, body)
     assert.match(html, /mia-cover\.webp/)
     assert.match(html, /The Secret Journey Through Eight Plants/)
+    assert.match(html, /Personalised · Hardcover/)
     assert.match(html, /With warmth,[\s\S]*The YMI Story Team/)
     assert.match(html, new RegExp(`href="https://www.ymistory.com/checkout\\?orderId=sample-order"[^>]*>${cta}</a>`))
     assert.equal((html.match(/checkout\?orderId=sample-order/g) ?? []).length, 1)

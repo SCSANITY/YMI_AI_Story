@@ -329,6 +329,14 @@ function bookDetails(item: CoverLine | undefined, covers: Awaited<ReturnType<typ
   }
 }
 
+function reminderEdition(creation: CoverLine['creations']): 'original' | 'personalised' | undefined {
+  const snapshot = creation?.customize_snapshot
+  if (!snapshot || snapshot.source === 'christmas-gift') return undefined
+  if (snapshot.edition === 'original' || snapshot.edition === 'personalised') return snapshot.edition
+  // The Preview flow can create snapshots without an explicit edition.
+  if (snapshot.edition == null && creation.preview_job_id) return 'personalised'
+}
+
 export async function loadOrderItemsWithCovers(orderId: string, scope: 'reminder' | 'shipment' = 'reminder') {
   const deliveryFields = scope === 'shipment'
     ? 'current_final:jobs!fk_final_job(upgrade_id), final_preview_purchase_sources(preview_job_id),'
@@ -345,6 +353,7 @@ export async function loadOrderItemsWithCovers(orderId: string, scope: 'reminder
   const covers = await emailCoverUrls(items)
   return items.map(item => ({
     ...bookDetails(item, covers),
+    ...(scope === 'reminder' ? { edition: reminderEdition(item.creations) } : {}),
     quantity: Number(item.quantity ?? 1),
     childName: resolveChildNameFromCustomization({
       customizeSnapshot: item.creations?.customize_snapshot,

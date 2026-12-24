@@ -14,6 +14,10 @@ const formats: Record<string, string> = {
   basic: 'Hardcover', supreme: 'Hardcover + Voice', digital: 'PDF Only', softcover: 'Softcover',
 }
 
+export function emailBookFormat(packageType?: string | null) {
+  return packageType && Object.hasOwn(formats, packageType) ? formats[packageType] : undefined
+}
+
 function Shelf({ books, caption }: { books: EmailBook[]; caption: string }) {
   const width = books.length === 2 || books.length === 4 ? 490 : 710
   return (
@@ -33,7 +37,7 @@ function Shelf({ books, caption }: { books: EmailBook[]; caption: string }) {
                   minHeight: '2.48em', maxWidth: 163, textWrap: 'balance', overflowWrap: 'anywhere',
                 }}>{book.name}</div>
                 <div className="ym-book-format" style={{ margin: '5px auto 0', font: '12px/1.4 Segoe UI,Arial,sans-serif', color: '#805c33' }}>
-                  {formats[book.packageType ?? '']}{book.quantity > 1 ? ' × ' + book.quantity : ''}
+                  {emailBookFormat(book.packageType)}{book.quantity > 1 ? ' × ' + book.quantity : ''}
                 </div>
               </div>
             </div>

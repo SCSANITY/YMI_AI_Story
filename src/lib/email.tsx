@@ -19,6 +19,7 @@ import { buildPdfDeliveryLink } from '@/lib/pdf-delivery-link'
 import { buildCartReminderText, CartReminderEmail, CART_REMINDER_SUBJECT } from '@/components/emails/CartReminderEmail'
 import {
   AbandonmentEmail,
+  type AbandonmentItem,
   buildAbandonmentEmailCopy,
 } from '@/components/emails/AbandonmentEmail'
 import type { ReminderStage } from '@/lib/unpaid-reminders'
@@ -528,7 +529,7 @@ type SendUnpaidReminderEmailParams = {
   orderId: string
   displayId?: string | null
   resumeUrl?: string
-  items?: { name: string; quantity: number; childName?: string; coverImageUrl?: string }[]
+  items?: AbandonmentItem[]
   customerId?: string | null
   stage: ReminderStage
 }

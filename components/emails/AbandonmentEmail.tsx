@@ -1,13 +1,12 @@
 import * as React from 'react'
 import { Img, Link, Section, Text } from '@react-email/components'
 import { EmailLayout, emailAsset, emailTheme, emailButtons } from './EmailLayout'
+import { emailBookFormat, type EmailBook } from './BookCoverCard'
 import type { ReminderStage } from '@/lib/unpaid-reminders'
 
-type AbandonmentItem = {
-  name: string
-  quantity: number
+export type AbandonmentItem = EmailBook & {
+  edition?: 'original' | 'personalised'
   childName?: string
-  coverImageUrl?: string
 }
 
 type AbandonmentEmailProps = {
@@ -28,7 +27,10 @@ export function buildAbandonmentEmailCopy(
   items: readonly AbandonmentItem[],
   firstName?: string | null
 ) {
-  const candidate = normalizeName(items[0]?.childName)
+  // Copy describes the entire order, including any lines beyond the visible cards.
+  const personalised = items.length > 0 && items.every(item => item.edition === 'personalised')
+  const hardcover = items.length > 0 && items.every(item => item.packageType === 'basic' || item.packageType === 'supreme')
+  const candidate = personalised ? normalizeName(items[0]?.childName) : null
   const child = candidate && items.every((item) => normalizeName(item.childName) === candidate)
     ? candidate
     : null
@@ -40,14 +42,22 @@ export function buildAbandonmentEmailCopy(
       return {
         subject: child ? `A little adventure is waiting for ${child}` : 'A little adventure is waiting',
         title: 'A little adventure is waiting',
-        preheader: 'A personalised hardcover, ready for your first reading together.',
+        preheader: personalised && hardcover
+          ? 'A personalised hardcover, ready for your first reading together.'
+          : multipleBooks ? 'Your stories are waiting for you.' : 'Your story is waiting for you.',
         greeting,
         paragraphs: [
-          `A little adventure with ${child ?? 'your child'} at its heart is still in your basket.`,
-          'Imagine opening the book together. They spot their name, recognise themselves in the illustrations, and look up at you with a delighted “That’s me!”',
-          multipleBooks
-            ? 'You’ve chosen the stories. Now let’s turn them into personalised hardcover keepsakes, ready for your first reading together.'
-            : 'You’ve chosen the story. Now let’s turn it into a personalised hardcover keepsake, ready for your first reading together.',
+          personalised
+            ? `A little adventure with ${child ?? 'your child'} at its heart is still in your basket.`
+            : multipleBooks ? 'The stories you chose are still in your basket.' : 'The story you chose is still in your basket.',
+          personalised
+            ? 'Imagine opening the book together. They spot their name, recognise themselves in the illustrations, and look up at you with a delighted “That’s me!”'
+            : 'Imagine settling in together for a story. Which picture will make your little one pause and ask, “What happens next?”',
+          !personalised || !hardcover
+            ? 'Complete your order and look forward to a little reading time together.'
+            : multipleBooks
+              ? 'You’ve chosen the stories. Now let’s turn them into personalised hardcover keepsakes, ready for your first reading together.'
+              : 'You’ve chosen the story. Now let’s turn it into a personalised hardcover keepsake, ready for your first reading together.',
         ],
         cta: 'Bring Their Story to Life',
         help: 'If there’s anything you’d like to know before placing your order, simply reply to this email. We’d be delighted to help you make this gift feel just right.',
@@ -59,8 +69,12 @@ export function buildAbandonmentEmailCopy(
         preheader: 'One adventure can start a dozen little conversations.',
         greeting,
         paragraphs: [
-          'The first surprise is seeing themselves on the page. The next is imagining what they could do.',
-          `As ${child ?? 'your child'} steps into the adventure, a story can become an invitation to ask questions, explore a brave choice, or notice a small act of kindness.`,
+          personalised
+            ? 'The first surprise is seeing themselves on the page. The next is imagining what they could do.'
+            : 'Sometimes it’s the smallest detail in a picture that catches a child’s eye.',
+          personalised
+            ? `As ${child ?? 'your child'} steps into the adventure, a story can become an invitation to ask questions, explore a brave choice, or notice a small act of kindness.`
+            : 'Following a character through an adventure can open up a conversation about a brave choice or a small act of kindness.',
           'Read together, pause at a favourite illustration, and ask, “What would you do?” Those little conversations are where inner growth can begin.',
           multipleBooks
             ? 'The books you chose are still in your basket. Make them theirs, and see where the stories take you together.'
@@ -75,8 +89,14 @@ export function buildAbandonmentEmailCopy(
         preheader: 'A keepsake for this little chapter of childhood.',
         greeting,
         paragraphs: [
-          `Of all the books on the shelf, imagine ${child ?? 'your child'} reaching for the one with their name on it.`,
-          'Perhaps it becomes the story you share before lights out, the book packed for a weekend away, or a favourite they proudly show someone they love.',
+          personalised && hardcover
+            ? `Of all the books on the shelf, imagine ${child ?? 'your child'} reaching for the one with their name on it.`
+            : personalised
+              ? `Imagine ${child ?? 'your child'} seeing their name in the story and asking, “Can we read it again?”`
+              : 'Imagine your child getting to the end of the story and asking, “Can we read it again?”',
+          hardcover
+            ? 'Perhaps it becomes the story you share before lights out, the book packed for a weekend away, or a favourite they proudly show someone they love.'
+            : 'Perhaps it becomes the story you share before lights out, or a favourite they can’t wait to show someone they love.',
           'With each reading, it can gather memories of this chapter of childhood, and the moments you made time to share.',
           multipleBooks
             ? 'The books you chose are still in your basket. Complete your order, and give them stories to call their own.'
@@ -89,6 +109,11 @@ export function buildAbandonmentEmailCopy(
 }
 
 function BookCard({ item, compact }: { item: AbandonmentItem; compact: boolean }) {
+  const label = [
+    item.edition === 'personalised' ? 'Personalised' : item.edition === 'original' ? 'Original' : null,
+    emailBookFormat(item.packageType),
+    item.quantity > 1 ? `${item.quantity} copies` : null,
+  ].filter(Boolean).join(' · ')
   return (
     <Section style={styles.card}>
       <Img
@@ -98,9 +123,7 @@ function BookCard({ item, compact }: { item: AbandonmentItem; compact: boolean }
         style={styles.cover}
       />
       <Text style={styles.bookTitle}>{item.name}</Text>
-      <Text style={styles.bookType}>
-        Personalised Hardcover{item.quantity > 1 ? ` · ${item.quantity} copies` : ''}
-      </Text>
+      {label && <Text style={styles.bookType}>{label}</Text>}
     </Section>
   )
 }

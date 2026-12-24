@@ -56,14 +56,14 @@ test('keeps the unpaid checkout-resume email outside the order-access promise', 
 })
 
 test('personalizes the subject and salutation without borrowing one child’s name for another book', async () => {
-  const items = [{ name: "Mia's Forest Adventure", quantity: 1, childName: '  Mia  ' }]
+  const items = [{ name: "Mia's Forest Adventure", quantity: 1, childName: '  Mia  ', edition: 'personalised' as const }]
   const copy = buildAbandonmentEmailCopy(1, items, ' Sophie ')
   assert.equal(copy.subject, 'A little adventure is waiting for Mia')
   assert.equal(copy.greeting, 'Hi Sophie,')
   assert.equal(buildAbandonmentEmailCopy(2, items).subject, 'Where will Mia’s story take you?')
   assert.equal(buildAbandonmentEmailCopy(3, items).subject, 'A story Mia can call their own')
 
-  const mixedItems = [...items, { name: "Jack's Ocean Adventure", quantity: 2, childName: 'Jack' }]
+  const mixedItems = [...items, { name: "Jack's Ocean Adventure", quantity: 2, childName: 'Jack', edition: 'personalised' as const }]
   const mixedCopy = buildAbandonmentEmailCopy(2, mixedItems)
   assert.equal(mixedCopy.subject, 'Where will the story take you?')
   assert.equal(mixedCopy.greeting, 'Hi there,')
@@ -78,10 +78,49 @@ test('personalizes the subject and salutation without borrowing one child’s na
 })
 
 test('uses natural unpaid-reminder copy when a legacy item has no child name', () => {
-  const copy = buildAbandonmentEmailCopy(3, [{ name: 'Forest Adventure', quantity: 1 }])
+  const copy = buildAbandonmentEmailCopy(3, [{ name: 'Forest Adventure', quantity: 1, edition: 'personalised', packageType: 'basic' }])
   assert.equal(copy.subject, 'A story to call their own')
   assert.equal(copy.greeting, 'Hi there,')
   assert.match(copy.paragraphs.join(' '), /imagine your child reaching/)
+})
+
+test('all reminder stages label mixed lines and avoid shared personalisation or print promises', async () => {
+  const items = [
+    { name: 'Forest', childName: 'Mia', edition: 'personalised', packageType: 'digital', quantity: 1 },
+    { name: 'Ocean', childName: 'Mia', edition: 'original', packageType: 'supreme', quantity: 2 },
+  ] as const
+  for (const stage of [1, 2, 3] as const) {
+    const copy = buildAbandonmentEmailCopy(stage, items)
+    assert.doesNotMatch(JSON.stringify(copy), /Mia|hardcover|see(ing)? themselves|their name|on the shelf|packed for/i)
+    const html = await render(<AbandonmentEmail stage={stage} items={items} resumeUrl="#resume" />)
+    assert.match(html, /Forest[\s\S]*Personalised · PDF Only[\s\S]*Ocean[\s\S]*Original · Hardcover \+ Voice · 2 copies/)
+    assert.equal((html.match(/href="#resume"/g) ?? []).length, 1)
+  }
+})
+
+test('personalised PDFs keep child copy and physical editions keep the original hardcover wording', () => {
+  const book = { name: 'Ocean', childName: 'Mia', edition: 'personalised' as const, quantity: 1 }
+  const pdf = { ...book, packageType: 'digital' }
+  const voice = { ...book, packageType: 'supreme' }
+  assert.match(buildAbandonmentEmailCopy(1, [voice]).preheader, /personalised hardcover/)
+  assert.match(buildAbandonmentEmailCopy(1, [pdf]).paragraphs[0], /with Mia/)
+  assert.match(buildAbandonmentEmailCopy(3, [pdf]).paragraphs[0], /Mia seeing their name/)
+  assert.doesNotMatch(JSON.stringify(buildAbandonmentEmailCopy(1, [voice, pdf])), /hardcover/i)
+  assert.doesNotMatch(JSON.stringify(buildAbandonmentEmailCopy(3, [voice, pdf])), /on the shelf|packed for/)
+})
+
+test('unknown metadata never supplies a guessed edition and hidden lines still inform the copy', async () => {
+  const unknown = { name: 'Forest', quantity: 1, packageType: 'digital' }
+  const copy = buildAbandonmentEmailCopy(3, [unknown])
+  assert.match(copy.paragraphs[0], /your child getting to the end/)
+  const html = await render(<AbandonmentEmail stage={1} resumeUrl="#resume"
+    items={[unknown, { name: 'Sea', quantity: 2, packageType: 'constructor' }]} />)
+  assert.match(html, />PDF Only</)
+  assert.match(html, />2 copies</)
+  assert.doesNotMatch(html, /personalised|original ·|hardcover|constructor/i)
+  const printed = { ...unknown, childName: 'Mia', edition: 'personalised' as const, packageType: 'basic' }
+  const nine = [...Array(8).fill(printed), { ...unknown, edition: 'original' as const }]
+  assert.doesNotMatch(JSON.stringify(buildAbandonmentEmailCopy(1, nine)), /hardcover|Mia|their name/i)
 })
 
 test('shipped email links directly to a validated carrier URL and labels tracking-only updates', async () => {
