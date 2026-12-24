@@ -55,6 +55,25 @@ test('the same asset in paid My Books respects the source, not the file name', (
     assert.equal(count(PurchasedBooksGrid,{...props,items}),expected)
   }
 })
+test('paid Preview statuses sit once above the title and off the artwork, while catalog badges stay on the cover', () => {
+  for (const [purchaseState, finalReady, badge] of [
+    ['purchased', false, 'preparing'], ['purchased', true, 'ready'], ['refunded', true, 'refunded'],
+  ]) {
+    for (const personalized of [true, false]) {
+      const items = [{creation_id:'c',template_id:'story',preview_job_id: 'job',purchaseState,finalReady,
+        customize_snapshot:personalized ? {} : {edition:'original'}}]
+      const html = renderToStaticMarkup(h(PurchasedBooksGrid,{t,items,buildReaderHref:()=>'/reader',resolveCover:()=>src}))
+      const label = 'myBooks.' + badge + 'Badge'
+      // The disabled refund action also uses refundedBadge, below the title.
+      assert.equal(html.slice(0,html.indexOf('<h3')).split(label).length,2)
+      assert.equal(html.split(label).length,purchaseState === 'refunded' ? 3 : 2)
+      assert.ok(html.indexOf('glass-panel') > 0)
+      assert.equal(html.indexOf(label) > html.indexOf('glass-panel'), personalized)
+      assert.ok(html.indexOf(label) < html.indexOf('<h3'))
+      if (purchaseState === 'refunded') assert.match(html, /disabled=""/)
+    }
+  }
+})
 test('mixed cart and checkout rows do not crop catalog art; gift card redemption retains the Preview', () => {
   const item={id:'i',creationId:'c',bookID:'story',personalization:{previewJobId:'job',bookType:'basic'},book:{coverUrl:src,title:'Story'},coverStatus:'ready',priceAtPurchase:40,quantity:1}
   const props={t,items:[item,{...item,id:'other',personalization:{bookType:'basic'}}],displayCurrency:'USD',selectedCurrency:'USD',

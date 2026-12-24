@@ -46,6 +46,23 @@ export function PurchasedBooksGrid({
           : item.finalReady
             ? t('myBooks.readyBadge')
             : t('myBooks.preparingBadge')
+        const personalizedCover = hasPreviewArtwork(item.preview_job_id, item.customize_snapshot)
+        const statusBadge = (
+          <div
+            className={`pointer-events-none inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold uppercase tracking-[0.08em] shadow-sm ${
+              personalizedCover ? '-ml-1.5 mb-2 self-start' : 'absolute left-3 top-3 z-30'
+            } ${
+              isRefunded
+                ? 'bg-gray-900/75 text-white'
+                : item.finalReady
+                  ? 'bg-emerald-600 text-white'
+                  : personalizedCover ? 'bg-amber-50 text-amber-800' : 'bg-white/92 text-amber-700'
+            }`}
+          >
+            {isRefunded ? <RotateCcw className="h-3 w-3" /> : item.finalReady ? <BookOpen className="h-3 w-3" /> : <Clock3 className="h-3 w-3" />}
+            {statusLabel}
+          </div>
+        )
 
         return (
           <div
@@ -63,7 +80,7 @@ export function PurchasedBooksGrid({
             }}
           >
             <BookCardCover
-              creationCover={hasPreviewArtwork(item.preview_job_id, item.customize_snapshot)}
+              creationCover={personalizedCover}
               src={resolveCover(item)}
               alt={displayTitle}
               placeholderLabel={t('myBooks.previewPreparing')}
@@ -85,18 +102,7 @@ export function PurchasedBooksGrid({
                 style={{ background: 'linear-gradient(105deg, transparent 40%, rgba(255,255,255,0.18) 50%, transparent 60%)' }}
               />
 
-              <div
-                className={`pointer-events-none absolute left-3 top-3 z-30 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold uppercase tracking-[0.08em] shadow-sm ${
-                  isRefunded
-                    ? 'bg-gray-900/75 text-white'
-                    : item.finalReady
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-white/92 text-amber-700'
-                }`}
-              >
-                {isRefunded ? <RotateCcw className="h-3 w-3" /> : item.finalReady ? <BookOpen className="h-3 w-3" /> : <Clock3 className="h-3 w-3" />}
-                {statusLabel}
-              </div>
+              {!personalizedCover && statusBadge}
 
               {isPending ? (
                 <div className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center rounded-[inherit] bg-white/24 backdrop-blur-[2px]">
@@ -107,7 +113,10 @@ export function PurchasedBooksGrid({
               ) : null}
             </BookCardCover>
 
-            <div className="glass-panel flex flex-1 flex-col rounded-xl px-4 pb-4 pt-10 md:-mt-6 md:rounded-2xl md:px-5 md:pb-5 md:pt-14 -mt-4">
+            <div className={`glass-panel -mt-4 flex flex-1 flex-col rounded-xl px-4 pb-4 md:-mt-6 md:rounded-2xl md:px-5 md:pb-5 ${
+              personalizedCover ? 'pt-8' : 'pt-10 md:pt-14'
+            }`}>
+              {personalizedCover && statusBadge}
               <div className="flex flex-1 flex-col">
                 {!isRefunded ? (
                   <button
