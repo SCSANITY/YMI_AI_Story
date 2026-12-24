@@ -28,8 +28,9 @@ export function OrderDetailPanels({ items, order, stripeSessionId, t }: OrderDet
         <div className="space-y-4">
           {items.map((item) => (
             <div key={item.cart_item_id} className="flex items-center gap-4">
-              <span className="relative block h-20 w-16 shrink-0 overflow-hidden rounded-xl bg-gray-100 shadow-md shadow-black/10">
+              <span className="relative block size-16 shrink-0 overflow-hidden rounded-xl bg-gray-100 shadow-md shadow-black/10">
                 <OrderCoverImage
+                  creationCover={!order.gift_checkout && item.package_type !== 'softcover' && !!item.preview_cover_url}
                   cartItemId={item.cart_item_id}
                   orderId={order.order_id}
                   stripeSessionId={stripeSessionId}

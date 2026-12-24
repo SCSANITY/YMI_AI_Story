@@ -402,7 +402,7 @@
 }
 .aa-cover {
   width: 32px;
-  height: 38px;
+  aspect-ratio: 1;
   display: grid;
   place-items: center;
   flex: none;
@@ -580,7 +580,6 @@
 }
 .aa-drawer[data-list='preview'] .aa-cover {
   width: 40px;
-  height: 48px;
 }
 .aa-drawer[data-list='preview'] .aa-grow strong {
   font-size: 15px;

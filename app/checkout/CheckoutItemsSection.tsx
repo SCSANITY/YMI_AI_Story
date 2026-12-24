@@ -10,6 +10,7 @@ import { CheckoutBookList } from './CheckoutBookList';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Button } from '@/components/Button';
 import OrderCoverImage from '@/components/OrderCoverImage';
+import { hasPreviewArtwork } from '@/lib/creation-cover';
 import type { CartItem } from '@/types';
 import { CheckoutCurrency, formatCurrencyAmount } from '@/lib/locale-pricing';
 import { resolveCartItemDisplayTitle } from '@/lib/personalized-book-title';
@@ -201,12 +202,13 @@ export function CheckoutItemsSection({
                           onChange={() => toggleAddFromCart(item.id)}
                         />
                         <OrderCoverImage
+                          creationCover={hasPreviewArtwork(item.personalization?.previewJobId, item.personalization)}
                           cartItemId={item.id}
                           src={resolveCoverUrl(item)}
                           status={resolveCoverStatus(item)}
                           alt={displayTitle}
                           sizes="56px"
-                          className="h-[72px] w-14 rounded-lg"
+                          className="size-14 rounded-lg"
                           imageClassName="object-cover"
                         />
                         <div className="min-w-0">
@@ -291,12 +293,13 @@ export function CheckoutItemsSection({
                     >
                       <div className="grid grid-cols-[3.25rem_minmax(0,1fr)] items-start gap-3">
                         <OrderCoverImage
+                          creationCover={!originalEdition && hasPreviewArtwork(item.personalization?.previewJobId, item.personalization)}
                           cartItemId={item.id}
                           src={resolveCoverUrl(item)}
                           status={resolveCoverStatus(item)}
                           alt={displayTitle}
                           sizes="52px"
-                          className="h-[4.25rem] w-[3.25rem] rounded-md"
+                          className="size-[3.25rem] rounded-md"
                           imageClassName="object-contain"
                         />
                         <div className="min-w-0">

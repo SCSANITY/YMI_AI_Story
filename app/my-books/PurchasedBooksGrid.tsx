@@ -2,6 +2,7 @@
 
 import { BookOpen, Clock3, RotateCcw } from 'lucide-react'
 import { BookCardCover } from '@/components/BookCardCover'
+import { hasPreviewArtwork } from '@/lib/creation-cover'
 import { resolvePersonalizedBookTitle } from '@/lib/personalized-book-title'
 import type { CreationItem } from './myBooksTypes'
 import { PdfOnlyBadge, SignatureVoiceBadge } from '@/components/SignatureVoiceEditionNotice'
@@ -62,6 +63,7 @@ export function PurchasedBooksGrid({
             }}
           >
             <BookCardCover
+              creationCover={hasPreviewArtwork(item.preview_job_id, item.customize_snapshot)}
               src={resolveCover(item)}
               alt={displayTitle}
               placeholderLabel={t('myBooks.previewPreparing')}

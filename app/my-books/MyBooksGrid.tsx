@@ -3,6 +3,7 @@
 import { PenLine, ShoppingCart, Sparkles, Trash2 } from 'lucide-react'
 import { Button } from '@/components/Button'
 import { BookCardCover } from '@/components/BookCardCover'
+import { hasPreviewArtwork } from '@/lib/creation-cover'
 import { formatDisplayCurrency } from '@/lib/locale-pricing'
 import type { DisplayCurrency } from '@/types'
 import type { CreationItem } from './myBooksTypes'
@@ -71,6 +72,7 @@ export function MyBooksGrid({
             aria-busy={isPreviewPending || undefined}
           >
             <BookCardCover
+              creationCover={hasPreviewArtwork(item.preview_job_id, item.customize_snapshot)}
               src={resolveCover(item)}
               alt={title}
               placeholderLabel={t('myBooks.previewPreparing')}

@@ -241,7 +241,7 @@ export function OrderMaterialsClient({orderId,embedded=false}:{orderId:string;em
       {items?.length===0 && <p>There are no materials to submit for this order.</p>}
       <div className={styles.bookNav} role="group" aria-label="Choose a book">{items?.map(item=><button type="button" key={item.cart_item_id}
         aria-pressed={item.cart_item_id===selectedId} className={item.cart_item_id===selectedId?styles.chosen:''} onClick={()=>setSelected(item.cart_item_id)}>
-        <OrderCoverImage src={item.book?.cover_url} status={item.book?.cover_status} alt="" sizes="38px" className={styles.cover} placeholderLabel=""/>
+        <OrderCoverImage src={item.book?.cover_url} status={item.book?.cover_status} creationCover={item.edition !== 'original' && !!item.book?.cover_url} alt="" sizes="38px" className={styles.cover} placeholderLabel=""/>
         <span><strong>{item.book?.title || 'Your book'}</strong><small>{item.package_type==='supreme'?'Hardcover + Voice':'Hardcover'}</small></span>
         {item.cart_item_id===selectedId && <Check/>}
       </button>)}</div>

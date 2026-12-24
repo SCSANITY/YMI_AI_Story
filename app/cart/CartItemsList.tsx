@@ -7,6 +7,7 @@ import type { PurchasePackageType } from '@/lib/purchase-configuration';
 import { CheckSquare, Loader2, Pencil, Square, Trash2 } from 'lucide-react';
 import { Button } from '@/components/Button';
 import OrderCoverImage from '@/components/OrderCoverImage';
+import { hasPreviewArtwork } from '@/lib/creation-cover';
 import { formatDisplayCurrency } from '@/lib/locale-pricing';
 import { cartItemUnitPrice } from '@/lib/cart-price';
 import { resolveCartItemDisplayTitle } from '@/lib/personalized-book-title';
@@ -112,15 +113,16 @@ const CartItemCard = memo(function CartItemCard({
         disabled={hasPendingAction}
         className={css.cover + " block shrink-0"}
       >
-        <span className="relative block h-28 w-20 sm:h-32 sm:w-24 overflow-hidden rounded-xl bg-amber-50 shadow-sm">
+        <span className="relative block aspect-square w-20 sm:w-24 overflow-hidden rounded-xl bg-amber-50 shadow-sm">
           <OrderCoverImage
+            creationCover={hasPreviewArtwork(item.personalization?.previewJobId, item.personalization)}
             cartItemId={item.id}
             src={resolveCartItemPreviewCover(item)}
             status={resolveCartItemPreviewCoverStatus(item)}
             alt={displayTitle}
             sizes="(max-width: 640px) 80px, 96px"
             className="h-full w-full"
-            imageClassName="object-cover saturate-110 contrast-110 brightness-105"
+            imageClassName="object-cover"
           />
         </span>
       </button>

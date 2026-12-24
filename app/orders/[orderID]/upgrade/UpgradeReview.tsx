@@ -1,6 +1,7 @@
 'use client'
 
 import Image from 'next/image'
+import { CreationCover } from '@/components/CreationCover'
 import { useEffect, useRef, useState } from 'react'
 import { formatMajorCurrencyValue, fromMinorUnit, SUPPORTED_CHECKOUT_CURRENCIES, type CheckoutCurrency } from '@/lib/locale-pricing'
 import { isUuid } from '@/lib/validators'
@@ -133,7 +134,13 @@ export function UpgradeReview({ orderId }: { orderId: string }) {
               {book.status === 'available' && !book.original && ' You can also record a personal message.'}</>}</p>
           <div className={styles.panel} aria-busy={busy}>
             <div className={styles.book}>
-              {book.status === 'available' && book.cover && <Image unoptimized src={book.cover} alt="" width={66} height={74} />}
+              {book.status === 'available' && book.cover && (
+                <span className={styles.cover}>
+                  <CreationCover enabled={!book.original}>
+                    <Image unoptimized src={book.cover} alt="" width={65} height={65} />
+                  </CreationCover>
+                </span>
+              )}
               <div>
                 <strong>{book.status === 'paid' ? 'Hardcover + Voice' : book.title}</strong>
                 <small>{quote.quantity} {quote.quantity === 1 ? 'copy' : 'copies'}

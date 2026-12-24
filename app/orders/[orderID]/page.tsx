@@ -95,7 +95,7 @@ function OrderDetailLoadingShell({
             <div className="h-4 w-24 animate-pulse rounded-full bg-slate-200" />
             {Array.from({ length: 2 }).map((_, index) => (
               <div key={index} className="flex items-center gap-4">
-                <div className="h-20 w-16 shrink-0 animate-pulse rounded-xl bg-slate-100" />
+                <div className="size-16 shrink-0 animate-pulse rounded-xl bg-slate-100" />
                 <div className="min-w-0 flex-1 space-y-2">
                   <div className="h-4 w-48 max-w-full animate-pulse rounded-full bg-slate-200" />
                   <div className="h-3 w-20 animate-pulse rounded-full bg-slate-100" />

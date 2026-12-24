@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import { Loader2, Minus, Plus, ShoppingCart, Trash2, X } from 'lucide-react'
 import { Button } from '@/components/Button'
 import OrderCoverImage from '@/components/OrderCoverImage'
+import { hasPreviewArtwork } from '@/lib/creation-cover'
 import { formatDisplayCurrency } from '@/lib/locale-pricing'
 import { cartItemUnitPrice, hasCartItemPrice, CART_PRICE_LOAD_ERROR } from '@/lib/cart-price'
 import { resolveCartItemDisplayTitle } from '@/lib/personalized-book-title'
@@ -193,7 +194,7 @@ function MiniCartComponent({
         <div className="space-y-3 px-4 py-4">
           {Array.from({ length: 2 }).map((_, index) => (
             <div key={index} className="flex gap-3" aria-hidden="true">
-              <div className="h-16 w-12 shrink-0 animate-pulse rounded-md bg-amber-50" />
+              <div className="size-12 shrink-0 animate-pulse rounded-md bg-amber-50" />
               <div className="min-w-0 flex-1 space-y-2 pt-1">
                 <div className="h-4 w-4/5 animate-pulse rounded-full bg-slate-100" />
                 <div className="h-3 w-2/5 animate-pulse rounded-full bg-slate-100" />
@@ -222,12 +223,13 @@ function MiniCartComponent({
             return (
               <div key={item.id} className="flex gap-3 border-b border-slate-100 py-3 last:border-b-0">
                 <OrderCoverImage
+                  creationCover={hasPreviewArtwork(item.personalization?.previewJobId, item.personalization)}
                   cartItemId={item.id}
                   src={resolveCartItemPreviewCover(item)}
                   status={resolveCartItemPreviewCoverStatus(item)}
                   alt={displayTitle}
                   sizes="48px"
-                  className="h-16 w-12 shrink-0 rounded-md"
+                  className="size-12 shrink-0 rounded-md"
                   imageClassName="object-cover"
                   placeholderLabel={t('cart.miniCoverLoading')}
                 />

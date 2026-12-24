@@ -29,7 +29,7 @@ export function CheckoutLoadingShell() {
           <aside className="h-fit rounded-[28px] border border-white/75 bg-white/78 p-5 shadow-[0_20px_55px_rgba(97,67,33,0.09)] sm:p-6">
             <div className="h-6 w-32 animate-pulse rounded-full bg-slate-200 motion-reduce:animate-none" />
             <div className="mt-6 flex gap-4">
-              <div className="h-24 w-20 animate-pulse rounded-xl bg-amber-50 motion-reduce:animate-none" />
+              <div className="size-[3.25rem] animate-pulse rounded-xl bg-amber-50 motion-reduce:animate-none" />
               <div className="flex-1 space-y-3 pt-1">
                 <div className="h-4 w-4/5 animate-pulse rounded-full bg-slate-200 motion-reduce:animate-none" />
                 <div className="h-3 w-2/5 animate-pulse rounded-full bg-slate-100 motion-reduce:animate-none" />

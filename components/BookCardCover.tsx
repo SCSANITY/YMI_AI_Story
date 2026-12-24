@@ -3,8 +3,10 @@
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import Image from 'next/image'
 import { shouldBypassNextImageOptimization } from '@/lib/storage-images'
+import { CreationCover } from './CreationCover'
 
 type BookCardCoverProps = {
+  creationCover?: boolean
   src: string | null
   alt: string
   children?: ReactNode
@@ -22,6 +24,7 @@ const BOOK_CARD_IMAGE_SIZES = '(max-width: 767px) 46vw, (max-width: 1279px) 30vw
 const CUTOUT_COVER_SIZE = 1200
 
 export function BookCardCover({
+  creationCover = false,
   src,
   alt,
   children,
@@ -50,25 +53,27 @@ export function BookCardCover({
   const unoptimized = shouldBypassNextImageOptimization(src)
   const imageStyle: CSSProperties | undefined = coverZoom ? { transform: `scale(${coverZoom})` } : undefined
 
-  if (cutout) {
+  if (creationCover || cutout) {
     return (
       <div className="relative w-full z-10">
         <div className={`book-cover-motion relative w-full ${isMuted ? 'saturate-75' : ''}`}>
-          <Image
-            src={src}
-            alt={alt}
-            width={CUTOUT_COVER_SIZE}
-            height={CUTOUT_COVER_SIZE}
-            sizes={BOOK_CARD_IMAGE_SIZES}
-            priority={loading === 'eager'}
-            loading={loading === 'eager' ? undefined : loading}
-            decoding={decoding}
-            fetchPriority={fetchPriority}
-            unoptimized={unoptimized}
-            style={imageStyle}
-            onError={() => setFailedSrc(src)}
-            className={`block h-auto w-full select-none book-cover-img ${isMuted ? 'blur-[1.5px] opacity-65' : ''}`}
-          />
+          <CreationCover enabled={creationCover}>
+            <Image
+              src={src}
+              alt={alt}
+              width={CUTOUT_COVER_SIZE}
+              height={CUTOUT_COVER_SIZE}
+              sizes={BOOK_CARD_IMAGE_SIZES}
+              priority={loading === 'eager'}
+              loading={loading === 'eager' ? undefined : loading}
+              decoding={decoding}
+              fetchPriority={fetchPriority}
+              unoptimized={unoptimized}
+              style={imageStyle}
+              onError={() => setFailedSrc(src)}
+              className={`block h-auto w-full select-none ${creationCover ? '' : 'book-cover-img'} ${isMuted ? 'blur-[1.5px] opacity-65' : ''}`}
+            />
+          </CreationCover>
           {isMuted ? (
             <div aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-xl bg-white/35 backdrop-blur-[1px] md:rounded-2xl" />
           ) : null}

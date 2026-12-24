@@ -313,6 +313,18 @@ test('paid inline materials show the right controls for all six editions without
  h.cleanup()
 })
 
+test('material navigation trims signed Preview covers including legacy lines without edition',async()=>{
+ const items=[undefined,'personalised','original','personalised'].map((edition,i)=>({
+  ...dto().items[0],edition,cart_item_id:'line-'+i,
+  book:{title:'Book '+i,cover_url:i===3?null:'/sample'+i,cover_status:i===3?'pending':'ready'},
+ }))
+ const h=harness({initial:{order_id:order,items}})
+ await h.settle()
+ const covers=h.nodes().filter(n=>n.type==='cover')
+ assert.deepEqual(covers.map(n=>n.props.creationCover),[true,true,false,false])
+ h.cleanup()
+})
+
 test('saving a message leaves the voice action available and deduplicates the same submission',async()=>{
  let release
  const held=new Promise(resolve=>{release=resolve})

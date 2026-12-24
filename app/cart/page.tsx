@@ -27,7 +27,7 @@ function CartLoadingContent() {
         {Array.from({ length: 2 }).map((_, index) => (
           <div key={index} className="glass-panel flex gap-3 rounded-2xl p-4 sm:gap-4 md:p-6">
             <div className="mt-2 h-5 w-5 shrink-0 animate-pulse rounded bg-amber-100/80" />
-            <div className="h-28 w-20 shrink-0 animate-pulse rounded-xl bg-amber-50 sm:h-32 sm:w-24" />
+            <div className="size-[76px] shrink-0 animate-pulse rounded-xl bg-amber-50 max-[371px]:size-14 sm:size-24" />
             <div className="min-w-0 flex-1 space-y-4">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div className="min-w-0 flex-1 space-y-2">

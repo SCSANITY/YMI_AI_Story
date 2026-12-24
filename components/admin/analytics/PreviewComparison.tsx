@@ -1,4 +1,5 @@
 import Image from 'next/image'
+import { CreationCover } from '@/components/CreationCover'
 import { ArrowRight, BookOpen, Expand, X } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
 import type {
@@ -11,15 +12,17 @@ export function PreviewThumbnail({ src }: { src?: string }) {
   return (
     <span className="aa-cover">
       {src && !failed ? (
-        <Image
-          unoptimized
-          alt=""
-          src={src}
-          width={36}
-          height={44}
-          loading="lazy"
-          onError={() => setFailed(true)}
-        />
+        <CreationCover>
+          <Image
+            unoptimized
+            alt=""
+            src={src}
+            width={36}
+            height={36}
+            loading="lazy"
+            onError={() => setFailed(true)}
+          />
+        </CreationCover>
       ) : (
         <BookOpen size={16} />
       )}

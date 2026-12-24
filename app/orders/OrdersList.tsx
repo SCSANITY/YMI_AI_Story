@@ -80,11 +80,13 @@ export function OrdersList({
                     const back = order.more_covers?.[index]
                     return <span key={index} className={styles.back} aria-hidden="true">
                       {back?.cover_url && <OrderCoverImage src={back.cover_url} status={back.cover_status}
+                        creationCover={!order.gift_checkout}
                         alt="" sizes="64px" className="h-full w-full" placeholderLabel="" />}
                     </span>
                   })}
-                <span className="relative block h-20 w-16 shrink-0 overflow-hidden rounded-lg bg-gray-100">
+                <span className="relative block size-16 shrink-0 overflow-hidden rounded-lg bg-gray-100">
                   <OrderCoverImage
+                    creationCover={!order.gift_checkout}
                     cartItemId={order.cover_cart_item_id}
                     src={order.cover_url}
                     status={order.cover_status}
