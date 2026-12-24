@@ -262,6 +262,14 @@ html[lang='zh-TW'] .font-serif {
   pointer-events: none;
 }
 
+/* Only the personalized cover defines the book outline. Cart and Orders
+   wrap OrderCoverImage in a second slot. Preserve catalog and empty slots. */
+:is(div, span)[data-cover-slot]:has(> [data-creation-cover]),
+[data-cover-slot]:has(> [data-cover-slot] > [data-creation-cover]) {
+  border-radius: 0;
+  background: transparent;
+}
+
 .book-cover-img {
   filter:
     drop-shadow(-7px 8px 10px rgba(0, 0, 0, 0.35))

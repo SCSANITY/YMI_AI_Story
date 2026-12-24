@@ -35,6 +35,23 @@ function count(component, props) {
   return (html.match(/data-creation-cover=/g) || []).length
 }
 
+// CSS removes a slot's clipping only while it directly wraps a personalized
+// frame, optionally inside one more slot (Cart and stacked Orders).
+function slotCounts(component, props) {
+  const html = renderToStaticMarkup(h(component, props))
+  const paths = html.matchAll(/((?:<(?:span|div) [^>]*data-cover-slot=""[^>]*>)+)<span [^>]*data-creation-cover=""/g)
+  return Array.from(paths, match => match[1].split('data-cover-slot').length - 1)
+}
+
+test('only generated artwork claims the thumbnail slots, never a placeholder or catalog image', () => {
+  const props = { src, status: 'ready', alt: '', creationCover: true }
+  assert.deepEqual(slotCounts(OrderCoverImage, props), [1])
+  assert.deepEqual(slotCounts(OrderCoverImage, {...props, creationCover:false}), [])
+  assert.deepEqual(slotCounts(OrderCoverImage, {...props, status:'pending'}), [])
+  assert.deepEqual(slotCounts(PreviewThumbnail, {src}), [1])
+  assert.deepEqual(slotCounts(PreviewThumbnail, {}), [])
+})
+
 test('known Preview only, independent of extension, no extra wrapping of catalog art or placeholders', () => {
   for (const url of [src,'/fixture.jpg','/fixture.png?test=1']) {
     for(const component of [OrderCoverImage,BookCardCover]) {
@@ -79,6 +96,8 @@ test('mixed cart and checkout rows do not crop catalog art; gift card redemption
   const props={t,items:[item,{...item,id:'other',personalization:{bookType:'basic'}}],displayCurrency:'USD',selectedCurrency:'USD',
     selectedIds:[],dedicationChoices:{},remainingCartItems:[],resolveCoverUrl:()=>src,resolveCoverStatus:()=>'ready'}
   assert.equal(count(CartItemsList,props),1)
+  assert.deepEqual(slotCounts(CartItemsList,props),[2])
+  assert.deepEqual(slotCounts(CheckoutItemsSection,props),[1])
   assert.equal(count(CheckoutItemsSection,{...props,giftItemId:'i'}),1)
   assert.equal(count(CheckoutItemsSection,{...props,originalEdition:true}),0)
 })
@@ -86,5 +105,6 @@ test('order stack decorates each generated cover once, excludes gift orders and 
   const line={cover_url:src,cover_status:'ready'}
   const order={...line,order_id:'o',item_count:3,order_status:'shipped',more_covers:[line,{...line,cover_status:'pending'}]}
   assert.equal(count(OrdersList,{orders:[order],t}),2)
+  assert.deepEqual(slotCounts(OrdersList,{orders:[order],t}),[2,2])
   assert.equal(count(OrdersList,{orders:[{...order,gift_checkout:true}],t}),0)
 })

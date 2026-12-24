@@ -81,7 +81,7 @@ export default function OrderCoverImage({
   const shouldShowImage = Boolean(currentSrc && currentStatus === 'ready')
 
   return (
-    <div className={`relative overflow-hidden bg-amber-50 ${className}`}>
+    <div data-cover-slot="" className={`relative overflow-hidden bg-amber-50 ${className}`}>
       {shouldShowImage ? (
         <CreationCover enabled={creationCover}>
           <Image

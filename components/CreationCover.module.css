@@ -3,17 +3,23 @@
   display: block;
   width: 100%;
   aspect-ratio: 1;
+  flex: none;
+  box-shadow: 0 2px 4px #351d1217;
   container-type: inline-size;
   pointer-events: none;
 }
 
 .face {
+  /* The spine stays straight. Each right corner spans 3% of the side.
+     Mirrored cubics meet the straight edges at zero curvature. */
+  --outline: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cpath d='M0 0H97C98.2 0 98.8 0 99.4 .6C100 1.2 100 1.8 100 3V97C100 98.2 100 98.8 99.4 99.4C98.8 100 98.2 100 97 100H0Z'/%3E%3C/svg%3E");
+  --paper: clamp(1px, .78cqi, 2px);
   position: absolute;
   inset: 0;
   overflow: hidden;
   isolation: isolate;
-  border-radius: 2px 4px 4px 2px;
-  box-shadow: 0 2px 4px #351d1224;
+  -webkit-mask: var(--outline) center / 100% 100% no-repeat;
+  mask: var(--outline) center / 100% 100% no-repeat;
 }
 
 /* Match PreviewBookPageContent's centered 13.5% bleed on each side.
@@ -31,22 +37,15 @@
   content: '';
   position: absolute;
   inset: 0;
-  box-shadow: inset 0 -1px #e8deca;
+  box-shadow: inset 0 1px #ffffff36, inset 0 -1px #b7a489, inset 0 calc(-1 * var(--paper)) #f7f0dd;
   background: linear-gradient(90deg, #19081866, #fff2 3%, #23162359 5%, transparent 8%);
 }
 
 @container (min-width: 80px) {
-  .face {
-    --paper: clamp(2px, 1.6cqi, 4px);
-    border-radius: 4px 5% 5% 4px;
-    box-shadow: 0 3px 6px #351d121f;
-  }
-
   .face::after {
     background:
       linear-gradient(90deg, #100b2366, #fff2 2.2%, #2316234d 4.2%, #fff3 5.2%, transparent 8%),
       linear-gradient(125deg, #fff2, transparent 44%, #1307210b);
-    box-shadow: inset 0 1px #ffffff52, inset 0 -1px #b7a489, inset 0 calc(-1 * var(--paper)) #f7f0dd;
   }
 
   .face::before {

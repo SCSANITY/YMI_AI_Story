@@ -135,7 +135,7 @@ export function UpgradeReview({ orderId }: { orderId: string }) {
           <div className={styles.panel} aria-busy={busy}>
             <div className={styles.book}>
               {book.status === 'available' && book.cover && (
-                <span className={styles.cover}>
+                <span data-cover-slot="" className={styles.cover}>
                   <CreationCover enabled={!book.original}>
                     <Image unoptimized src={book.cover} alt="" width={65} height={65} />
                   </CreationCover>

@@ -78,13 +78,13 @@ export function OrdersList({
                 <span className={styles.covers} data-layers={layers}>
                   {Array.from({length: layers}, (_, index) => {
                     const back = order.more_covers?.[index]
-                    return <span key={index} className={styles.back} aria-hidden="true">
+                    return <span key={index} data-cover-slot="" className={styles.back} aria-hidden="true">
                       {back?.cover_url && <OrderCoverImage src={back.cover_url} status={back.cover_status}
                         creationCover={!order.gift_checkout}
                         alt="" sizes="64px" className="h-full w-full" placeholderLabel="" />}
                     </span>
                   })}
-                <span className="relative block size-16 shrink-0 overflow-hidden rounded-lg bg-gray-100">
+                <span data-cover-slot="" className="relative block size-16 shrink-0 overflow-hidden rounded-lg bg-gray-100">
                   <OrderCoverImage
                     creationCover={!order.gift_checkout}
                     cartItemId={order.cover_cart_item_id}

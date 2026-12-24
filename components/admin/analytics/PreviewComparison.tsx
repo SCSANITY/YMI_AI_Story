@@ -10,7 +10,7 @@ import type {
 export function PreviewThumbnail({ src }: { src?: string }) {
   const [failed, setFailed] = useState(false)
   return (
-    <span className="aa-cover">
+    <span data-cover-slot="" className="aa-cover">
       {src && !failed ? (
         <CreationCover>
           <Image

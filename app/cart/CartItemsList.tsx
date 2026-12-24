@@ -113,7 +113,7 @@ const CartItemCard = memo(function CartItemCard({
         disabled={hasPendingAction}
         className={css.cover + " block shrink-0"}
       >
-        <span className="relative block aspect-square w-20 sm:w-24 overflow-hidden rounded-xl bg-amber-50 shadow-sm">
+        <span data-cover-slot="" className="relative block aspect-square w-20 sm:w-24 overflow-hidden rounded-xl bg-amber-50 shadow-sm">
           <OrderCoverImage
             creationCover={hasPreviewArtwork(item.personalization?.previewJobId, item.personalization)}
             cartItemId={item.id}
