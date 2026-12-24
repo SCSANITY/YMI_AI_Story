@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { emailButtons, emailTheme, emailAsset } from './EmailLayout'
+import { bookOutline, emailButtons, emailTheme, emailAsset } from './EmailLayout'
 import type { GeneralMailDocument, GeneralMailInline } from '@/lib/general-mail-content'
 import { actionBase, type ReleaseAction, type ReleaseLinks } from '@/lib/release-mail-body'
 
@@ -27,7 +27,7 @@ export function EditedReleaseBody({ document, links, cover, seal, pdf }: {
       const Tag = b.type === 'heading' ? 'h2' : b.type === 'quote' ? 'blockquote' : 'p'
       const action = b.content.length === 1 && !!b.content[0].href
       return <React.Fragment key={i}>
-        {pdf && b.content.some(part=>part.href === actionBase+'pdf') && <img alt="Your book cover" src={cover || emailAsset('cover-placeholder.png')} width={150} style={{display:'block',margin:'16px auto'}} />}
+        {pdf && b.content.some(part=>part.href === actionBase+'pdf') && <img alt="Your book cover" src={cover || emailAsset('cover-placeholder.png')} width={150} style={{display:'block',margin:'16px auto',...bookOutline(cover)}} />}
         <Tag style={{margin:'0 0 14px',textAlign:action?'center':undefined}}>{inline(b.content,action)}</Tag>
       </React.Fragment>
     })}

@@ -1,5 +1,6 @@
 import { isGiftCreation, scopedSongPath } from '@/lib/gift-song'
-import { readReleaseBody } from '@/lib/release-mail-body'
+import { frontPageIndex, pdfEmailCover, personalisedPdf, type PdfCover } from '@/lib/pdf-email-cover'
+import { readReleaseBody, releaseBodyPrefix } from '@/lib/release-mail-body'
 import { purchasedLineEdition } from '@/lib/package-pricing'
 import { proofEditRevision } from '@/lib/proof-edit-revision'
 import { FINAL_PDF_DELIVERY_LINK_TTL_SECONDS, sendOrderDeliveryEmail } from '@/lib/email'
@@ -185,6 +186,7 @@ export async function releaseFinalJob(params: {
   finalJobId: string
   releaseMode: FinalReleaseMode
   expectedSongPath?: string
+  expectedCover?: string
   expectedRevision?: number
   deliveryNote?: string
   approvedByCustomerId?: string | null
@@ -308,6 +310,8 @@ export async function releaseFinalJob(params: {
   let publishedAt = finalJob.released_at
   let pdfPath: string
   let previewPath: string | null
+  let mailCover: PdfCover | undefined
+  const personalised = personalisedPdf(finalJob.creations)
   let approvedPageCount: number
 
   if (alreadyPdfReleased) {
@@ -326,6 +330,13 @@ export async function releaseFinalJob(params: {
     }
     pdfPath = savedPath
     previewPath = getFinalPdfPreviewImagePath(linkedOutputAssets, [])
+    if (personalised && previewPath && (isScopedFinalApprovedPage(scope, previewPath) || isLegacyFinalManualPage(scope.orderId, previewPath))) {
+      const path = previewPath
+      const { data: row } = await supabaseAdmin.from('final_job_pages').select('approved_source')
+        .eq('final_job_id', finalJobId).eq('approved_output_path', path).maybeSingle()
+      mailCover = await pdfEmailCover({ path, approvedSource: row?.approved_source ?? null, revision, job: finalJobId },
+        () => downloadStorageBuffer(path))
+    }
     approvedPageCount = Number(finalJob.approved_pages || 0)
   } else {
     const { data: pages, error: pagesError } = await supabaseAdmin
@@ -363,11 +374,24 @@ export async function releaseFinalJob(params: {
       })
     }
 
+    const front = frontPageIndex(linkedOutputAssets)
+    if (personalised && deliveryNote.startsWith(releaseBodyPrefix) && !params.expectedCover) {
+      throw new FinalArtifactConflict('Review the approved front cover before release.')
+    }
     const artifact = await buildFinalPdfReleaseArtifact({
       outputAssets: linkedOutputAssets,
       totalPages: expectedTotalPages,
       approvedPages,
-      loadApprovedPage: (path) => downloadStorageBuffer(path),
+      loadApprovedPage: async (path, index) => {
+        const buffer = await downloadStorageBuffer(path)
+        if (personalised && index === front) {
+          const page = pages.find(row => row.page_index === front)
+          // Reuse the exact bytes going into the PDF, before upload or publication.
+          mailCover = await pdfEmailCover({ path, approvedSource: page?.approved_source ?? null, revision, job: finalJobId },
+            async () => buffer, params.expectedCover)
+        }
+        return buffer
+      },
     })
     pdfPath = getNewFinalPdfReleasePath(scope)
     previewPath = artifact.previewImagePath
@@ -404,7 +428,8 @@ export async function releaseFinalJob(params: {
 
   // Cover thumbnail must outlive the 72h PDF link — the email may be opened weeks
   // later, and a broken cover looks worse than a missing one. 1-year signed URL.
-  const previewImageUrl = previewPath ? await signStorageUrl(previewPath, 60 * 60 * 24 * 365) : null
+  const previewImageUrl = previewPath && !mailCover?.image && mailCover?.fallback !== 'placeholder'
+    ? await signStorageUrl(previewPath, 60 * 60 * 24 * 365).catch(() => null) : null
   let emailSentAt = alreadyPdfReleased ? finalJob.email_sent_at : null
 
   try {
@@ -438,6 +463,7 @@ export async function releaseFinalJob(params: {
       finalJobId,
       downloadUrl: signedPdf.signedUrl,
       previewImageUrl: previewImageUrl ?? undefined,
+      inlineCover: mailCover?.image,
       proofRevision: revision,
       deliveryNote,
       retryFailed: true,

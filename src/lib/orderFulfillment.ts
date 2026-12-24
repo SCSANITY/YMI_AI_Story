@@ -283,7 +283,7 @@ function previewId(line: CoverLine) {
 // Cover resolution is optional. A bad job or failed signature affects only its own lines.
 async function emailCoverUrls(lines: CoverLine[]) {
   const ids = Array.from(new Set(lines.map(previewId).filter((id): id is string => Boolean(id))))
-  const covers = new Map<string, string>()
+  const covers = new Map<string, { url: string; front: boolean }>()
   if (!ids.length) return covers
   try {
     const { data } = await supabaseAdmin.from('jobs').select('job_id, output_assets').in('job_id', ids)
@@ -300,7 +300,7 @@ async function emailCoverUrls(lines: CoverLine[]) {
         const bucket = assertSignableStorageBucket(assets?.bucket || 'raw-private')
         const { data: signed } = await supabaseAdmin.storage.from(bucket)
           .createSignedUrl(page.storage_path, EMAIL_COVER_URL_TTL_SECONDS)
-        if (signed?.signedUrl) covers.set(job.job_id, signed.signedUrl)
+        if (signed?.signedUrl) covers.set(job.job_id, { url: signed.signedUrl, front: page.page_index === 0 })
       } catch {
         continue
       }
@@ -312,8 +312,10 @@ async function emailCoverUrls(lines: CoverLine[]) {
   return covers
 }
 
-function bookDetails(item: CoverLine | undefined, covers: Map<string, string>, fallbackTitle?: string) {
+function bookDetails(item: CoverLine | undefined, covers: Awaited<ReturnType<typeof emailCoverUrls>>, fallbackTitle?: string) {
   const id = item && previewId(item)
+  const cover = id ? covers.get(id) : undefined
+  const snapshot = item?.creations?.customize_snapshot
   return {
     name: resolvePersonalizedBookTitle({
       templateId: item?.creations?.template_id ?? fallbackTitle,
@@ -322,7 +324,8 @@ function bookDetails(item: CoverLine | undefined, covers: Map<string, string>, f
       fallbackTitle,
     }),
     packageType: item?.current_final?.upgrade_id ? 'supreme' : item?.package_type,
-    coverImageUrl: id ? covers.get(id) : undefined,
+    coverImageUrl: cover?.url,
+    previewCover: Boolean(cover?.front && snapshot && snapshot.edition !== 'original' && snapshot.source !== 'christmas-gift'),
   }
 }
 

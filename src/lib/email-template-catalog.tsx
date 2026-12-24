@@ -351,10 +351,12 @@ export function previewSubject(template: EmailTemplateDefinition, id: string) {
 export async function renderEmailTemplatePreview(
   templateId: string,
   variantId = 'default',
-  options?: { coverImageUrl?: string }
+  options?: { coverImageUrl?: string; sampleCover?: string }
 ) {
   const orderUrl = 'https://www.ymistory.com/orders/sample-order'
   const coverImageUrl = options?.coverImageUrl
+  const sampleCover = options?.sampleCover
+  const demo = { child_name: 'Cici', name: "Cici's Christmas Aurora", coverImageUrl: sampleCover }
   let node: React.ReactElement | null = null
 
   switch (templateId) {
@@ -367,9 +369,10 @@ export async function renderEmailTemplatePreview(
       break
     case 'order-confirmation': {
       const sample = confirmationSamples.find(sample => sample.id === variantId) ?? confirmationSamples[0]
-      const items = sampleBooks(sample).map(book => ({
+      const items = sampleBooks(sample).map((book, index) => ({
         ...book, packageType: book.package_type,
         coverImageUrl: sample.formats.length === 1 ? coverImageUrl : book.coverImageUrl,
+        ...(index === 0 && sampleCover && sample.edition === 'personalised' && !sample.gift ? demo : {}),
       }))
       const actionable = items.filter(hasBookMaterialFields)
       const physical = items.some(item => item.package_type !== 'digital')
@@ -431,7 +434,7 @@ export async function renderEmailTemplatePreview(
           orderUrl={orderUrl}
           displayId={sampleOrderLabel}
           downloadUrl="https://www.ymistory.com/api/orders/sample-order/download"
-          coverImageUrl={coverImageUrl}
+          coverImageUrl={sample.edition === 'personalised' && !sample.gift ? sampleCover ?? coverImageUrl : coverImageUrl}
           firstName="Sophie"
           upgradeOffer={format === 'basic' ? upgradeOffer(book.name, book.quantity, 20000, 'HKD') : undefined}
           voiceUpgradeUrl={format === 'basic' ? '#signature-voice-upgrade' : undefined}
@@ -458,8 +461,8 @@ export async function renderEmailTemplatePreview(
       const status = isTrackingUpdate ? 'shipped' : event
       const books = variantId.endsWith('-multi')
         ? sampleBooks(confirmationSamples.find(sample => sample.id === 'mixed-voice-ready')!)
-            .map(book => ({ ...book, packageType: book.package_type }))
-        : [{ name: 'Your Storybook', quantity: 1, coverImageUrl }]
+            .map((book, index) => ({ ...book, packageType: book.package_type, ...(index === 0 && sampleCover ? demo : {}) }))
+        : [{ name: 'Your Storybook', quantity: 1, coverImageUrl, ...(sampleCover ? demo : {}) }]
       const statusLabel =
         event === 'production'
           ? 'Printing'

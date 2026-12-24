@@ -45,6 +45,11 @@ const SOCIAL_LINKS = [
 ] as const
 
 /** Resolve an email asset URL. Reads env at call time so previews can override. */
+export function bookOutline(src?: string) {
+  return src?.startsWith('cid:ymi-cover-') || src?.startsWith('data:image/jpeg;base64,') || src?.endsWith('cici-cover-v1.jpg')
+    ? { borderRadius: '0 3% 3% 0' } : {}
+}
+
 export function emailAsset(file: string): string {
   const base = process.env.EMAIL_ASSET_BASE || `${SITE}/email-assets`
   return `${base}/${file}`

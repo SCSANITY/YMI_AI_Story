@@ -168,6 +168,10 @@ function makeHarness() {
     },
   }
   const stubs = {
+    '@/lib/print-purchase-server': {},
+    '@/lib/release-template-snapshot': { releaseTemplateSnapshot: async ({coverImageUrl})=>({html:coverImageUrl,fingerprint:'mock'}) },
+    '@/components/emails/EmailLayout': { emailAsset:name=>name },
+    '@/components/emails/PrintReleasedEmail': {},
     '@/lib/http-response': { noStoreJson: (body, init) => ({ body, status: init?.status ?? 200 }) },
     '@/lib/supabaseAdmin': { supabaseAdmin },
     '@/lib/adminAuth': { requireAdminCustomer: async () => ({ customer_id: 'synthetic-admin' }) },
@@ -242,6 +246,32 @@ function makeHarness() {
 async function makePng(background) {
   return sharp({ create: { width: 600, height: 600, channels: 3, background } }).png().toBuffer()
 }
+
+test('a different approved PDF front requires a fresh preview before any publication; manual JPEG matches the reviewed bytes', async () => {
+  const h=makeHarness(), id='demo-book'
+  h.addBook(id,'basic',await makePng('#4620cc'))
+  h.rows.final_jobs[0].creations.customize_snapshot={edition:'personalised'}
+  assert.equal((await h.route('approve-all-pages',id)).status,200)
+  const preview=async()=>h.route('mail-preview',id,undefined,{revision:1,kind:'pdf',note:''})
+  const first=await preview()
+  assert.equal(first.status,200)
+  assert.match(first.body.cover,/^data:image\/jpeg;base64,/)
+  const page=h.rows.final_job_pages[0]
+  const replacement='orders/'+h.orderId+'/final/books/'+id+'/pages/manual/page_01_'+randomUUID()+'.png'
+  h.objects.set(replacement,await makePng('#158020'))
+  Object.assign(page,{approved_output_path:replacement,approved_source:'manual',manual_output_path:replacement})
+  const send=expectedCover=>h.route('release',id,undefined,{expectedCover,releaseMode:'manual'})
+  const count=h.writes.length
+  const stale=await send(first.body.expectedCover)
+  assert.equal(stale.status,409)
+  assert.match(stale.body.error,/approved cover changed/)
+  assert.equal(h.writes.length,count)
+  assert.equal(h.mail.length,0)
+  const second=await preview()
+  assert.notEqual(first.body.cover,second.body.cover)
+  assert.equal((await send(second.body.expectedCover)).status,200)
+  assert.equal(h.mail[0].inlineCover.content.toString('base64'),second.body.cover.split(',')[1])
+})
 
 async function dominantPdfColors(bytes) {
   const doc = await PDFDocument.load(bytes)

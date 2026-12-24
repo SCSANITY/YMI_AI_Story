@@ -1,4 +1,5 @@
 import type { EmailBook } from '@/components/emails/BookCoverCard'
+import type { InlineCover } from '@/lib/email-cover'
 import { ORDER_CONFIRMATION_SUBJECT, pdfDeliverySubject, logisticsSubject } from '@/lib/order-email-subjects'
 import { releaseRenderNote } from '@/lib/release-template-snapshot'
 import {hasBookMaterialFields} from '@/lib/order-materials'
@@ -73,6 +74,7 @@ type SendEmailParams = {
   headers?: Record<string, string>
   attachments?: Array<{
     content: Buffer
+    contentId?: string
     filename: string
     contentType: string
   }>
@@ -80,7 +82,7 @@ type SendEmailParams = {
 }
 
 type ManagedEmailParams = SendEmailParams & {
-  prepareReact?: (event: EmailEventRow) => React.ReactElement | undefined | Promise<React.ReactElement | undefined>
+  prepareReact?: (event: EmailEventRow, inline: InlineCover[]) => React.ReactElement | undefined | Promise<React.ReactElement | undefined>
   emailKey: string
   idempotencyKey: string
   fromEnvName?: string
@@ -222,7 +224,8 @@ async function sendEmail({
       ...(text ? { text } : {}),
       ...(replyTo ? { replyTo } : {}),
       ...(headers && Object.keys(headers).length ? { headers } : {}),
-      ...(attachments?.length ? { attachments } : {}),
+      ...(attachments?.length ? { attachments: attachments.map(file => file.contentId
+        ? { ...file, content: file.content.toString('base64') } : file) } : {}),
     } as Parameters<typeof resend.emails.send>[0],
     idempotencyKey ? { idempotencyKey } : undefined
   )
@@ -339,8 +342,10 @@ async function sendManagedEmail(params: ManagedEmailParams) {
   }
 
   try {
-    const react = params.prepareReact ? await params.prepareReact(event) : params.react
-    const response = await sendEmail({ ...params,react, from: resolvedFrom })
+    const inline: InlineCover[] = []
+    const react = params.prepareReact ? await params.prepareReact(event, inline) : params.react
+    const response = await sendEmail({ ...params, react, from: resolvedFrom,
+      attachments: inline.length ? [...(params.attachments ?? []), ...inline] : params.attachments })
     const responseAny = response as
       | { data?: { id?: string | null } | null; id?: string | null }
       | null
@@ -350,7 +355,9 @@ async function sendManagedEmail(params: ManagedEmailParams) {
     return { skipped: false, event: { ...event, sent_at: sentAt }, response }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    if (params.emailKey !== 'final_delivery' || error instanceof EmailNotAcceptedError) {
+    // A network failure or failed receipt write can follow provider acceptance.
+    // Never regenerate attachments for an ambiguous delivery under the same key.
+    if ((params.emailKey !== 'final_delivery' && params.emailKey !== 'logistics_update') || error instanceof EmailNotAcceptedError) {
       await markEmailEventFailed(event.email_event_id, message)
     }
     throw error
@@ -408,7 +415,7 @@ export async function sendOrderConfirmationEmail(params: SendOrderConfirmationEm
       itemCount: params.items.length,
       hasCoverImage: params.items.some(item => Boolean(item.coverImageUrl)),
     },
-    prepareReact:async()=>{
+    prepareReact:async(_event, inline)=>{
       const materialState=params.giftFormat ? {items:[]} : await loadTrustedOrderMaterials(params.orderId)
       const actionableItems=materialState.items.filter(hasBookMaterialFields)
       const materialPath=actionableItems.length?await issueOrderMaterialLink(params.orderId,actionableItems.map(item=>item.cart_item_id)):null
@@ -417,13 +424,14 @@ export async function sendOrderConfirmationEmail(params: SendOrderConfirmationEm
         voiceOnly:actionableItems.every(item=>item.edition==='original'),
         pendingVoice:materialState.items.filter(item=>item.package_type==='supreme' && !item.voice_ready).length,
         url:buildAbsoluteUrl(materialPath) ?? materialPath}:undefined
+      const items = params.giftFormat ? params.items : await withInlineCovers(params.items, inline)
       return (
       <OrderReceiptEmail
         orderId={params.orderId}
         displayId={params.displayId}
         total={params.total}
         currency={normalizeCheckoutCurrency(params.currency)}
-        items={params.items}
+        items={items}
         address={params.address}
         trackUrl={buildAbsoluteUrl(`/orders/${params.orderId}`)}
         pdfOnly={params.giftFormat ? params.giftFormat === 'digital' : materialState.items.every(item => item.package_type === 'digital')}
@@ -451,6 +459,7 @@ type SendOrderDeliveryEmailParams = {
   proofRevision?: number
   deliveryNote?: string
   previewImageUrl?: string
+  inlineCover?: InlineCover
   orderUrl?: string
   retryFailed?: boolean
 }
@@ -477,6 +486,7 @@ export async function sendOrderDeliveryEmail(params: SendOrderDeliveryEmailParam
 
   return sendManagedEmail({
     emailKey: 'final_delivery',
+    attachments: params.inlineCover ? [params.inlineCover] : undefined,
     idempotencyKey: `final_delivery:${params.finalJobId || params.orderId}` + ((params.proofRevision ?? 1) > 1 ? `:rev:${params.proofRevision}` : ''),
     to: params.to,
     fromEnvName: 'EMAIL_FROM_DELIVERY',
@@ -489,7 +499,7 @@ export async function sendOrderDeliveryEmail(params: SendOrderDeliveryEmailParam
       orderUrl,
       proofRevision: params.proofRevision ?? 1,
       deliveryNote: params.deliveryNote ?? '',
-      hasPreviewImage: Boolean(params.previewImageUrl),
+      hasPreviewImage: Boolean(params.inlineCover || params.previewImageUrl),
     },
     react: (
       <DeliveryEmail
@@ -501,7 +511,7 @@ export async function sendOrderDeliveryEmail(params: SendOrderDeliveryEmailParam
         orderUrl={orderUrl}
         personalNote={await releaseRenderNote(params.deliveryNote,{...params,edition,gift: Boolean(params.songDownloadUrl),kind:'pdf'})}
         downloadUrl={buildPdfDeliveryLink(orderUrl, params.orderId, params.downloadUrl, params.to)}
-        coverImageUrl={params.previewImageUrl}
+        coverImageUrl={params.inlineCover ? 'cid:' + params.inlineCover.contentId : params.previewImageUrl}
         firstName={params.firstName}
         voiceMaterialsUrl={voiceMaterialsUrl}
         privacyUrl={voiceMaterialsUrl ? buildAbsoluteUrl('/privacy') || SITE_URL + '/privacy' : undefined}
@@ -622,7 +632,7 @@ export async function sendLogisticsUpdateEmail(params: SendLogisticsUpdateEmailP
       isTrackingUpdate: Boolean(params.isTrackingUpdate),
       hasCoverImage: params.books.some(book => Boolean(book.coverImageUrl)),
     },
-    react: (
+    prepareReact: async (_event, inline) => (
       <LogisticsUpdateEmail
         orderId={params.orderId}
         displayId={params.displayId}
@@ -634,10 +644,22 @@ export async function sendLogisticsUpdateEmail(params: SendLogisticsUpdateEmailP
         note={params.note}
         isTrackingUpdate={params.isTrackingUpdate}
         orderUrl={orderUrl}
-        books={params.books}
+        books={await withInlineCovers(params.books, inline)}
       />
     ),
   })
+}
+
+async function withInlineCovers<T extends EmailBook>(books: T[], inline: InlineCover[]) {
+  if (!books.some(book => book.previewCover && book.coverImageUrl)) return books
+  try {
+    const { prepareBookCovers } = await import('@/lib/email-cover')
+    const prepared = await prepareBookCovers(books)
+    inline.push(...prepared.attachments)
+    return prepared.books
+  } catch {
+    return books
+  }
 }
 
 type SendSupportReplyEmailParams = {

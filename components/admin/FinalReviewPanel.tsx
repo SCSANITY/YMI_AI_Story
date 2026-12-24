@@ -809,7 +809,7 @@ export function FinalReviewPanel({
 
   const editRevision = proofEditRevision(detail?.finalJob)
 
-  const releaseJob = async (deliveryNote = '', expectedSongPath?:string) => {
+  const releaseJob = async (deliveryNote = '', expectedSongPath?:string, expectedCover?:string) => {
     if (!selectedJobId) return
     const finalJobId = selectedJobId
     const action = 'release'
@@ -822,7 +822,7 @@ export function FinalReviewPanel({
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json', 'X-Proof-Revision': String(editRevision) },
-        body: JSON.stringify({ releaseMode: 'manual', expectedRevision: editRevision, deliveryNote, expectedSongPath }),
+        body: JSON.stringify({ releaseMode: 'manual', expectedRevision: editRevision, deliveryNote, expectedSongPath, expectedCover }),
       })
       const payload = (await response.json().catch(() => ({}))) as ApiResponse<ReleaseResponse>
       if (!response.ok) {
@@ -1706,7 +1706,7 @@ export function FinalReviewPanel({
                   await refresh()
                 }
               }}
-              onReleasePdf={(note,song) => void releaseJob(note,song)}
+              onReleasePdf={(note,song,cover) => void releaseJob(note,song,cover)}
               onReleasePrint={(note) => void releasePrintVersion(note)}
             />
           ) : null}

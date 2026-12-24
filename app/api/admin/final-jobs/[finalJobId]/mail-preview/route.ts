@@ -1,5 +1,6 @@
 import { resolvePrintTarget } from '@/lib/print-purchase-server'
 import { isGiftCreation } from '@/lib/gift-song'
+import { personalisedPdf, frontPageIndex, pdfEmailCover } from '@/lib/pdf-email-cover'
 import { emailAsset } from '@/components/emails/EmailLayout'
 import { proofEditRevision } from '@/lib/proof-edit-revision'
 import { releaseTemplateSnapshot } from '@/lib/release-template-snapshot'
@@ -36,16 +37,36 @@ export async function POST(request: Request, context: { params: Promise<{ finalJ
   const edition = book.upgrade_id ? 'supreme' : purchase?.order_id === book.order_id && purchase.cart_item_id === book.cart_item_id
     ? purchasedLineEdition(purchase.product_type, purchase.package_type) : null
   let coverImageUrl: string | undefined
+  let expectedCover: string | undefined
   if (body.kind === 'pdf') {
-    const { data: cover } = await supabaseAdmin.from('final_job_pages')
+    const personalised = personalisedPdf(book.creations)
+    const source = personalised ? await supabaseAdmin.from('jobs').select('output_assets').eq('job_id', book.job_id).maybeSingle() : null
+    const index = frontPageIndex(source?.data?.output_assets)
+    if (personalised && index === undefined) return noStoreJson({ error: 'Cannot verify the front cover. Refresh this book.' }, 409)
+    const pages = supabaseAdmin.from('final_job_pages')
       .select('approved_output_path,approved_source,manual_output_path')
-      .eq('final_job_id', finalJobId).order('page_index').limit(1).maybeSingle()
+      .eq('final_job_id', finalJobId)
+    const { data: cover } = await (index === undefined ? pages.order('page_index').limit(1) : pages.eq('page_index', index)).maybeSingle()
     const path = cover?.approved_output_path
     if (path && (isScopedFinalApprovedPage({ orderId: book.order_id, finalJobId }, path) ||
       (cover.approved_source === 'manual' && path === cover.manual_output_path && isLegacyFinalManualPage(book.order_id, path)))) {
-      const { data: image } = await supabaseAdmin.storage.from('raw-private').createSignedUrl(path, 300)
-      coverImageUrl = image?.signedUrl
+      const storage = supabaseAdmin.storage.from('raw-private')
+      if (personalised) {
+        const prepared = await pdfEmailCover({ path, approvedSource: cover.approved_source, revision: body.revision, job: finalJobId }, async () => {
+          const { data } = await storage.download(path)
+          if (!data) throw Error('Cover unavailable')
+          return Buffer.from(await data.arrayBuffer())
+        })
+        expectedCover = prepared.stamp
+        if (prepared.image) coverImageUrl = 'data:image/jpeg;base64,' + prepared.image.content.toString('base64')
+      }
+      if (!coverImageUrl) {
+        try { coverImageUrl = (await storage.createSignedUrl(path, 300)).data?.signedUrl }
+        catch { coverImageUrl = undefined }
+        if (!coverImageUrl) expectedCover = expectedCover?.replace(/\.link$/, '.placeholder')
+      }
     }
+    if (personalised && !expectedCover) return noStoreJson({ error: 'Review the approved front cover before release.' }, 409)
   }
   const requiresSong = body.kind === 'pdf' && isGiftCreation(book.creations)
   let expectedSongPath: string | undefined
@@ -66,6 +87,6 @@ export async function POST(request: Request, context: { params: Promise<{ finalJ
     : undefined
   const {html,fingerprint}=await releaseTemplateSnapshot({upgradeOffer,kind:body.kind,orderId,displayId:order.display_id,
     gift:isGiftCreation(book.creations),standardPhysical,bookTitle:title,firstName:order.first_name,edition,coverImageUrl})
-  return noStoreJson({ html, fingerprint, requiresSong, expectedSongPath, cover:coverImageUrl || emailAsset('cover-placeholder.png'),seal:emailAsset('seal.png'), title, recipient:order.email,
+  return noStoreJson({ html, fingerprint, requiresSong, expectedSongPath, expectedCover, cover:coverImageUrl || emailAsset('cover-placeholder.png'),seal:emailAsset('seal.png'), title, recipient:order.email,
     subject:body.kind === 'print' ? PRINT_RELEASED_SUBJECT : pdfDeliverySubject(edition === 'basic' || edition === 'supreme' || (isGiftCreation(book.creations) && edition !== 'digital'), order.display_id || book.order_id) })
 }

@@ -3,7 +3,7 @@ import { EditedReleaseBody } from './EditedReleaseBody'
 import type { UpgradeOffer } from '@/lib/book-upgrade-offer'
 import * as React from 'react'
 import { Heading, Img, Link, Section, Text } from '@react-email/components'
-import { EmailLayout, SignoffStamp, emailAsset, emailTheme, emailButtons } from './EmailLayout'
+import { bookOutline, EmailLayout, SignoffStamp, emailAsset, emailTheme, emailButtons } from './EmailLayout'
 import { OrderAccessNotice } from './OrderAccessNotice'
 
 export { PDF_DELIVERY_PREVIEW_SUBJECT } from '@/lib/order-email-subjects'
@@ -84,7 +84,7 @@ export function DeliveryEmail({
           src={coverImageUrl || emailAsset('cover-placeholder.png')}
           alt={coverImageUrl ? ((pdfOnly || standardPhysical) ? 'Your Storybook cover' : 'Your personalised book cover') : 'Your book cover will appear here'}
           width="150"
-          style={styles.coverImage}
+          style={{ ...styles.coverImage, ...bookOutline(coverImageUrl) }}
         />
         <Text style={styles.coverCaption}>{standardPhysical ? 'Your storybook cover' : 'A story made just for your little one.'}</Text>
       </Section>

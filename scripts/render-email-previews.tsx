@@ -23,8 +23,7 @@ import {
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const OUT_DIR = join(__dirname, '..', 'email-previews')
 
-/** Stand-in for the real face-swapped cover (relative to email-previews/) */
-const SAMPLE_COVER = 'sample-cover.webp'
+const SAMPLE_COVER = 'cici-cover-v1.jpg'
 
 type Variant = {
   /** filename without extension */
@@ -161,7 +160,6 @@ async function main() {
   for (const file of readdirSync(OUT_DIR)) {
     if (file.endsWith('.html')) unlinkSync(join(OUT_DIR, file))
   }
-  copyFileSync(join(__dirname, '..', 'public', 'hero-poster-v2.webp'), join(OUT_DIR, SAMPLE_COVER))
   // Mirror production email assets so relative URLs resolve in the preview iframes.
   const assetsDir = join(__dirname, '..', 'public', 'email-assets')
   for (const f of readdirSync(assetsDir)) {
@@ -169,7 +167,7 @@ async function main() {
   }
   for (const v of variants) {
     const html = await renderEmailTemplatePreview(v.templateId, v.variantId, {
-      coverImageUrl: SAMPLE_COVER,
+      sampleCover: SAMPLE_COVER,
     })
     if (!html) continue
     writeFileSync(join(OUT_DIR, `${v.slug}.html`), html, 'utf8')

@@ -1,11 +1,12 @@
 import * as React from 'react'
 import { Img, Section, Text } from '@react-email/components'
-import { emailAsset, emailTheme } from './EmailLayout'
+import { bookOutline, emailAsset, emailTheme } from './EmailLayout'
 
 export type EmailBook = {
   name: string
   quantity: number
   coverImageUrl?: string
+  previewCover?: boolean
   packageType?: string | null
 }
 
@@ -26,7 +27,7 @@ function Shelf({ books, caption }: { books: EmailBook[]; caption: string }) {
               <div className="ym-inset" style={{ padding: '8px 10px 12px' }}>
                 <Img src={book.coverImageUrl || emailAsset('cover-placeholder.png')} alt={book.name} width="186"
                   style={{ width: '100%', maxWidth: 186, aspectRatio: '1', objectFit: 'contain', height: 'auto',
-                    margin: '0 auto', borderRadius: 6, boxShadow: '0 4px 9px #70451625' }} />
+                    margin: '0 auto', borderRadius: 6, ...bookOutline(book.coverImageUrl), boxShadow: '0 4px 9px #70451625' }} />
                 <div className="ym-book-name" style={{
                   margin: '12px auto 0', font: 'bold 17px/1.24 Georgia,serif', color: '#6b4a23',
                   minHeight: '2.48em', maxWidth: 163, textWrap: 'balance', overflowWrap: 'anywhere',
@@ -62,6 +63,7 @@ export function BookCoverCard({
   }
   const book = books[0]
   const coverImageUrl = book?.coverImageUrl
+  const shape = bookOutline(coverImageUrl)
   const copies = book?.quantity ?? 1
   caption ??= copies > 1 ? (copies === 2 ? 'Both copies' : 'Your copies') + ' are being crafted\nwith love and imagination.'
     : 'Your child’s story is being crafted\nwith love and imagination.'
@@ -70,13 +72,13 @@ export function BookCoverCard({
     <Section className="ym-one" style={styles.outer}>
       <Section style={styles.inner}>
         {coverImageUrl ? (
-          <Section className="ym-square" style={styles.square}>
+          <Section className="ym-square" style={{ ...styles.square, ...shape }}>
             <Img
               src={coverImageUrl}
               alt={book.name}
               width={COVER_SIZE}
               height={COVER_SIZE}
-              style={styles.image}
+              style={{ ...styles.image, ...shape }}
             />
           </Section>
         ) : (

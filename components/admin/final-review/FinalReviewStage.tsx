@@ -46,7 +46,7 @@ export function FinalReviewStage({
   printDisabledReason: string
   onRestore: () => Promise<void>
   onReopen: (itemId?: string) => Promise<void>
-  onReleasePdf: (note?: string,song?: string) => void
+  onReleasePdf: (note?: string,song?: string,cover?: string) => void
   onReleasePrint: (note?: string) => void
 }) {
   const [compose, setCompose] = useState<{ job: string; kind: 'pdf' | 'print'; revision: number } | null>(null)
@@ -171,9 +171,9 @@ export function FinalReviewStage({
           shared={detail?.shared_final} close={()=>setCorrection(null)} reopen={onReopen} refresh={onRestore}/>}
       {compose && compose.job === book?.final_job_id && compose.revision === revision && (
         <ReleaseMailConfirmation item={compose.kind === 'print' ? printItem : undefined} job={compose.job} kind={compose.kind} revision={revision}
-          onCancel={() => setCompose(null)} onConfirm={(note,song) => {
+          onCancel={() => setCompose(null)} onConfirm={(note,song,cover) => {
             setCompose(null)
-            if (compose.kind === 'pdf') onReleasePdf(note,song)
+            if (compose.kind === 'pdf') onReleasePdf(note,song,cover)
             else onReleasePrint(note)
           }} />
       )}

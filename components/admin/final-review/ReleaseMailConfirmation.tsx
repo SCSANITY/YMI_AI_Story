@@ -9,9 +9,9 @@ import type { GeneralMailDocument } from '@/lib/general-mail-content'
 import { encodeReleaseBody, readReleaseBody } from '@/lib/release-mail-body'
 import { releaseEditorSource } from './release-editor-source'
 
-type Preview = { expectedSongPath?:string; requiresSong?:boolean; fingerprint:string; html:string; title:string; subject:string; recipient:string; cover:string; seal:string }
+type Preview = { expectedCover?:string; expectedSongPath?:string; requiresSong?:boolean; fingerprint:string; html:string; title:string; subject:string; recipient:string; cover:string; seal:string }
 export function ReleaseMailConfirmation({ job,kind,revision,item,onCancel,onConfirm }: {
-  item?:string; job:string; kind:'pdf'|'print'; revision:number; onCancel:()=>void; onConfirm:(note:string,song?:string)=>void
+  item?:string; job:string; kind:'pdf'|'print'; revision:number; onCancel:()=>void; onConfirm:(note:string,song?:string,cover?:string)=>void
 }) {
   const dialog=useRef<HTMLDialogElement>(null)
   const [preview,setPreview]=useState<Preview>()
@@ -77,7 +77,7 @@ export function ReleaseMailConfirmation({ job,kind,revision,item,onCancel,onConf
       {kind==='print'?<label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={checked} onChange={e=>setChecked(e.target.checked)}/>Customer replies checked</label>:<small>PDF delivery · Rev {revision}</small>}
       {validation && <small role="alert">{validation}</small>}
       <div className="flex gap-2"><AdminButton tone="secondary" onClick={onCancel}>Cancel</AdminButton>
-      <AdminButton tone="primary" disabled={!target || !encoded || !!validation || (kind==='print'&&!checked)} onClick={()=>encoded && onConfirm(encoded,preview?.expectedSongPath)}><Send size={16}/>{kind==='pdf'?'Release PDF':'Release print'} &amp; send email</AdminButton></div>
+      <AdminButton tone="primary" disabled={!target || !encoded || !!validation || (kind==='print'&&!checked)} onClick={()=>encoded && onConfirm(encoded,preview?.expectedSongPath,preview?.expectedCover)}><Send size={16}/>{kind==='pdf'?'Release PDF':'Release print'} &amp; send email</AdminButton></div>
     </footer>
   </dialog>
 }

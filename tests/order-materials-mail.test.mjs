@@ -21,7 +21,10 @@ function mailHarness(skip=false,voiceReady=false,names=['Alston'],originalFormat
     '@/lib/release-template-snapshot':{releaseRenderNote:async note=>note},
     '@/lib/order-materials':loadUi('src/lib/order-materials.ts',{'@/lib/validators':{},'@/lib/dedication':{}}),
     react:React,'@/lib/order-materials-client':materialHelpers,
-    resend:{Resend:class {emails={send:async (value,options)=>{sent.push({...value,options});return {data:{id:'synthetic-message'}}}}}},
+    resend:{Resend:class {emails={send:async (value,options)=>{sent.push({...value,options})
+      if(env.outcome==='unknown')throw Error('timeout')
+      if(env.outcome==='rejected')return {error:{statusCode:422,message:'fixture rejection'}}
+      return {data:{id:'synthetic-message'}}}}}},
     '@/components/emails/PrintReleasedEmail':{PRINT_RELEASED_SUBJECT:'Your YMI Story Book Is Approved!',PrintReleasedEmail:()=>null},
     '@/lib/order-materials-server':{
       loadTrustedOrderMaterials:async id=>{reads.push(['read',id]);return {items:names.map((name,index)=>({cart_item_id:'synthetic-line-'+index,child_name:name,...(originalFormat && {edition}),package_type:originalFormat ?? 'supreme',voice_ready:voiceReady,can_submit_voice:true,can_edit_dedication:true}))}},
@@ -47,8 +50,42 @@ function mailHarness(skip=false,voiceReady=false,names=['Alston'],originalFormat
       throw new Error('Unexpected mail dependency:'+name)
     },
   })
-  return {api:fixtureModule.exports,events,sent,reads,logs,model,env,links}
+  return {api:fixtureModule.exports,events,sent,reads,logs,model,env,links,injections}
 }
+test('prepare CID once after the event claim, keep customer data out of context, skip duplicates',async()=>{
+  for(const skip of [true,false]){
+    const h=mailHarness(skip)
+    let prepared=0
+    h.injections['@/lib/email-cover']={async prepareBookCovers(books){
+      prepared++
+      assert.equal(h.events.length,1)
+      return {books:books.map(b=>({...b,coverImageUrl:'cid:ymi-cover-1'})),
+        attachments:[{filename:'book-1.jpg',contentId:'ymi-cover-1',contentType:'image/jpeg',content:Buffer.from('demo-bytes')}]}
+    }}
+    await h.api.sendOrderConfirmationEmail({...input,items:[{previewCover:true,coverImageUrl:'https://example.invalid/private-demo'}]})
+    assert.equal(prepared,skip?0:1)
+    assert.equal(h.sent.length,skip?0:1)
+    assert.doesNotMatch(JSON.stringify(h.events),/private-demo|demo-bytes|ymi-cover-1/)
+    if(!skip){
+      assert.equal(h.sent[0].attachments[0].content,Buffer.from('demo-bytes').toString('base64'))
+      assert.equal(h.sent[0].react.props.items[0].coverImageUrl,'cid:'+h.sent[0].attachments[0].contentId)
+    }
+  }
+})
+test('logistics unknown results stay pending, explicit rejection remains retryable',async()=>{
+  for(const outcome of ['write-lost','rejected','unknown']){
+    const h=mailHarness()
+    let failed=0
+    h.injections['@/lib/emailEvents'].markEmailEventSent=async()=>{throw Error('receipt lost')}
+    h.injections['@/lib/emailEvents'].markEmailEventFailed=async()=>{failed++}
+    h.env.outcome=outcome
+    await assert.rejects(h.api.sendLogisticsUpdateEmail({...input,books:[],status:'delivered',statusLabel:'Delivered',logisticsEventId:'logistics-1'}))
+    assert.equal(failed,outcome==='rejected'?1:0)
+    assert.equal(h.sent.length,1)
+    assert.equal(h.events[0].retryFailed,true)
+    assert.equal(h.events[0].retryPendingAfterMs,undefined)
+  }
+})
 const input={to:'synthetic@example.test',orderId:'synthetic-order',total:89,items:[]}
 test('upgrade confirmation issues one private grant for the upgraded book', async () => {
   const h = mailHarness()

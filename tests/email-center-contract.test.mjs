@@ -23,9 +23,9 @@ test('Admin Email Center exposes overview, templates, and delivery events withou
   assert.match(library, /sandbox=""/)
   assert.doesNotMatch(`${page}\n${library}`, /contentEditable|Save Template|Publish Template|Send Test/)
   assert.match(navigation, /Email Center/)
-  assert.match(page, /hero-poster-v2\.webp/)
-  assert.match(previewScript, /hero-poster-v2\.webp/)
-  assert.doesNotMatch(`${page}\n${previewScript}`, /hero-poster\.webp/)
+  assert.match(page, /email-assets\/cici-cover-v1\.jpg/)
+  assert.match(previewScript, /cici-cover-v1\.jpg/)
+  assert.doesNotMatch(`${page}\n${previewScript}`, /hero-poster(?:-v2)?\.webp/)
 })
 
 test('one catalog owns all active email families and excludes the retired General Inbox sender', async () => {
